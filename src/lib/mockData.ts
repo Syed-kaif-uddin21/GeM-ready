@@ -32,7 +32,7 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     udin_number: null,
     verified_by_user: true,
     extracted_summary:
-      "Micro/Small Enterprise • Major Activity: Manufacturing • NIC 2812, 2591",
+      "Micro/Small Enterprise · Manufacturing · NIC 2812, 2591",
     extracted_nic_codes: ["2812", "2591"],
   },
   {
@@ -45,7 +45,7 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     expiry_date: null,
     udin_number: null,
     verified_by_user: true,
-    extracted_summary: "PAN: AABCS4821K • Sri Lakshmi Precision Engineering Pvt Ltd",
+    extracted_summary: "PAN: AABCS4821K · Sri Lakshmi Precision Engineering Pvt. Ltd.",
     extracted_pan: "AABCS4821K",
   },
   {
@@ -58,13 +58,13 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     expiry_date: null,
     udin_number: null,
     verified_by_user: true,
-    extracted_summary: "GSTIN: 29AABCS4821K1Z5 • Active • Karnataka",
+    extracted_summary: "GSTIN: 29AABCS4821K1Z5 · Active · Karnataka",
     extracted_gstin: "29AABCS4821K1Z5",
   },
   {
     id: "doc-ca",
     doc_type: "ca_turnover",
-    title: "CA Audited Turnover Certificate (3 FYs)",
+    title: "CA Turnover Certificate (3 FYs)",
     file_name: "CA_Turnover_FY24_26_UDIN.pdf",
     file_size_kb: 690,
     issue_date: "2026-09-18",
@@ -72,12 +72,12 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     udin_number: "26214890BGHJKL4129",
     verified_by_user: true,
     extracted_summary:
-      "Avg 3-FY Turnover: ₹64.20 Lakhs • ICAI UDIN: 26214890BGHJKL4129",
+      "3-FY Avg Turnover: ₹64.20 Lakhs · ICAI UDIN: 26214890BGHJKL4129",
   },
   {
     id: "doc-iso",
     doc_type: "iso",
-    title: "ISO 9001:2015 Quality Management System",
+    title: "ISO 9001:2015 Certificate",
     file_name: "ISO_9001_2015_Certificate.pdf",
     file_size_kb: 748,
     issue_date: "2024-03-21",
@@ -85,12 +85,12 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     udin_number: null,
     verified_by_user: true,
     extracted_summary:
-      "Scope: CNC Precision Machining & Hydraulic Assemblies • Valid till 20-Mar-2027",
+      "Scope: CNC Precision Machining & Hydraulic Assemblies · Valid through 20-Mar-2027",
   },
   {
     id: "doc-work-order",
     doc_type: "work_order",
-    title: "Past PSU Work Order + CRAC (BEML)",
+    title: "PSU Work Order & CRAC (BEML)",
     file_name: "BEML_PO_CRAC_18_5L.pdf",
     file_size_kb: 1120,
     issue_date: "2025-11-10",
@@ -98,7 +98,7 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     udin_number: null,
     verified_by_user: false, // Flagged as VERIFY until owner confirms CRAC attachment
     extracted_summary:
-      "Single Order Value: ₹18.50 Lakhs (BEML Bengaluru) • CRAC verification pending",
+      "Order Value: ₹18.50 Lakhs (BEML Bengaluru) · CRAC verification pending",
     work_order_value_lakhs: 18.5,
   },
 ];
@@ -133,13 +133,13 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
     packet_sequence: [
       {
         order: 1,
-        label: "Covering Index & Bid Compliance Matrix",
+        label: "Covering Index & Compliance Matrix",
         source_type: "generated",
         declaration_id: "cover_index",
       },
       {
         order: 2,
-        label: "Udyam Registration Certificate (MSE Proof)",
+        label: "Udyam Registration Certificate",
         source_type: "vault",
         doc_type: "udyam",
       },
@@ -151,25 +151,25 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
       },
       {
         order: 4,
-        label: "Active GST Registration Certificate",
+        label: "GST Registration Certificate",
         source_type: "vault",
         doc_type: "gst",
       },
       {
         order: 5,
-        label: "CA Turnover Certificate (with ICAI UDIN)",
+        label: "CA Turnover Certificate (UDIN)",
         source_type: "vault",
         doc_type: "ca_turnover",
       },
       {
         order: 6,
-        label: "ISO 9001:2015 Quality Certificate",
+        label: "ISO 9001:2015 Certificate",
         source_type: "vault",
         doc_type: "iso",
       },
       {
         order: 7,
-        label: "Past Similar Work Order & CRAC Proof",
+        label: "Work Order & CRAC Proof",
         source_type: "vault",
         doc_type: "work_order",
       },
@@ -187,7 +187,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
       },
       {
         order: 10,
-        label: "Make in India Class-I Local Content (Annexure-C)",
+        label: "Class-I Local Content Declaration (Annexure-C)",
         source_type: "generated",
         declaration_id: "mii_declaration",
       },
@@ -280,7 +280,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
     packet_sequence: [
       {
         order: 1,
-        label: "Covering Index & Bid Compliance Matrix",
+        label: "Covering Index & Compliance Matrix",
         source_type: "generated",
         declaration_id: "cover_index",
       },
@@ -298,7 +298,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
       },
       {
         order: 4,
-        label: "CA Audited Turnover (UDIN)",
+        label: "CA Turnover Certificate (UDIN)",
         source_type: "vault",
         doc_type: "ca_turnover",
       },
@@ -310,7 +310,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
       },
       {
         order: 6,
-        label: "Past Similar Work Order",
+        label: "Work Order & CRAC Proof",
         source_type: "vault",
         doc_type: "work_order",
       },

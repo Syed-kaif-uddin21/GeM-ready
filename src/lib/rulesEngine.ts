@@ -78,26 +78,26 @@ export function runDeterministicAudit(
   checks.push({
     rule_id: "RULE_IDENTITY_PAN_GST",
     category: "Statutory Identity",
-    title: "PAN & GSTIN Exact String Equality",
+    title: "PAN & GSTIN Match",
     status: panMatches && gstMatches ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.identity_pan_gst.source_page,
     clause_ref: tender.clauses.identity_pan_gst.clause_ref,
     quote: tender.clauses.identity_pan_gst.quote,
     deterministic_formula:
       "pan_doc.pan == company.pan AND gstin[2:12] == company.pan",
-    evaluated_values: `PAN=${company.pan} | GSTIN=${company.gstin} (embedded PAN=${company.gstin.slice(2, 12)})`,
+    evaluated_values: `PAN=${company.pan} | GSTIN=${company.gstin} (PAN segment=${company.gstin.slice(2, 12)})`,
     explanation_en:
       panMatches && gstMatches
-        ? `PAN (${company.pan}) and GSTIN (${company.gstin}) match your GeM legal entity record with zero mismatch.`
-        : `PAN or GSTIN mismatch detected between Vault documents and company profile. Re-verify PAN & GSTIN before bidding.`,
+        ? `PAN (${company.pan}) and GSTIN (${company.gstin}) match the registered company record.`
+        : `PAN or GSTIN mismatch between vault documents and company profile. Verify records before submission.`,
     explanation_kn:
       panMatches && gstMatches
-        ? `ನಿಮ್ಮ PAN (${company.pan}) ಮತ್ತು GSTIN (${company.gstin}) ಕಂಪನಿಯ ವಿವರಗಳೊಂದಿಗೆ ನಿಖರವಾಗಿ ಹೊಂದಿಕೆಯಾಗುತ್ತವೆ.`
-        : `ನಿಮ್ಮ PAN ಅಥವಾ GSTIN ದಾಖಲೆಗಳಲ್ಲಿ ವ್ಯತ್ಯಾಸ ಕಂಡುಬಂದಿದೆ. ಬಿಡ್ ಸಲ್ಲಿಸುವ ಮೊದಲು ಸರಿಪಡಿಸಿ.`,
+        ? `PAN (${company.pan}) ಮತ್ತು GSTIN (${company.gstin}) ಕಂಪನಿಯ ನೋಂದಾಯಿತ ವಿವರಗಳಿಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತವೆ.`
+        : `ವಾಲ್ಟ್ ದಾಖಲೆಗಳು ಮತ್ತು ಕಂಪನಿ ವಿವರಗಳಲ್ಲಿ PAN ಅಥವಾ GSTIN ವ್ಯತ್ಯಾಸವಿದೆ. ಸಲ್ಲಿಸುವ ಮೊದಲು ಪರಿಶೀಲಿಸಿ.`,
     explanation_hi:
       panMatches && gstMatches
-        ? `आपका PAN (${company.pan}) और GSTIN (${company.gstin}) कंपनी के रिकॉर्ड से पूरी तरह मेल खाता है।`
-        : `PAN या GSTIN दस्तावेज़ों में अंतर मिला है। बोली लगाने से पहले इसे ठीक करें।`,
+        ? `PAN (${company.pan}) और GSTIN (${company.gstin}) पंजीकृत कंपनी रिकॉर्ड से मेल खाते हैं।`
+        : `वॉल्ट दस्तावेज़ों और कंपनी प्रोफ़ाइल के बीच PAN या GSTIN में अंतर है। जमा करने से पहले सत्यापित करें।`,
   });
 
   // RULE 2: Udyam NIC Code Match
@@ -118,16 +118,16 @@ export function runDeterministicAudit(
     quote: tender.clauses.udyam_nic.quote,
     deterministic_formula:
       "len(set(vault.nic_codes) & set(tender.required_nic_codes)) > 0",
-    evaluated_values: `Company NICs=[${activeNics.join(", ")}] vs Required=[${tender.required_nic_codes.join(", ")}]`,
+    evaluated_values: `Company NIC: ${activeNics.join(", ")} | Required: ${tender.required_nic_codes.join(", ")}`,
     explanation_en: nicPass
-      ? `Udyam (${company.udyam_number}) covers required manufacturing NIC codes (${matchedNics.join(", ")}).`
-      : `Your Udyam NIC codes (${activeNics.join(", ")}) do not match tender requirement (${tender.required_nic_codes.join(", ")}).`,
+      ? `Udyam (${company.udyam_number}) includes required manufacturing NIC codes (${matchedNics.join(", ")}).`
+      : `Registered NIC codes (${activeNics.join(", ")}) do not meet the tender requirement (${tender.required_nic_codes.join(", ")}).`,
     explanation_kn: nicPass
-      ? `ಉದ್ಯಮ್ (${company.udyam_number}) ಅಗತ್ಯವಿರುವ NIC ಕೋಡ್‌ಗಳನ್ನು (${matchedNics.join(", ")}) ಒಳಗೊಂಡಿದೆ.`
-      : `ನಿಮ್ಮ ಉದ್ಯಮ್ NIC ಕೋಡ್‌ಗಳು ಟೆಂಡರ್ ಅಗತ್ಯಕ್ಕೆ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ.`,
+      ? `ಉದ್ಯಮ್ (${company.udyam_number}) ಅಗತ್ಯವಿರುವ ತಯಾರಿಕಾ NIC ಕೋಡ್‌ಗಳನ್ನು (${matchedNics.join(", ")}) ಒಳಗೊಂಡಿದೆ.`
+      : `ನೋಂದಾಯಿತ NIC ಕೋಡ್‌ಗಳು (${activeNics.join(", ")}) ಟೆಂಡರ್ ಅಗತ್ಯಕ್ಕೆ (${tender.required_nic_codes.join(", ")}) ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ.`,
     explanation_hi: nicPass
-      ? `उद्यम (${company.udyam_number}) आवश्यक NIC कोड (${matchedNics.join(", ")}) को कवर करता है।`
-      : `आपका उद्यम NIC कोड टेंडर की आवश्यकता से मेल नहीं खाता।`,
+      ? `उद्यम (${company.udyam_number}) में आवश्यक विनिर्माण NIC कोड (${matchedNics.join(", ")}) शामिल हैं।`
+      : `पंजीकृत NIC कोड (${activeNics.join(", ")}) टेंडर की आवश्यकता (${tender.required_nic_codes.join(", ")}) से मेल नहीं खाते।`,
   });
 
   // RULE 3: Cross-Page ATC Override — OEM vs Reseller MSE EMD Exemption
@@ -135,7 +135,7 @@ export function runDeterministicAudit(
   checks.push({
     rule_id: "RULE_ATC_OEM_EMD",
     category: "ATC Override",
-    title: "OEM-Only MSE EMD Exemption Check",
+    title: "OEM MSE EMD Exemption",
     status: oemEligible ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.mse_emd_atc.source_page,
     clause_ref: tender.clauses.mse_emd_atc.clause_ref,
@@ -143,17 +143,17 @@ export function runDeterministicAudit(
     quote: tender.clauses.mse_emd_atc.quote,
     deterministic_formula:
       "NOT tender.oem_only_mse_emd OR company.seller_type == 'manufacturer'",
-    evaluated_values: `seller_type=${company.seller_type.toUpperCase()} | EMD=₹${tender.emd_amount_inr.toLocaleString("en-IN")}`,
+    evaluated_values: `Seller Type: ${company.seller_type === "manufacturer" ? "OEM" : "Reseller"} | EMD: ₹${tender.emd_amount_inr.toLocaleString("en-IN")}`,
     fix_action: oemEligible ? undefined : "switch_to_oem",
     explanation_en: oemEligible
-      ? `ATC Clause overrides Page 1 generic MSE rule to OEM-only. Since you are registered as a Manufacturing OEM, you qualify for ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD exemption.`
-      : `FATAL ATC OVERRIDE: Page 1 allows MSE EMD exemption, but Page ${tender.clauses.mse_emd_atc.source_page} ATC bars Traders/Resellers. As a Reseller, you MUST pay ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD or bid via OEM profile.`,
+      ? `ATC restricts MSE EMD exemption to OEMs. Registered Manufacturing OEM status qualifies for ₹${tender.emd_amount_inr.toLocaleString("en-IN")} exemption.`
+      : `Page ${tender.clauses.mse_emd_atc.source_page} ATC restricts EMD exemption to Manufacturing OEMs. Resellers must remit ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD or bid as an OEM.`,
     explanation_kn: oemEligible
-      ? `ಪುಟ ${tender.clauses.mse_emd_atc.source_page} ATC ನಿಯಮದ ಪ್ರಕಾರ ನೀವು ತಯಾರಕರು (OEM) ಆಗಿರುವುದರಿಂದ ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD ವಿನಾಯಿತಿಗೆ ಅರ್ಹರಾಗಿದ್ದೀರಿ.`
-      : `ಗಂಭೀರ ATC ತಡೆ: ಪುಟ 1 ರಲ್ಲಿದ್ದರೂ ಪುಟ ${tender.clauses.mse_emd_atc.source_page} ATC ರಿಸೆಲ್ಲರ್‌ಗಳಿಗೆ EMD ವಿನಾಯಿತಿ ನಿಷೇಧಿಸಿದೆ. ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD ಪಾವತಿಸಬೇಕು.`,
+      ? `ಪುಟ ${tender.clauses.mse_emd_atc.source_page} ATC ನಿಯಮದಂತೆ ತಯಾರಕ (OEM) ಸ್ಥಿತಿಯು ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD ವಿನಾಯಿತಿಗೆ ಅರ್ಹವಾಗಿದೆ.`
+      : `ಪುಟ ${tender.clauses.mse_emd_atc.source_page} ATC ಪ್ರಕಾರ ತಯಾರಕರಿಗೆ (OEM) ಮಾತ್ರ EMD ವಿನಾಯಿತಿ ಇದೆ. ರಿಸೆಲ್ಲರ್‌ಗಳು ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD ಪಾವತಿಸಬೇಕು.`,
     explanation_hi: oemEligible
-      ? `पेज ${tender.clauses.mse_emd_atc.source_page} ATC नियम के अनुसार आप OEM निर्माता हैं, इसलिए ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD छूट के पात्र हैं।`
-      : `गंभीर ATC रोक: पेज ${tender.clauses.mse_emd_atc.source_page} ATC के तहत रिसेलर्स को EMD छूट नहीं है। आपको ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD जमा करना होगा।`,
+      ? `पेज ${tender.clauses.mse_emd_atc.source_page} ATC के अनुसार पंजीकृत OEM स्थिति ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD छूट के लिए पात्र है।`
+      : `पेज ${tender.clauses.mse_emd_atc.source_page} ATC में EMD छूट केवल OEM निर्माताओं तक सीमित है। रिसेलर्स को ₹${tender.emd_amount_inr.toLocaleString("en-IN")} EMD जमा करना होगा।`,
   });
 
   // RULE 4: Annual Turnover Math (with MSE 50% relaxation if OEM)
@@ -175,14 +175,14 @@ export function runDeterministicAudit(
       "company.avg_turnover >= tender.min_turnover * (1 - mse_relaxation)",
     evaluated_values: `₹${company.avg_turnover_lakhs.toFixed(2)}L >= ₹${effectiveMinTurnover.toFixed(2)}L (Base ₹${tender.min_turnover_lakhs.toFixed(2)}L)`,
     explanation_en: turnoverPass
-      ? `Your 3-year average turnover (₹${company.avg_turnover_lakhs.toFixed(2)} Lakhs) comfortably exceeds both the base ₹${tender.min_turnover_lakhs.toFixed(2)}L and MSE-relaxed ₹${effectiveMinTurnover.toFixed(2)}L threshold.`
-      : `Turnover shortfall: ₹${company.avg_turnover_lakhs.toFixed(2)}L is below required ₹${effectiveMinTurnover.toFixed(2)}L.`,
+      ? `3-year average turnover (₹${company.avg_turnover_lakhs.toFixed(2)}L) meets the required ₹${effectiveMinTurnover.toFixed(2)}L threshold (base ₹${tender.min_turnover_lakhs.toFixed(2)}L).`
+      : `3-year average turnover (₹${company.avg_turnover_lakhs.toFixed(2)}L) is below the required ₹${effectiveMinTurnover.toFixed(2)}L threshold.`,
     explanation_kn: turnoverPass
-      ? `ನಿಮ್ಮ 3 ವರ್ಷದ ಸರಾಸರಿ ವಹಿವಾಟು (₹${company.avg_turnover_lakhs.toFixed(2)} ಲಕ್ಷ) ನಿಗದಿತ ₹${effectiveMinTurnover.toFixed(2)} ಲಕ್ಷ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಿದೆ.`
-      : `ನಿಮ್ಮ ವಹಿವಾಟು ನಿಗದಿತ ₹${effectiveMinTurnover.toFixed(2)} ಲಕ್ಷಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ.`,
+      ? `3 ವರ್ಷದ ಸರಾಸರಿ ವಹಿವಾಟು (₹${company.avg_turnover_lakhs.toFixed(2)} ಲಕ್ಷ) ಅಗತ್ಯವಿರುವ ₹${effectiveMinTurnover.toFixed(2)} ಲಕ್ಷ ಮಿತಿಯನ್ನು ಪೂರೈಸುತ್ತದೆ.`
+      : `3 ವರ್ಷದ ಸರಾಸರಿ ವಹಿವಾಟು (₹${company.avg_turnover_lakhs.toFixed(2)} ಲಕ್ಷ) ಅಗತ್ಯವಿರುವ ₹${effectiveMinTurnover.toFixed(2)} ಲಕ್ಷಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ.`,
     explanation_hi: turnoverPass
-      ? `आपका 3-वर्ष का औसत टर्नओवर (₹${company.avg_turnover_lakhs.toFixed(2)} लाख) आवश्यक ₹${effectiveMinTurnover.toFixed(2)} लाख से अधिक है।`
-      : `आपका टर्नओवर आवश्यक ₹${effectiveMinTurnover.toFixed(2)} लाख से कम है।`,
+      ? `3-वर्ष का औसत टर्नओवर (₹${company.avg_turnover_lakhs.toFixed(2)} लाख) आवश्यक ₹${effectiveMinTurnover.toFixed(2)} लाख की सीमा को पूरा करता है।`
+      : `3-वर्ष का औसत टर्नओवर (₹${company.avg_turnover_lakhs.toFixed(2)} लाख) आवश्यक ₹${effectiveMinTurnover.toFixed(2)} लाख से कम है।`,
   });
 
   // RULE 5: CA Certificate UDIN Check
@@ -194,22 +194,22 @@ export function runDeterministicAudit(
   checks.push({
     rule_id: "RULE_CA_UDIN",
     category: "Financial Capacity",
-    title: "CA Turnover Certificate ICAI UDIN",
+    title: "CA Turnover Certificate UDIN",
     status: udinValid ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.udin.source_page,
     clause_ref: tender.clauses.udin.clause_ref,
     quote: tender.clauses.udin.quote,
     deterministic_formula: "len(ca_doc.udin) == 18 and ca_doc.udin.isalnum()",
-    evaluated_values: `UDIN=${caDoc?.udin_number ?? "MISSING"}`,
+    evaluated_values: `UDIN: ${caDoc?.udin_number ?? "Missing"}`,
     explanation_en: udinValid
-      ? `Valid 18-character ICAI UDIN (${caDoc?.udin_number}) detected on your FY24–26 CA Turnover Certificate.`
-      : `CA Turnover Certificate is missing a valid 18-character ICAI UDIN.`,
+      ? `Valid 18-character ICAI UDIN (${caDoc?.udin_number}) recorded on the CA Turnover Certificate.`
+      : `CA Turnover Certificate does not contain a valid 18-character ICAI UDIN.`,
     explanation_kn: udinValid
-      ? `ನಿಮ್ಮ CA ವಹಿವಾಟು ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ 18-ಅಂಕಿಯ ICAI UDIN (${caDoc?.udin_number}) ದೃಢಪಟ್ಟಿದೆ.`
-      : `CA ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ UDIN ಸಂಖ್ಯೆ ಕಂಡುಬಂದಿಲ್ಲ.`,
+      ? `CA ವಹಿವಾಟು ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ 18-ಅಕ್ಷರಗಳ ICAI UDIN (${caDoc?.udin_number}) ದಾಖಲಾಗಿದೆ.`
+      : `CA ವಹಿವಾಟು ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ 18-ಅಕ್ಷರಗಳ ICAI UDIN ಕಂಡುಬಂದಿಲ್ಲ.`,
     explanation_hi: udinValid
-      ? `आपके CA टर्नओवर प्रमाणपत्र पर मान्य 18-अंकीय ICAI UDIN (${caDoc?.udin_number}) मौजूद है।`
-      : `CA प्रमाणपत्र में मान्य ICAI UDIN नंबर नहीं मिला।`,
+      ? `CA टर्नओवर प्रमाणपत्र पर मान्य 18-अक्षरों का ICAI UDIN (${caDoc?.udin_number}) दर्ज है।`
+      : `CA टर्नओवर प्रमाणपत्र में मान्य 18-अक्षरों का ICAI UDIN उपलब्ध नहीं है।`,
   });
 
   // RULE 6: Past Experience & Work Order Value + User Verification
@@ -227,33 +227,33 @@ export function runDeterministicAudit(
   checks.push({
     rule_id: "RULE_PAST_WORK_ORDER",
     category: "Past Performance",
-    title: "Similar Work Order & CRAC Proof",
+    title: "Work Order & CRAC Proof",
     status: woStatus,
     source_page: tender.clauses.past_experience.source_page,
     clause_ref: tender.clauses.past_experience.clause_ref,
     quote: tender.clauses.past_experience.quote,
     deterministic_formula:
       "years >= min_exp AND wo_value >= min_wo AND wo_doc.verified_by_user",
-    evaluated_values: `Exp=${company.years_in_operation}y >= ${tender.min_experience_years}y | Order=₹${woVal.toFixed(2)}L >= ₹${tender.min_single_work_order_lakhs.toFixed(2)}L | Verified=${woDoc?.verified_by_user ? "YES" : "NO"}`,
+    evaluated_values: `Experience: ${company.years_in_operation}y (min ${tender.min_experience_years}y) | Order: ₹${woVal.toFixed(2)}L (min ₹${tender.min_single_work_order_lakhs.toFixed(2)}L) | Verified: ${woDoc?.verified_by_user ? "Yes" : "No"}`,
     fix_action: woStatus === "VERIFY" ? "verify_work_order" : undefined,
     explanation_en:
       woStatus === "PASS"
-        ? `BEML Work Order (₹${woVal.toFixed(2)}L) + CRAC proof meets the ₹${tender.min_single_work_order_lakhs.toFixed(2)}L threshold and is verified.`
+        ? `Work order (₹${woVal.toFixed(2)}L) and CRAC proof meet the ₹${tender.min_single_work_order_lakhs.toFixed(2)}L requirement and are verified.`
         : woStatus === "VERIFY"
-        ? `BEML Work Order value (₹${woVal.toFixed(2)}L) exceeds ₹${tender.min_single_work_order_lakhs.toFixed(2)}L, but CRAC completion attachment in your Vault is marked Unverified. Confirm it in Vault.`
-        : `Past order value (₹${woVal.toFixed(2)}L) or experience (${company.years_in_operation} yrs) falls below requirement.`,
+        ? `Work order (₹${woVal.toFixed(2)}L) meets the ₹${tender.min_single_work_order_lakhs.toFixed(2)}L requirement, but CRAC verification is pending in Vault.`
+        : `Work order value (₹${woVal.toFixed(2)}L) or experience (${company.years_in_operation} yrs) is below tender minimum.`,
     explanation_kn:
       woStatus === "PASS"
-        ? `BEML ಕಾರ್ಯಾದೇಶ (₹${woVal.toFixed(2)} ಲಕ್ಷ) ಮತ್ತು CRAC ದಾಖಲೆ ಪರಿಶೀಲಿಸಲ್ಪಟ್ಟಿದೆ ಮತ್ತು ಅರ್ಹವಾಗಿದೆ.`
+        ? `ಕಾರ್ಯಾದೇಶ (₹${woVal.toFixed(2)} ಲಕ್ಷ) ಮತ್ತು CRAC ದಾಖಲೆ ನಿಗದಿತ ₹${tender.min_single_work_order_lakhs.toFixed(2)} ಲಕ್ಷ ಮಿತಿಯನ್ನು ಪೂರೈಸಿದ್ದು ಪರಿಶೀಲಿಸಲಾಗಿದೆ.`
         : woStatus === "VERIFY"
-        ? `BEML ಕಾರ್ಯಾದೇಶದ ಮೌಲ್ಯ (₹${woVal.toFixed(2)} ಲಕ್ಷ) ಸಾಕಷ್ಟಿದೆ, ಆದರೆ CRAC ಪ್ರತಿ ದೃಢೀಕರಣ ಬಾಕಿಯಿದೆ. Vault ನಲ್ಲಿ ಪರಿಶೀಲಿಸಿ.`
-        : `ಹಿಂದಿನ ಕಾರ್ಯಾದೇಶ ಮೌಲ್ಯವು ನಿಗದಿತ ಮಿತಿಗಿಂತ ಕಡಿಮೆಯಿದೆ.`,
+        ? `ಕಾರ್ಯಾದೇಶದ ಮೌಲ್ಯ (₹${woVal.toFixed(2)} ಲಕ್ಷ) ಸಾಕಷ್ಟಿದೆ, ಆದರೆ ವಾಲ್ಟ್‌ನಲ್ಲಿ CRAC ದೃಢೀಕರಣ ಬಾಕಿಯಿದೆ.`
+        : `ಹಿಂದಿನ ಕಾರ್ಯಾದೇಶ ಮೌಲ್ಯ (₹${woVal.toFixed(2)} ಲಕ್ಷ) ಅಥವಾ ಅನುಭವ (${company.years_in_operation} ವರ್ಷ) ನಿಗದಿತ ಮಿತಿಗಿಂತ ಕಡಿಮೆಯಿದೆ.`,
     explanation_hi:
       woStatus === "PASS"
-        ? `BEML वर्क ऑर्डर (₹${woVal.toFixed(2)} लाख) और CRAC प्रमाण आवश्यक सीमा से अधिक और सत्यापित है।`
+        ? `वर्क ऑर्डर (₹${woVal.toFixed(2)} लाख) और CRAC प्रमाण ₹${tender.min_single_work_order_lakhs.toFixed(2)} लाख की सीमा को पूरा करते हैं और सत्यापित हैं।`
         : woStatus === "VERIFY"
-        ? `वर्क ऑर्डर मूल्य (₹${woVal.toFixed(2)} लाख) पर्याप्त है, लेकिन Vault में CRAC प्रति सत्यापित नहीं है। कृपया पुष्टि करें।`
-        : `पिछले वर्क ऑर्डर का मूल्य या अनुभव आवश्यकता से कम है।`,
+        ? `वर्क ऑर्डर मूल्य (₹${woVal.toFixed(2)} लाख) पर्याप्त है, लेकिन वॉल्ट में CRAC सत्यापन लंबित है।`
+        : `वर्क ऑर्डर मूल्य (₹${woVal.toFixed(2)} लाख) या अनुभव (${company.years_in_operation} वर्ष) न्यूनतम आवश्यकता से कम है।`,
   });
 
   // RULE 7: Certificate Expiry Window (`cert_expiry >= bid_end + validity_days`)
@@ -266,8 +266,8 @@ export function runDeterministicAudit(
 
   checks.push({
     rule_id: "RULE_ISO_EXPIRY_WINDOW",
-    category: "Quality & Expiry Math",
-    title: "ISO 9001:2015 Validity Through Offer Window",
+    category: "Quality & Validity",
+    title: "ISO 9001:2015 Offer-Window Validity",
     status: isoPass ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.iso_validity.source_page,
     clause_ref: tender.clauses.iso_validity.clause_ref,
@@ -275,24 +275,24 @@ export function runDeterministicAudit(
     quote: tender.clauses.iso_validity.quote,
     deterministic_formula:
       "iso.expiry_date >= (bid_end_date + bid_validity_days)",
-    evaluated_values: `ISO Expiry=${isoExpiry ? formatDisplayDate(isoExpiry) : "NONE"} vs Required >= ${formatDisplayDate(requiredCertValidUntil)} (${isoDaysMargin >= 0 ? `+${isoDaysMargin}d margin` : `${isoDaysMargin}d SHORT`})`,
+    evaluated_values: `ISO Expiry: ${isoExpiry ? formatDisplayDate(isoExpiry) : "None"} | Required >= ${formatDisplayDate(requiredCertValidUntil)} (${isoDaysMargin >= 0 ? `+${isoDaysMargin}d` : `${isoDaysMargin}d`})`,
     fix_action: isoPass ? undefined : "renew_iso",
     explanation_en: isoPass
-      ? `ISO 9001:2015 expires on ${formatDisplayDate(isoExpiry!)}, covering the full bid validity window until ${formatDisplayDate(requiredCertValidUntil)} (+${isoDaysMargin} days buffer).`
-      : `FATAL DATE TRAP: Your ISO 9001:2015 expires on ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} (looks active today), which is ${Math.abs(isoDaysMargin)} days BEFORE the required validity cutoff (${formatDisplayDate(requiredCertValidUntil)} = Bid End + ${tender.bid_validity_days}d). Upload renewal certificate in Vault.`,
+      ? `ISO 9001:2015 expires ${formatDisplayDate(isoExpiry!)}, covering the bid validity cutoff of ${formatDisplayDate(requiredCertValidUntil)} (+${isoDaysMargin} days).`
+      : `ISO 9001:2015 expires ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"}, which is ${Math.abs(isoDaysMargin)} days before the ${formatDisplayDate(requiredCertValidUntil)} cutoff (Bid End + ${tender.bid_validity_days} days). Upload renewed certificate in Vault.`,
     explanation_kn: isoPass
-      ? `ನಿಮ್ಮ ISO 9001:2015 ಪ್ರಮಾಣಪತ್ರವು ${formatDisplayDate(isoExpiry!)} ರವರೆಗೆ ಮಾನ್ಯವಾಗಿದೆ (ಅಗತ್ಯವಿರುವ ${formatDisplayDate(requiredCertValidUntil)} ಗಿಂತ ಹೆಚ್ಚು).`
-      : `ಗಂಭೀರ ದಿನಾಂಕ ಎಚ್ಚರಿಕೆ: ನಿಮ್ಮ ISO ಪ್ರಮಾಣಪತ್ರ ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} ರಂದು ಮುಕ್ತಾಯಗೊಳ್ಳುತ್ತದೆ. ಆದರೆ ATC ಪ್ರಕಾರ ${formatDisplayDate(requiredCertValidUntil)} ರವರೆಗೆ ಮಾನ್ಯವಾಗಿರಬೇಕು (${Math.abs(isoDaysMargin)} ದಿನ ಕಡಿಮೆ). ನವೀಕರಿಸಿದ ಪ್ರಮಾಣಪತ್ರವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.`,
+      ? `ISO 9001:2015 ಪ್ರಮಾಣಪತ್ರವು ${formatDisplayDate(isoExpiry!)} ರವರೆಗೆ ಮಾನ್ಯವಾಗಿದ್ದು, ಅಗತ್ಯವಿರುವ ${formatDisplayDate(requiredCertValidUntil)} ಗಡುವನ್ನು ಪೂರೈಸುತ್ತದೆ.`
+      : `ISO 9001:2015 ಪ್ರಮಾಣಪತ್ರವು ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} ರಂದು ಮುಕ್ತಾಯಗೊಳ್ಳುತ್ತದೆ; ಇದು ಅಗತ್ಯವಿರುವ ${formatDisplayDate(requiredCertValidUntil)} ಗಡುವಿಗಿಂತ ${Math.abs(isoDaysMargin)} ದಿನ ಕಡಿಮೆಯಿದೆ. ವಾಲ್ಟ್‌ನಲ್ಲಿ ನವೀಕರಿಸಿದ ಪ್ರಮಾಣಪತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.`,
     explanation_hi: isoPass
-      ? `आपका ISO 9001:2015 प्रमाणपत्र ${formatDisplayDate(isoExpiry!)} तक वैध है, जो आवश्यक तिथि (${formatDisplayDate(requiredCertValidUntil)}) को कवर करता है।`
-      : `गंभीर तिथि त्रुटि: आपका ISO प्रमाणपत्र ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} को समाप्त हो रहा है, जो आवश्यक सीमा (${formatDisplayDate(requiredCertValidUntil)}) से ${Math.abs(isoDaysMargin)} दिन कम है। नवीनीकृत प्रमाणपत्र अपलोड करें।`,
+      ? `ISO 9001:2015 प्रमाणपत्र ${formatDisplayDate(isoExpiry!)} तक वैध है, जो आवश्यक ${formatDisplayDate(requiredCertValidUntil)} की सीमा को पूरा करता है।`
+      : `ISO 9001:2015 प्रमाणपत्र ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} को समाप्त होता है, जो ${formatDisplayDate(requiredCertValidUntil)} की आवश्यक सीमा से ${Math.abs(isoDaysMargin)} दिन पहले है। वॉल्ट में नवीनीकृत प्रमाणपत्र अपलोड करें।`,
   });
 
   // RULE 8: Mandatory Declarations (Bid Security, Non-Blacklisting, MII)
   checks.push({
     rule_id: "RULE_MANDATORY_DECLARATIONS",
     category: "ATC Annexures",
-    title: "Bid Security, Non-Blacklisting & MII Declarations",
+    title: "Mandatory Tender Declarations",
     status: declarationsGenerated ? "PASS" : "VERIFY",
     source_page: tender.clauses.declarations.source_page,
     clause_ref: tender.clauses.declarations.clause_ref,
@@ -301,25 +301,25 @@ export function runDeterministicAudit(
     deterministic_formula:
       "all(d in assembled_packet for d in tender.mandatory_declarations)",
     evaluated_values: declarationsGenerated
-      ? "3/3 Declarations Auto-Drafted via ReportLab"
-      : "0/3 Drafts Generated (Ready for 1-Click Assembly)",
+      ? "3/3 Declarations Prepared"
+      : "0/3 Declarations Prepared",
     fix_action: declarationsGenerated ? undefined : "open_packet_builder",
     explanation_en: declarationsGenerated
-      ? `All 3 mandatory declarations (Bid Security, Non-Blacklisting, Make in India Class-I) are auto-populated with your verified PAN/GST/Udyam.`
-      : `3 tender-specific declarations (Bid Security Annexure-A, Non-Blacklisting, MII Local Content) are missing from static Vault. Use 1-Click Packet Builder to auto-generate them.`,
+      ? `All 3 required declarations (Bid Security, Non-Blacklisting, Make in India) are prepared with verified company details.`
+      : `3 tender declarations (Annexure-A, Annexure-B, Annexure-C) are required. Generate them in Packet Builder.`,
     explanation_kn: declarationsGenerated
-      ? `ಎಲ್ಲಾ 3 ಕಡ್ಡಾಯ ಘೋಷಣೆ ಪತ್ರಗಳು (Bid Security, Non-Blacklisting, MII) ನಿಮ್ಮ PAN/GST ವಿವರಗಳೊಂದಿಗೆ ಸಿದ್ಧವಾಗಿವೆ.`
-      : `3 ಟೆಂಡರ್ ಘೋಷಣೆ ಪತ್ರಗಳು ಬಾಕಿಯಿವೆ. Packet Builder ಮೂಲಕ 1-ಕ್ಲಿಕ್‌ನಲ್ಲಿ ಸಿದ್ಧಪಡಿಸಿ.`,
+      ? `ಎಲ್ಲಾ 3 ಕಡ್ಡಾಯ ಘೋಷಣೆ ಪತ್ರಗಳು (Bid Security, Non-Blacklisting, MII) ಕಂಪನಿಯ ದೃಢೀಕೃತ ವಿವರಗಳೊಂದಿಗೆ ಸಿದ್ಧವಾಗಿವೆ.`
+      : `3 ಟೆಂಡರ್ ಘೋಷಣೆ ಪತ್ರಗಳು (Annexure-A, B, C) ಬಾಕಿಯಿವೆ. Packet Builder ನಲ್ಲಿ ಸಿದ್ಧಪಡಿಸಿ.`,
     explanation_hi: declarationsGenerated
-      ? `तीनों अनिवार्य घोषणा पत्र (Bid Security, Non-Blacklisting, MII) आपके PAN/GST विवरण के साथ तैयार हैं।`
-      : `3 टेंडर घोषणा पत्र (Annexure A, B, C) बाकी हैं। Packet Builder से 1-क्लिक में जनरेट करें।`,
+      ? `तीनों अनिवार्य घोषणा पत्र (Bid Security, Non-Blacklisting, MII) सत्यापित कंपनी विवरण के साथ तैयार हैं।`
+      : `3 टेंडर घोषणा पत्र (Annexure-A, B, C) आवश्यक हैं। इन्हें Packet Builder में तैयार करें।`,
   });
 
   // RULE 9: Strict Packet Merge Sequence & Size Cap
   checks.push({
     rule_id: "RULE_PACKET_SEQUENCE",
     category: "Submission Format",
-    title: "Ordered Single-PDF Sequence & 10 MB Cap",
+    title: "Packet Sequence & 10 MB Limit",
     status: declarationsGenerated ? "PASS" : "VERIFY",
     source_page: tender.clauses.packet_order.source_page,
     clause_ref: tender.clauses.packet_order.clause_ref,
@@ -327,18 +327,18 @@ export function runDeterministicAudit(
     deterministic_formula:
       "packet.order == tender.packet_sequence AND packet.size_mb <= 10.0",
     evaluated_values: declarationsGenerated
-      ? `${tender.packet_sequence.length} Sections Ordered & Compressed`
-      : `${tender.packet_sequence.length}-Step ATC Sequence Pending Assembly`,
+      ? `${tender.packet_sequence.length} Sections Ordered`
+      : `${tender.packet_sequence.length} Sections Pending Assembly`,
     fix_action: declarationsGenerated ? undefined : "open_packet_builder",
     explanation_en: declarationsGenerated
-      ? `Merged PDF packet matches exact ${tender.packet_sequence.length}-step ATC sequence and stays well below GeM's 10 MB upload limit.`
-      : `Documents must be stitched in exact ${tender.packet_sequence.length}-step order on Page ${tender.clauses.packet_order.source_page}. Assemble final PDF in Packet Builder.`,
+      ? `Merged PDF follows the ${tender.packet_sequence.length}-part sequence on Page ${tender.clauses.packet_order.source_page} and is under the 10 MB limit.`
+      : `Documents must be merged in the ${tender.packet_sequence.length}-part sequence specified on Page ${tender.clauses.packet_order.source_page}. Assemble the packet in Packet Builder.`,
     explanation_kn: declarationsGenerated
-      ? `ಪುಟ ${tender.clauses.packet_order.source_page} ರ ಕ್ರಮದಂತೆ ${tender.packet_sequence.length} ದಾಖಲೆಗಳನ್ನು ಜೋಡಿಸಿ PDF ಸಿದ್ಧಪಡಿಸಲಾಗಿದೆ.`
-      : `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಲ್ಲಿ PDF ಜೋಡಿಸಬೇಕಾಗಿದೆ.`,
+      ? `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಂತೆ PDF ಪ್ಯಾಕೆಟ್ ಸಿದ್ಧವಾಗಿದೆ ಮತ್ತು 10 MB ಮಿತಿಯೊಳಗಿದೆ.`
+      : `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಲ್ಲಿ ದಾಖಲೆಗಳನ್ನು ಜೋಡಿಸಬೇಕಾಗಿದೆ. Packet Builder ನಲ್ಲಿ ಸಿದ್ಧಪಡಿಸಿ.`,
     explanation_hi: declarationsGenerated
-      ? `पेज ${tender.clauses.packet_order.source_page} के सटीक क्रम में ${tender.packet_sequence.length} दस्तावेज़ों का PDF पैकेट तैयार है।`
-      : `पेज ${tender.clauses.packet_order.source_page} के अनुसार ${tender.packet_sequence.length}-चरणीय क्रम में PDF मर्ज करना आवश्यक है।`,
+      ? `मर्ज की गई PDF पेज ${tender.clauses.packet_order.source_page} पर दिए ${tender.packet_sequence.length}-भाग के क्रम में है और 10 MB सीमा के भीतर है।`
+      : `दस्तावेज़ों को पेज ${tender.clauses.packet_order.source_page} के ${tender.packet_sequence.length}-भाग के क्रम में मर्ज करना आवश्यक है। Packet Builder में पैकेट तैयार करें।`,
   });
 
   const pass_count = checks.filter((c) => c.status === "PASS").length;
