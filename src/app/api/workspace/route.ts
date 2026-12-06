@@ -2,14 +2,18 @@
  * /api/workspace: the seller's whole workspace (profile, Vault records, bids read, payment orders).
  * GET loads it, PUT saves it, DELETE removes it. PDFs and certificate files stay in the browser.
  */
-import { deleteWorkspace, loadWorkspace, saveWorkspace, type WorkspaceState } from "@/lib/server/repo";
-import { json, open, readJson } from "../_shared";
+import type { WorkspaceState } from "@/lib/server/repo";
+import { failed, json, open, readJson } from "../_shared";
 
 export async function GET(req: Request) {
-  const o = open(req);
+  const o = await open(req);
   if (o instanceof Response) return o;
-  const state = loadWorkspace(o.db, o.ws);
-  return state ? json(state) : json({ error: "not_found" }, 404);
+  try {
+    const state = await o.store.load(o.ws);
+    return state ? json(state) : json({ error: "not_found" }, 404);
+  } catch (e) {
+    return failed("load_failed", e);
+  }
 }
 
 function valid(b: unknown): b is WorkspaceState {
@@ -27,7 +31,7 @@ function valid(b: unknown): b is WorkspaceState {
 }
 
 export async function PUT(req: Request) {
-  const o = open(req);
+  const o = await open(req);
   if (o instanceof Response) return o;
   const body = await readJson(req);
   if (body instanceof Response) return body;
@@ -36,16 +40,20 @@ export async function PUT(req: Request) {
   const lists = [body.vaultDocs, body.uploadedTenders, body.orders ?? []];
   if (lists.some((l) => l.some((r) => !r || typeof (r as { id?: unknown }).id !== "string"))) return json({ error: "bad_state", detail: "every record needs a string id" }, 400);
   try {
-    saveWorkspace(o.db, o.ws, { ...body, orders: body.orders ?? [] });
+    await o.store.save(o.ws, { ...body, orders: body.orders ?? [] });
   } catch (e) {
-    return json({ error: "save_failed", detail: e instanceof Error ? e.message : String(e) }, 500);
+    return failed("save_failed", e);
   }
   return json({ ok: true, savedAt: body.savedAt });
 }
 
 export async function DELETE(req: Request) {
-  const o = open(req);
+  const o = await open(req);
   if (o instanceof Response) return o;
-  deleteWorkspace(o.db, o.ws);
+  try {
+    await o.store.remove(o.ws);
+  } catch (e) {
+    return failed("delete_failed", e);
+  }
   return json({ ok: true });
 }

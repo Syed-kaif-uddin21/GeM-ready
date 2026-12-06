@@ -1,0 +1,137 @@
+// Hosted-database layer (src/lib/server/pg.ts) against real Postgres: PGlite (Postgres compiled to
+// WebAssembly) served over a socket, reached with the same driver and options the app uses for Supabase.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import * as P from "../src/lib/server/pg.ts";
+import { INITIAL_COMPANY, INITIAL_VAULT_DOCS, SAMPLE_TENDERS } from "../src/lib/mockData.ts";
+import { sampleOrder } from "../src/lib/paymentGuard.ts";
+
+let pg, server, sql;
+const WS = "11111111-2222-3333-4444-555555555555";
+const OTHER = "99999999-8888-7777-6666-555555555555";
+const state = (over = {}) => ({
+  company: INITIAL_COMPANY,
+  vaultDocs: INITIAL_VAULT_DOCS,
+  uploadedTenders: [SAMPLE_TENDERS[0]],
+  generatedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  selectedTenderId: SAMPLE_TENDERS[0].id,
+  orders: [{ ...sampleOrder(new Date(2026, 11, 6)), id: "o1", sample: false }],
+  savedAt: "2026-12-06T10:00:00.000Z",
+  ...over,
+});
+
+before(async () => {
+  pg = await PGlite.create();
+  server = new PGLiteSocketServer({ db: pg, port: 0, host: "127.0.0.1" });
+  await server.start();
+  const [, port] = server.getServerConn().split(":");
+  // PGlite takes one connection at a time, so the pool is kept to one here.
+  sql = P.connectPg(`postgres://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable`);
+  sql.options.max = 1;
+});
+
+after(async () => {
+  await sql?.end({ timeout: 1 });
+  await server?.stop();
+  await pg?.close();
+});
+
+test("pg: migrations make schema version 1 in gem_ready, and running them again changes nothing", async () => {
+  assert.equal(await P.migratePg(sql), P.PG_SCHEMA_VERSION);
+  assert.equal(await P.migratePg(sql), P.PG_SCHEMA_VERSION);
+  const tables = (await sql`select table_name from information_schema.tables where table_schema = 'gem_ready' order by 1`).map((r) => r.table_name);
+  assert.deepEqual(tables, ["audit_runs", "company_profiles", "meta", "payment_orders", "tenders", "vault_documents", "workspaces"]);
+  const noRls = await sql`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                          where n.nspname = 'gem_ready' and c.relkind = 'r' and relname <> 'meta' and not c.relrowsecurity`;
+  assert.deepEqual([...noRls], [], "row level security is on for every data table");
+});
+
+test("pg: save then load gives back the same workspace, in the same order", async () => {
+  const s = state();
+  await P.saveWorkspacePg(sql, WS, s);
+  const back = await P.loadWorkspacePg(sql, WS);
+  assert.deepEqual(back.company, JSON.parse(JSON.stringify(s.company)));
+  assert.deepEqual(back.vaultDocs.map((d) => d.id), s.vaultDocs.map((d) => d.id));
+  assert.deepEqual(back.vaultDocs, JSON.parse(JSON.stringify(s.vaultDocs)));
+  assert.deepEqual(back.uploadedTenders.map((t) => t.id), [SAMPLE_TENDERS[0].id]);
+  assert.deepEqual(back.orders, JSON.parse(JSON.stringify(s.orders)));
+  assert.deepEqual(back.generatedTenderIds, s.generatedTenderIds);
+  assert.equal(back.selectedTenderId, s.selectedTenderId);
+  assert.equal(back.savedAt, s.savedAt);
+  assert.equal((await P.countsPg(sql)).vault_documents, INITIAL_VAULT_DOCS.length);
+  const kinds = await sql`select distinct jsonb_typeof(data) as k from gem_ready.payment_orders
+                          union select distinct jsonb_typeof(data) from gem_ready.company_profiles`;
+  assert.deepEqual(kinds.map((r) => r.k), ["object"], "records are stored as JSON objects, not as quoted strings");
+});
+
+test("pg: saving again replaces: a removed order or certificate is deleted", async () => {
+  await P.saveWorkspacePg(sql, WS, state({ orders: [], vaultDocs: INITIAL_VAULT_DOCS.slice(0, 2), savedAt: "2026-12-06T11:00:00.000Z" }));
+  const back = await P.loadWorkspacePg(sql, WS);
+  assert.equal(back.orders.length, 0);
+  assert.equal(back.vaultDocs.length, 2);
+  assert.equal(back.savedAt, "2026-12-06T11:00:00.000Z");
+});
+
+test("pg: audit history is newest first, and only for a workspace that exists", async () => {
+  await P.saveWorkspacePg(sql, WS, state());
+  await assert.rejects(P.recordAuditRunPg(sql, "no-such-workspace", { tenderId: "t", gemBidNumber: "G", verdict: "GO", passCount: 9, failCount: 0, verifyCount: 0, runAt: "2026-12-06T09:00:00Z" }));
+  await P.recordAuditRunPg(sql, WS, { tenderId: "a", gemBidNumber: "GEM/2026/B/7169996", verdict: "CONDITIONAL", passCount: 8, failCount: 0, verifyCount: 1, runAt: "2026-12-06T09:00:00Z" });
+  await P.recordAuditRunPg(sql, WS, { tenderId: "b", gemBidNumber: "GEM/2026/B/8075502", verdict: "CONDITIONAL", passCount: 5, failCount: 0, verifyCount: 4, runAt: "2026-12-06T09:05:00Z" });
+  const runs = await P.listAuditRunsPg(sql, WS);
+  assert.deepEqual(runs.map((r) => r.gemBidNumber), ["GEM/2026/B/8075502", "GEM/2026/B/7169996"]);
+  assert.equal(runs[0].verifyCount, 4);
+});
+
+test("pg: what needs attention: certificates expiring within 30 days and unpaid orders (a bad date is skipped)", async () => {
+  const docs = [
+    { ...INITIAL_VAULT_DOCS[0], id: "soon", expiry_date: "2026-12-20" },
+    { ...INITIAL_VAULT_DOCS[1], id: "later", expiry_date: "2027-06-01" },
+    { ...INITIAL_VAULT_DOCS[2], id: "none", expiry_date: null },
+    { ...INITIAL_VAULT_DOCS[3], id: "typo", expiry_date: "20/12/2026" },
+  ];
+  const paid = { ...state().orders[0], id: "paid", paidOn: "2026-11-01" };
+  const cleared = { ...state().orders[0], id: "cleared", paidOn: "", cracOn: "2026-12-01" };
+  await P.saveWorkspacePg(sql, WS, state({ vaultDocs: docs, orders: [...state().orders, paid, cleared] }));
+  const a = await P.attentionPg(sql, WS, "2026-12-06");
+  assert.deepEqual(a.expiring.map((d) => d.id), ["soon"]);
+  assert.deepEqual(a.unpaid.map((o) => o.id), ["o1", "cleared"]);
+  assert.equal(a.unpaid[0].days_since_crac, 60);
+  assert.equal(typeof a.unpaid[0].amount_inr, "number");
+});
+
+test("pg: a half-filled profile or order still saves, with NULL in the missing columns", async () => {
+  await P.saveWorkspacePg(sql, OTHER, {
+    company: { legal_name: "New Seller" },
+    vaultDocs: [{ id: "d1", doc_type: "GST" }],
+    uploadedTenders: [],
+    generatedTenderIds: {},
+    orders: [{ id: "o9", contract: "GEMC-9", cracOn: "2026-10-01", buyer: "cpse", amountInr: "", done: [] }],
+    savedAt: "2026-12-06T10:00:00.000Z",
+  });
+  const [row] = await sql`select delivered_on, amount_inr from gem_ready.payment_orders where workspace_id = ${OTHER}`;
+  assert.equal(row.delivered_on, null);
+  assert.equal(row.amount_inr, null);
+  const a = await P.attentionPg(sql, OTHER, "2026-12-06");
+  assert.equal(a.unpaid[0].days_since_crac, 66);
+});
+
+test("pg: workspaces are kept apart, and deleting one removes all its records", async () => {
+  assert.equal((await P.loadWorkspacePg(sql, OTHER)).orders.length, 1);
+  await P.deleteWorkspacePg(sql, WS);
+  assert.equal(await P.loadWorkspacePg(sql, WS), null);
+  const c = await P.countsPg(sql);
+  assert.equal(c.workspaces, 1);
+  assert.equal(c.audit_runs, 0, "its audit history went with it");
+  assert.equal(c.payment_orders, 1);
+  assert.ok(await P.loadWorkspacePg(sql, OTHER));
+});
+
+test("pg: the connection label names Supabase or Neon from the host, and never shows the password", () => {
+  const s = P.describePg("postgresql://postgres.abcdefgh:s3cret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres");
+  assert.equal(s.engine, "Postgres (Supabase)");
+  assert.equal(s.host, "aws-0-ap-south-1.pooler.supabase.com");
+  assert.ok(!JSON.stringify(s).includes("s3cret"));
+  assert.equal(P.describePg("postgres://u:p@ep-cool-name.ap-southeast-1.aws.neon.tech/neondb").engine, "Postgres (Neon)");
+});

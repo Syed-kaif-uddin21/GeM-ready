@@ -1,0 +1,278 @@
+/*
+ * GeM-Ready on a hosted Postgres (Supabase, Neon, or any Postgres 14+). Used when DATABASE_URL is set.
+ * Same records and the same answers as the SQLite version in repo.ts.
+ *
+ * Safety on Supabase: the tables live in their own schema, gem_ready, which Supabase does not expose
+ * through its public Data API (that serves the "public" schema), and row level security is switched on
+ * with no policies, so the anon and authenticated roles get nothing even if the schema is exposed later.
+ * Only this server, connecting with the database password, reads and writes them.
+ *
+ * Functions take the connection, so tests run them against PGlite (Postgres compiled to WebAssembly).
+ */
+import postgres, { type Sql } from "postgres";
+import type { CompanyProfile, TenderSpec, VaultDocument } from "../types";
+import type { PaymentOrder } from "../paymentGuard";
+import type { AuditRun, WorkspaceState } from "./repo";
+
+const TABLES = ["workspaces", "company_profiles", "vault_documents", "tenders", "payment_orders", "audit_runs"];
+
+/* Each entry upgrades the schema by one version. Never edit a shipped entry; add a new one. */
+const PG_MIGRATIONS: string[][] = [
+  [
+    `create table gem_ready.workspaces (
+       id text primary key,
+       selected_tender_id text,
+       generated_tender_ids jsonb not null default '{}',
+       saved_at text not null,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now()
+     )`,
+    `create table gem_ready.company_profiles (
+       workspace_id text primary key references gem_ready.workspaces(id) on delete cascade,
+       legal_name text not null,
+       pan text,
+       gstin text,
+       udyam_number text,
+       seller_type text,
+       data jsonb not null,
+       updated_at timestamptz not null default now()
+     )`,
+    `create table gem_ready.vault_documents (
+       workspace_id text not null references gem_ready.workspaces(id) on delete cascade,
+       id text not null,
+       position integer not null,
+       doc_type text not null,
+       title text,
+       issue_date text,
+       expiry_date text,
+       data jsonb not null,
+       primary key (workspace_id, id)
+     )`,
+    `create index vault_documents_expiry on gem_ready.vault_documents (workspace_id, expiry_date)`,
+    `create table gem_ready.tenders (
+       workspace_id text not null references gem_ready.workspaces(id) on delete cascade,
+       id text not null,
+       position integer not null,
+       gem_bid_number text,
+       buyer_name text,
+       bid_end_date text,
+       file_name text,
+       data jsonb not null,
+       primary key (workspace_id, id)
+     )`,
+    `create table gem_ready.payment_orders (
+       workspace_id text not null references gem_ready.workspaces(id) on delete cascade,
+       id text not null,
+       position integer not null,
+       tender_id text,
+       contract text,
+       buyer_name text,
+       buyer_kind text,
+       amount_inr double precision,
+       delivered_on text,
+       crac_on text,
+       data jsonb not null,
+       primary key (workspace_id, id)
+     )`,
+    `create index payment_orders_crac on gem_ready.payment_orders (workspace_id, crac_on)`,
+    `create table gem_ready.audit_runs (
+       id bigint generated always as identity primary key,
+       workspace_id text not null references gem_ready.workspaces(id) on delete cascade,
+       tender_id text not null,
+       gem_bid_number text,
+       verdict text not null,
+       pass_count integer not null,
+       fail_count integer not null,
+       verify_count integer not null,
+       run_at text not null
+     )`,
+    `create index audit_runs_ws on gem_ready.audit_runs (workspace_id, run_at)`,
+    ...TABLES.map((t) => `alter table gem_ready.${t} enable row level security`),
+    // Supabase's API roles. Absent on plain Postgres, so only touched where they exist.
+    `do $$
+     declare r text;
+     begin
+       foreach r in array array['anon', 'authenticated'] loop
+         if exists (select 1 from pg_roles where rolname = r) then
+           execute format('revoke all on all tables in schema gem_ready from %I', r);
+           execute format('revoke usage on schema gem_ready from %I', r);
+         end if;
+       end loop;
+     end $$`,
+  ],
+];
+
+export const PG_SCHEMA_VERSION = PG_MIGRATIONS.length;
+
+/** A connection pool set up for hosted Postgres and for Supabase's poolers (ports 5432 and 6543). */
+export function connectPg(url: string): Sql {
+  const u = new URL(url);
+  const local = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(u.hostname);
+  const sslmode = u.searchParams.get("sslmode");
+  return postgres(url, {
+    ssl: sslmode === "disable" || (local && !sslmode) ? false : "require",
+    prepare: false, // works through both Supabase poolers (session 5432, transaction 6543)
+    max_pipeline: u.port === "6543" ? 1 : 100, // older Supavisor hangs on pipelined queries in transaction mode
+    max: 5,
+    idle_timeout: 20,
+    connect_timeout: 10,
+    query_timeout: 20,
+    onnotice: () => {},
+    transform: { undefined: null },
+  });
+}
+
+/** What to show for the connection. The host only, never the user name or password. */
+export function describePg(url: string): { engine: string; host: string } {
+  const host = new URL(url).hostname;
+  const engine = /supabase\.(co|com)$/.test(host) ? "Postgres (Supabase)" : /neon\.tech$/.test(host) ? "Postgres (Neon)" : "Postgres";
+  return { engine, host };
+}
+
+/** Brings the schema up to date in one transaction. Two servers starting at once wait for each other. */
+export async function migratePg(sql: Sql): Promise<number> {
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(724063101)`;
+    await tx.unsafe("create schema if not exists gem_ready");
+    await tx.unsafe("create table if not exists gem_ready.meta (key text primary key, value text not null)");
+    const [row] = await tx<{ value: string }[]>`select value from gem_ready.meta where key = 'schema_version'`;
+    let v = row ? Number(row.value) : 0;
+    while (v < PG_MIGRATIONS.length) {
+      for (const stmt of PG_MIGRATIONS[v]) await tx.unsafe(stmt);
+      v += 1;
+      await tx`insert into gem_ready.meta (key, value) values ('schema_version', ${String(v)})
+               on conflict (key) do update set value = excluded.value`;
+    }
+    return v;
+  });
+}
+
+/* Values for typed columns. A half-filled form gives NULL instead of failing the save. */
+const txt = (x: unknown): string | null => (x == null || x === "" ? null : String(x));
+const num = (x: unknown): number | null => {
+  if (x == null || x === "") return null;
+  const n = typeof x === "number" ? x : Number(x);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * A record for a jsonb column. The driver encodes jsonb itself, so it is given the value, not a string
+ * (a string would be stored as one quoted JSON string). The round trip drops undefined fields first.
+ */
+const asJson = (sql: Pick<Sql, "json">, x: unknown) => sql.json(JSON.parse(JSON.stringify(x ?? null)));
+
+export async function loadWorkspacePg(sql: Sql, ws: string): Promise<WorkspaceState | null> {
+  // One snapshot, so a save running at the same time is seen whole or not at all.
+  return sql.begin("isolation level repeatable read read only", async (tx) => {
+    const [w] = await tx<{ selected_tender_id: string | null; generated_tender_ids: Record<string, boolean>; saved_at: string }[]>`
+      select selected_tender_id, generated_tender_ids, saved_at from gem_ready.workspaces where id = ${ws}`;
+    if (!w) return null;
+    const [company] = await tx<{ data: CompanyProfile }[]>`select data from gem_ready.company_profiles where workspace_id = ${ws}`;
+    if (!company) return null;
+    const vault = await tx<{ data: VaultDocument }[]>`select data from gem_ready.vault_documents where workspace_id = ${ws} order by position`;
+    const tenders = await tx<{ data: TenderSpec }[]>`select data from gem_ready.tenders where workspace_id = ${ws} order by position`;
+    const orders = await tx<{ data: PaymentOrder }[]>`select data from gem_ready.payment_orders where workspace_id = ${ws} order by position`;
+    return {
+      company: company.data,
+      vaultDocs: vault.map((r) => r.data),
+      uploadedTenders: tenders.map((r) => r.data),
+      orders: orders.map((r) => r.data),
+      generatedTenderIds: w.generated_tender_ids ?? {},
+      selectedTenderId: w.selected_tender_id ?? undefined,
+      savedAt: w.saved_at,
+    };
+  });
+}
+
+/** Saves the whole workspace in one transaction: records the client no longer has are removed. */
+export async function saveWorkspacePg(sql: Sql, ws: string, s: WorkspaceState): Promise<void> {
+  const c = s.company;
+  await sql.begin(async (tx) => {
+    await tx`
+      insert into gem_ready.workspaces (id, selected_tender_id, generated_tender_ids, saved_at)
+      values (${ws}, ${txt(s.selectedTenderId)}, ${tx.json(s.generatedTenderIds ?? {})}, ${s.savedAt})
+      on conflict (id) do update set selected_tender_id = excluded.selected_tender_id,
+        generated_tender_ids = excluded.generated_tender_ids, saved_at = excluded.saved_at, updated_at = now()`;
+    await tx`
+      insert into gem_ready.company_profiles (workspace_id, legal_name, pan, gstin, udyam_number, seller_type, data)
+      values (${ws}, ${c.legal_name}, ${txt(c.pan)}, ${txt(c.gstin)}, ${txt(c.udyam_number)}, ${txt(c.seller_type)}, ${asJson(tx, c)})
+      on conflict (workspace_id) do update set legal_name = excluded.legal_name, pan = excluded.pan, gstin = excluded.gstin,
+        udyam_number = excluded.udyam_number, seller_type = excluded.seller_type, data = excluded.data, updated_at = now()`;
+
+    await tx`delete from gem_ready.vault_documents where workspace_id = ${ws}`;
+    await tx`delete from gem_ready.tenders where workspace_id = ${ws}`;
+    await tx`delete from gem_ready.payment_orders where workspace_id = ${ws}`;
+
+    const vault = s.vaultDocs.map((d, i) => ({
+      workspace_id: ws, id: d.id, position: i, doc_type: txt(d.doc_type), title: txt(d.title),
+      issue_date: txt(d.issue_date), expiry_date: txt(d.expiry_date), data: asJson(tx, d),
+    }));
+    if (vault.length) await tx`insert into gem_ready.vault_documents ${tx(vault)}`;
+
+    const tenders = s.uploadedTenders.map((t, i) => ({
+      workspace_id: ws, id: t.id, position: i, gem_bid_number: txt(t.gem_bid_number), buyer_name: txt(t.buyer_name),
+      bid_end_date: txt(t.bid_end_date), file_name: txt(t.file_name), data: asJson(tx, t),
+    }));
+    if (tenders.length) await tx`insert into gem_ready.tenders ${tx(tenders)}`;
+
+    const orders = (s.orders ?? []).map((o, i) => ({
+      workspace_id: ws, id: o.id, position: i, tender_id: txt(o.tenderId), contract: txt(o.contract), buyer_name: txt(o.buyerName),
+      buyer_kind: txt(o.buyer), amount_inr: num(o.amountInr), delivered_on: txt(o.deliveredOn), crac_on: txt(o.cracOn),
+      data: asJson(tx, o),
+    }));
+    if (orders.length) await tx`insert into gem_ready.payment_orders ${tx(orders)}`;
+  });
+}
+
+export async function deleteWorkspacePg(sql: Sql, ws: string): Promise<void> {
+  await sql`delete from gem_ready.workspaces where id = ${ws}`;
+}
+
+export async function recordAuditRunPg(sql: Sql, ws: string, r: AuditRun): Promise<void> {
+  await sql`
+    insert into gem_ready.audit_runs (workspace_id, tender_id, gem_bid_number, verdict, pass_count, fail_count, verify_count, run_at)
+    values (${ws}, ${r.tenderId}, ${txt(r.gemBidNumber)}, ${r.verdict}, ${num(r.passCount) ?? 0}, ${num(r.failCount) ?? 0}, ${num(r.verifyCount) ?? 0}, ${r.runAt})`;
+}
+
+export async function listAuditRunsPg(sql: Sql, ws: string, limit = 50): Promise<AuditRun[]> {
+  const rows = await sql<
+    { tender_id: string; gem_bid_number: string; verdict: string; pass_count: number; fail_count: number; verify_count: number; run_at: string }[]
+  >`select tender_id, gem_bid_number, verdict, pass_count, fail_count, verify_count, run_at
+    from gem_ready.audit_runs where workspace_id = ${ws} order by run_at desc, id desc limit ${limit}`;
+  return rows.map((r) => ({
+    tenderId: r.tender_id,
+    gemBidNumber: r.gem_bid_number,
+    verdict: r.verdict,
+    passCount: r.pass_count,
+    failCount: r.fail_count,
+    verifyCount: r.verify_count,
+    runAt: r.run_at,
+  }));
+}
+
+/** Certificates expiring within `withinDays` (or already expired) and orders not marked paid. */
+export async function attentionPg(sql: Sql, ws: string, todayISO: string, withinDays = 30) {
+  // A date typed in a bad format is skipped instead of failing the whole query.
+  const expiring = await sql<{ id: string; doc_type: string; title: string; expiry_date: string }[]>`
+    select id, doc_type, title, expiry_date from gem_ready.vault_documents
+    where workspace_id = ${ws}
+      and (case when expiry_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then expiry_date::date end) <= ${todayISO}::date + ${withinDays}::int
+    order by expiry_date, position`;
+  const unpaid = await sql<{ id: string; contract: string; buyer_name: string; amount_inr: number; crac_on: string; days_since_crac: number | null }[]>`
+    select id, contract, buyer_name, amount_inr, crac_on,
+      (case when crac_on ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then ${todayISO}::date - crac_on::date end) as days_since_crac
+    from gem_ready.payment_orders
+    where workspace_id = ${ws} and coalesce(data->>'paidOn', '') = ''
+    order by crac_on, position`;
+  return { expiring: [...expiring], unpaid: [...unpaid] };
+}
+
+export async function countsPg(sql: Sql) {
+  const [r] = await sql<{ workspaces: number; vault_documents: number; tenders: number; payment_orders: number; audit_runs: number }[]>`
+    select (select count(*) from gem_ready.workspaces)::int as workspaces,
+           (select count(*) from gem_ready.vault_documents)::int as vault_documents,
+           (select count(*) from gem_ready.tenders)::int as tenders,
+           (select count(*) from gem_ready.payment_orders)::int as payment_orders,
+           (select count(*) from gem_ready.audit_runs)::int as audit_runs`;
+  return { ...r };
+}

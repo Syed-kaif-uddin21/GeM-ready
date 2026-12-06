@@ -251,7 +251,7 @@ export function attention(db: DatabaseSync, ws: string, todayISO: string, within
   const unpaid = db
     .prepare(
       `SELECT id, contract, buyer_name, amount_inr, crac_on, CAST(julianday(?) - julianday(crac_on) AS INTEGER) AS days_since_crac
-       FROM payment_orders WHERE workspace_id = ? AND json_extract(data, '$.paidOn') IS NULL ORDER BY crac_on`
+       FROM payment_orders WHERE workspace_id = ? AND COALESCE(json_extract(data, '$.paidOn'), '') = '' ORDER BY crac_on, rowid`
     )
     .all(todayISO, ws) as { id: string; contract: string; buyer_name: string; amount_inr: number; crac_on: string; days_since_crac: number }[];
   return { expiring, unpaid };

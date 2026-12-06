@@ -6,7 +6,7 @@ documents, cites the bid page for every result, and builds the document packet i
 order the bid asks for. Explanations are in English, Kannada and Hindi.
 
 **Prototype.** It has not been tested with sellers yet. Your records are kept in the browser and,
-when the app runs on your machine, in a local database (see [Database](#database)).
+in the app's database: a local SQLite file, or a hosted Postgres such as Supabase (see [Database](#database)).
 
 ## What works
 
@@ -17,7 +17,7 @@ when the app runs on your machine, in a local database (see [Database](#database
 | **Vault** | Upload or drop a certificate PDF. Its text is read for type, dates, PAN, GSTIN, Udyam number, UDIN, NIC codes, enterprise type, turnover (average of the yearly figures), order value and buyer. You check every value before saving, with warnings when it differs from your profile. Offline checks: GSTIN check digit, GST state code, PAN holder type. "Add renewal reminder" downloads a calendar file for 30 days before expiry. "Copy CRAC request email" copies a draft for you to send yourself. |
 | **Packet** | Merges your real uploaded files (PDF pages, or photos placed on A4) in the bid's order, with a cover index of page ranges, draft declarations (bid security, non-blacklisting, Make in India with Class-I / Class-II / Non-local worked out from your local-content %), a footer on every page, and the real size against the bid's limit. A missing file gets a marked placeholder page and is listed before you download. |
 | **Payment** | After you win. "If you win this bid" shows what the bid ties up or offers after an award: ePBG % and months (in rupees on your order value), MSE and Make in India purchase preference. Then each order you win is tracked from delivery to payment, in a list showing which are waiting and how much MSMED interest is owed in total. An order can be linked to the bid it was won from, which fills in the item, buyer and bid terms. Add the date you were paid and the clocks stop there; if the payment came after the MSMED limit, the reminder becomes an interest claim. For each order: GeM's 10-day rule from CRAC (Ministry of Finance OM, 3 Jul 2020), the MSMED Act 45-day limit from delivery (s.2(a), s.15), compound interest at 3 × the RBI Bank Rate in force when interest starts (s.16; rate history from Aug 2026), whether you can claim it (micro/small, not a trader, Udyam before the order), and the escalation steps for this buyer type, fastest first: reminder, GeM incident, Form MSME-1, s.43B(h), TReDS, MSME ODR portal. It drafts the reminder and the ODR summary for you to copy and send yourself, and downloads the three deadlines as a calendar file. Every rule links its source. Estimates, not legal advice. |
-| **Storage** | Your profile, certificates, bids read and payment orders are saved in this browser first (localStorage), then copied to the app's SQLite database half a second after each change. On the next visit the newer copy wins, so clearing the browser does not lose your work. The uploaded PDFs themselves stay in this browser (IndexedDB). The header shows where your work is saved (*Database*, *This browser* or *Not saved*); the account menu shows your workspace and the bids you audited, newest first. *Reset demo data* clears both copies. |
+| **Storage** | Your profile, certificates, bids read and payment orders are saved in this browser first (localStorage), then copied to the app's database (local SQLite, or hosted Postgres when `DATABASE_URL` is set) half a second after each change. On the next visit the newer copy wins, so clearing the browser does not lose your work. The uploaded PDFs themselves stay in this browser (IndexedDB). The header shows where your work is saved (*Database*, *This browser* or *Not saved*); the account menu shows your workspace and the bids you audited, newest first. *Reset demo data* clears both copies. |
 
 GeM-Ready does **not** set prices, submit bids or sign anything. You review the packet,
 sign the declarations (letterhead or DSC) and upload on GeM yourself. It does not scrape
@@ -27,7 +27,6 @@ the GeM portal.
 
 - OCR: scanned bids and photos of certificates have no text to read, so you type the details.
 - Accounts. The database has no login yet: a workspace is a random id kept in your browser, so another browser starts a new workspace and sync across devices does not work yet.
-- A hosted database. The local SQLite file is for one machine; moving to a hosted Postgres (for example Supabase or Neon) needs an account set up by the team.
 - Payments: the plan prices on the Packet screen are not charged.
 - Payment guard: English only, and the GeM incident's own response timers are not tracked yet.
 
@@ -43,7 +42,19 @@ Rebuild them with `npm run samples`.
 
 ## Database
 
-`npm run dev` turns on a local SQLite database (Node's built-in `node:sqlite`, so nothing extra to install; needs Node 22.13 or newer). It is one file, `data/gem-ready.sqlite`, which git ignores.
+Two engines answer the same API, so the app works the same on either:
+
+- **Local SQLite** (default): `npm run dev` uses Node's built-in `node:sqlite`, so nothing extra to install (needs Node 22.13 or newer). It is one file, `data/gem-ready.sqlite`, which git ignores.
+- **Hosted Postgres** when `DATABASE_URL` is set: Supabase, Neon or any Postgres 14+. Tables are created on first start in their own schema, `gem_ready`. Supabase's public Data API serves only the `public` schema by default, and row level security is on with no policies, so the tables are reachable only through this app's server, which connects with the database password.
+
+### Use Supabase
+
+1. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard). Pick the region nearest your sellers (for India, Mumbai) and keep the database password you set.
+2. Press **Connect** and copy the **Session pooler** connection string. It works on IPv4 networks; the direct connection may need IPv6.
+3. `cp .env.example .env.local` and paste it as `DATABASE_URL=...`, with your password in place of `[YOUR-PASSWORD]`.
+4. Restart `npm run dev`. `GET /api/db` should say `"engine": "Postgres (Supabase)"`, and the header chip says *Database*. The browser's current workspace is copied up on its next save.
+
+The transaction pooler (port 6543) works too; the app turns off prepared statements and pipelining for it. `.env.local` is git-ignored: never commit the connection string.
 
 | Table | Holds |
 | --- | --- |
@@ -63,18 +74,19 @@ Schema changes are numbered migrations, applied once at start-up. Deleting a wor
 | `GET / POST /api/audit-runs` | Audit history, newest first |
 | `GET /api/attention?today=YYYY-MM-DD` | Certificates expiring in the next 30 days and unpaid orders with days since CRAC |
 
-Every call carries the workspace id in the `x-gem-ready-workspace` header. Settings:
+Every call carries the workspace id in the `x-gem-ready-workspace` header. If the database cannot be reached, the API answers 503 and the app keeps saving in the browser; it tries the database again after 30 seconds. Settings (see `.env.example`):
 
+- `DATABASE_URL` uses a hosted Postgres instead of the SQLite file.
 - `GEM_READY_DB=off` turns it off; the app then keeps everything in the browser, as before.
 - `GEM_READY_DB=on` is needed in production (`npm run build && npm start`), where it is off by default. Turn it on only where you control who can reach the app, because there is no login yet.
-- `GEM_READY_DB_PATH` puts the file somewhere else.
+- `GEM_READY_DB_PATH` puts the SQLite file somewhere else.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # PDF reader (samples and real GeM layout), certificate reader, rules, payment guard, database
+npm test         # PDF reader (samples and real GeM layout), certificate reader, rules, payment guard, database (SQLite, and Postgres through PGlite)
 npm run lint     # type check
 npm run build
 ```
