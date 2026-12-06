@@ -239,24 +239,37 @@ export default function PacketBuilderView({
               </span>
             </div>
 
-            {/* Scrollable Annexure Switcher */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sand-neo-well rounded-full p-1">
+            {/* Responsive Annexure Switcher */}
+            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 sand-neo-well rounded-2xl sm:rounded-full p-1">
               {[
-                { key: "bid_security", label: "Bid Security (Ann-A)" },
-                { key: "non_blacklisting", label: "Non-Blacklisting (Ann-B)" },
-                { key: "mii_declaration", label: "MII Local Content (Ann-C)" },
+                {
+                  key: "bid_security",
+                  shortLabel: "Ann-A · EMD",
+                  label: "Bid Security (Ann-A)",
+                },
+                {
+                  key: "non_blacklisting",
+                  shortLabel: "Ann-B · Ethics",
+                  label: "Non-Blacklisting (Ann-B)",
+                },
+                {
+                  key: "mii_declaration",
+                  shortLabel: "Ann-C · MII",
+                  label: "MII Local Content (Ann-C)",
+                },
               ].map((t) => (
                 <button
                   key={t.key}
                   type="button"
                   onClick={() => setSelectedDecl(t.key as typeof selectedDecl)}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`rounded-xl sm:rounded-full px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition text-center ${
                     selectedDecl === t.key
                       ? "sand-neo-pill-active"
                       : "text-[#5A574F] hover:text-[#111312]"
                   }`}
                 >
-                  {t.label}
+                  <span className="sm:hidden">{t.shortLabel}</span>
+                  <span className="hidden sm:inline">{t.label}</span>
                 </button>
               ))}
             </div>

@@ -258,40 +258,58 @@ export default function GemReadyPage() {
 
       {/* Slim Context Header */}
       <header className="border-b border-[#E2DACB] bg-[#FAF7F0]/90 backdrop-blur-xs lg:pl-[92px]">
-        <div className="mx-auto flex max-w-[1520px] items-center justify-between gap-3 px-4 sm:px-6 py-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
-                  GeM-Ready
-                </span>
-                <span className="hidden md:inline text-xs font-medium text-[#5A574F] truncate">
-                  {company.legal_name} ·{" "}
-                  <span className="text-[#1B4332] font-semibold">
-                    {company.seller_type === "manufacturer"
-                      ? "MSE OEM"
-                      : "Reseller"}
+        <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 py-2.5 sm:py-3">
+          <div className="flex items-center justify-between w-full sm:w-auto gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
+                    GeM-Ready
                   </span>
-                </span>
+                  <span className="hidden md:inline text-xs font-medium text-[#5A574F] truncate">
+                    {company.legal_name} ·{" "}
+                    <span className="text-[#1B4332] font-semibold">
+                      {company.seller_type === "manufacturer"
+                        ? "MSE OEM"
+                        : "Reseller"}
+                    </span>
+                  </span>
+                </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setArchModalOpen(true)}
+              aria-label="System Info"
+              title="System Info"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F] hover:text-[#111312] sm:hidden shrink-0"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex w-full sm:w-auto items-center gap-2 shrink-0">
             <select
               value={selectedTenderId}
               onChange={(e) => handleSelectTender(e.target.value)}
               aria-label="Select GeM Tender"
-              className="max-w-[190px] sm:max-w-[260px] rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1.5 text-xs font-medium text-[#111312] shadow-2xs transition hover:border-[#1B4332]/50 truncate"
+              className="w-full sm:w-auto sm:min-w-[260px] rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1.5 text-xs font-medium text-[#111312] shadow-2xs transition hover:border-[#1B4332]/50"
             >
-              {SAMPLE_TENDERS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.gem_bid_number} — {t.buyer_name.split("(")[0].trim()}
-                </option>
-              ))}
+              {SAMPLE_TENDERS.map((t) => {
+                const orgShort =
+                  t.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
+                  t.buyer_name.split("(")[0].trim();
+                const city = t.buyer_location.split(",").pop()?.trim() ?? "";
+                return (
+                  <option key={t.id} value={t.id}>
+                    {t.gem_bid_number} · {orgShort} {city}
+                  </option>
+                );
+              })}
             </select>
 
             <button
@@ -299,7 +317,7 @@ export default function GemReadyPage() {
               onClick={() => setArchModalOpen(true)}
               aria-label="System Info"
               title="System Info"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F] hover:text-[#111312] lg:hidden"
+              className="hidden sm:inline-flex lg:hidden h-9 w-9 items-center justify-center rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F] hover:text-[#111312] shrink-0"
             >
               <HelpCircle className="h-4 w-4" />
             </button>

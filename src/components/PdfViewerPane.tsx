@@ -332,9 +332,9 @@ export default function PdfViewerPane({
         </div>
       </div>
 
-      {/* Single-Row Scrollable Key Clause Bookmarks */}
+      {/* Key Clause Bookmarks (Scrollable on Mobile, Wrapped on Desktop) */}
       {quickBookmarks.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] shrink-0 mr-1">
             Clauses:
           </span>
