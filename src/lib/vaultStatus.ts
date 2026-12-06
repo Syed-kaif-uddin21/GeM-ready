@@ -177,16 +177,17 @@ export function summarizeVaultHealth(
   let worstStatus: VaultHealthSummary["worstStatus"] = "healthy";
   let pageStatusText = "All documents verified and clear for bid submission";
 
+  const attentionLabel =
+    attentionCount === 1
+      ? "1 document needs attention"
+      : `${attentionCount} documents need attention`;
+
   if (blockerCount > 0) {
     worstStatus = "blocker";
-    pageStatusText = `${attentionCount} document${
-      attentionCount > 1 ? "s" : ""
-    } need attention · ${blockerCount} bid cutoff risk`;
+    pageStatusText = `${attentionLabel} · ${blockerCount} bid cutoff risk`;
   } else if (expiringCount > 0 || pendingCount > 0) {
     worstStatus = "warning";
-    pageStatusText = `${attentionCount} document${
-      attentionCount > 1 ? "s" : ""
-    } need attention`;
+    pageStatusText = attentionLabel;
   }
 
   return {
