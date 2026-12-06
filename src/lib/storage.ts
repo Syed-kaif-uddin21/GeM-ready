@@ -1,8 +1,9 @@
 /*
- * Everything stays in this browser: records in localStorage, uploaded files in IndexedDB.
- * Nothing is sent to a server.
+ * Browser storage: records in localStorage, uploaded files in IndexedDB.
+ * When the app's database is on (see lib/sync.ts), records are also saved there; files stay here.
  */
 import type { CompanyProfile, TenderSpec, VaultDocument } from "./types";
+import type { PaymentOrder } from "./paymentGuard";
 
 const STATE_KEY = "gem-ready:state:v1";
 const DB_NAME = "gem-ready-files";
@@ -14,6 +15,10 @@ export interface SavedState {
   uploadedTenders: TenderSpec[];
   generatedTenderIds: Record<string, boolean>;
   selectedTenderId?: string;
+  /** Orders tracked in the Payment tab. */
+  orders?: PaymentOrder[];
+  /** ISO time of the last change, so the newer of browser and database wins on load. */
+  savedAt?: string;
 }
 
 export function loadState(): SavedState | null {

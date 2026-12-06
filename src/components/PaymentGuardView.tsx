@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CalendarPlus,
@@ -9,8 +9,9 @@ import {
   Copy,
   ExternalLink,
   IndianRupee,
-  RotateCcw,
+  Plus,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import type { CompanyProfile, Language, TenderSpec, VaultDocument } from "@/lib/types";
 import {
@@ -20,14 +21,13 @@ import {
   evaluateOrder,
   ics,
   inr,
+  newOrder,
   sampleOrder,
   type Activity,
   type BuyerKind,
   type EnterpriseSize,
   type PaymentOrder,
 } from "@/lib/paymentGuard";
-
-const ORDER_KEY = "gem-ready:payment-order:v1";
 
 const STATE_PILL: Record<string, string> = {
   done: "border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]",
@@ -117,44 +117,62 @@ export default function PaymentGuardView({
   company,
   vaultDocs,
   tender,
+  tenders,
+  orders,
+  onChangeOrders,
   lang,
 }: {
   company: CompanyProfile;
   vaultDocs: VaultDocument[];
+  /** The bid selected elsewhere in the app. */
   tender: TenderSpec;
+  /** Every bid the app knows (samples and PDFs read), for linking an order to the bid it was won from. */
+  tenders: TenderSpec[];
+  orders: PaymentOrder[];
+  onChangeOrders: (next: PaymentOrder[]) => void;
   lang: Language;
 }) {
   const today = useMemo(() => new Date(), []);
-  const [order, setOrder] = useState<PaymentOrder>(() => sampleOrder(new Date()));
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(ORDER_KEY);
-      if (raw) setOrder({ ...sampleOrder(new Date()), ...(JSON.parse(raw) as PaymentOrder) });
-    } catch {
-      // keep the sample
-    }
-    setLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (!loaded) return;
-    try {
-      // The sample order is not saved, so its dates keep moving with today.
-      if (order.sample) window.localStorage.removeItem(ORDER_KEY);
-      else window.localStorage.setItem(ORDER_KEY, JSON.stringify(order));
-    } catch {
-      // storage blocked: works for this session
-    }
-  }, [order, loaded]);
+  const sample = useMemo(() => sampleOrder(today), [today]);
+  const [selectedId, setSelectedId] = useState<string>(() => orders[0]?.id ?? "sample");
+  // With no saved orders, the made-up sample is shown (and never saved, so its dates move with today).
+  const order = orders.find((o) => o.id === selectedId) ?? orders[0] ?? sample;
 
   const seller = useMemo(() => sellerFromVault(company, vaultDocs), [company, vaultDocs]);
   const r = useMemo(() => evaluateOrder(order, seller, today), [order, seller, today]);
-  const winItems = useMemo(() => afterWin(tender, order.amountInr), [tender, order.amountInr]);
+  const linked = order.tenderId ? tenders.find((t) => t.id === order.tenderId) : undefined;
+  const winTender = linked ?? tender;
+  const winItems = useMemo(() => afterWin(winTender, order.amountInr), [winTender, order.amountInr]);
+  const summaries = useMemo(
+    () => orders.map((o) => ({ o, e: evaluateOrder(o, seller, today) })),
+    [orders, seller, today]
+  );
+  const owedTotal = summaries.reduce((n, x) => n + (x.e.claim ? x.e.msmed.interest : 0), 0);
+  const unpaidTotal = summaries.filter((x) => !x.o.paidOn).reduce((n, x) => n + x.o.amountInr, 0);
 
-  const set = (patch: Partial<PaymentOrder>) => setOrder((o) => ({ ...o, ...patch, sample: false }));
-  const toggleDone = (id: string) =>
-    setOrder((o) => ({ ...o, sample: false, done: o.done.includes(id) ? o.done.filter((x) => x !== id) : [...o.done, id] }));
+  /** Editing the sample turns it into a real, saved order. */
+  const set = (patch: Partial<PaymentOrder>) => {
+    if (order.sample || !orders.some((o) => o.id === order.id)) {
+      const created = { ...order, ...patch, id: newOrder(new Date()).id, sample: false };
+      onChangeOrders([...orders, created]);
+      setSelectedId(created.id);
+      return;
+    }
+    onChangeOrders(orders.map((o) => (o.id === order.id ? { ...o, ...patch, sample: false } : o)));
+  };
+  const toggleDone = (id: string) => set({ done: order.done.includes(id) ? order.done.filter((x) => x !== id) : [...order.done, id] });
+  const addOrder = () => {
+    const created = newOrder(new Date(), tender.source === "pdf" ? tender : undefined);
+    onChangeOrders([...orders, created]);
+    setSelectedId(created.id);
+  };
+  const removeOrder = () => {
+    if (order.sample) return;
+    if (!window.confirm(`Remove order ${order.contract || "(no contract number)"}? This cannot be undone.`)) return;
+    const rest = orders.filter((o) => o.id !== order.id);
+    onChangeOrders(rest);
+    setSelectedId(rest[0]?.id ?? "sample");
+  };
 
   const downloadIcs = () => {
     const txt = ics(r.events, new Date());
@@ -198,7 +216,7 @@ export default function PaymentGuardView({
         <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#1B4332]">After you win</p>
         <h1 className="font-display text-3xl font-semibold text-[#111312]">Payment guard</h1>
         <p className="max-w-3xl text-xs leading-relaxed text-[#5A574F]">
-          Track one GeM order from delivery to payment: both legal clocks, the interest owed to you, and what to do next,
+          Track each GeM order from delivery to payment: both legal clocks, the interest owed to you, and what to do next,
           each with its source. Estimates, not legal advice: check with your CA before filing. GeM-Ready never contacts the
           buyer; you send everything yourself.
         </p>
@@ -207,9 +225,11 @@ export default function PaymentGuardView({
       {/* After you win this bid */}
       <section className="editorial-card rounded-3xl p-5 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">If you win this bid</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
+            {linked ? "Terms of the bid this order was won from" : "If you win this bid"}
+          </h2>
           <span className="text-[11px] text-[#5A574F]">
-            {tender.gem_bid_number} · {tender.buyer_name}
+            {winTender.gem_bid_number} · {winTender.buyer_name}
           </span>
         </div>
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -223,27 +243,82 @@ export default function PaymentGuardView({
             </li>
           ))}
         </ul>
-        {tender.source !== "pdf" && (
+        {winTender.source !== "pdf" && (
           <p className="text-[11px] text-[#B45309]">This is a made-up sample bid. Drop a real bid PDF in New Bid to see its own terms here.</p>
         )}
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Order details */}
-        <section className="editorial-card rounded-3xl p-5 sm:p-6 space-y-3 lg:col-span-4 self-start">
+        <div className="space-y-4 lg:col-span-4 self-start">
+        {/* All orders */}
+        <section className="editorial-card rounded-3xl p-5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">Your order</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">Orders ({orders.length})</h2>
             <button
               type="button"
-              onClick={() => setOrder(sampleOrder(new Date()))}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5A574F] hover:text-[#111312]"
+              onClick={addOrder}
+              className="inline-flex items-center gap-1 rounded-full bg-[#1B4332] px-2.5 py-1 text-[11px] font-semibold text-[#FAF7F0]"
             >
-              <RotateCcw className="h-3 w-3" /> Sample
+              <Plus className="h-3 w-3" /> New order
             </button>
+          </div>
+          {orders.length > 0 && (
+            <p className="text-[11px] text-[#5A574F] tabular-nums-ui">
+              Waiting for payment: <b className="text-[#111312]">{inr(unpaidTotal)}</b> · MSMED interest owed to you:{" "}
+              <b className="text-[#111312]">{inr(owedTotal)}</b> (estimate)
+            </p>
+          )}
+          <ul className="space-y-1.5">
+            {orders.length === 0 && (
+              <li className="rounded-xl border border-[#F0D19B] bg-[#FEF6E7] px-3 py-2 text-[11px] text-[#6B3F0A]">
+                No orders yet, so a made-up sample is shown. Press New order, or edit the sample to make it yours.
+              </li>
+            )}
+            {summaries.map(({ o, e }) => {
+              const pill = o.paidOn ? "done" : e.gem.late ? "late" : "soon";
+              return (
+                <li key={o.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(o.id)}
+                    className={`w-full rounded-xl border px-3 py-2 text-left text-[11px] transition ${
+                      o.id === order.id ? "border-[#1B4332] bg-[#EFE8DC] ring-2 ring-[#1B4332]/15" : "border-[#E2DACB] bg-[#FAF7F0] hover:border-[#1B4332]/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold text-[#111312]">{o.contract || "(no contract number)"}</span>
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATE_PILL[pill]}`}>
+                        {o.paidOn ? "Paid" : e.gem.late ? `${e.gem.late}d late` : "On time"}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex justify-between gap-2 text-[#5A574F] tabular-nums-ui">
+                      <span className="truncate">{o.buyerName || "Buyer not set"}</span>
+                      <span className="shrink-0">{inr(o.amountInr)}</span>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* Order details */}
+        <section className="editorial-card rounded-3xl p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">{order.sample ? "Sample order" : "This order"}</h2>
+            {!order.sample && (
+              <button
+                type="button"
+                onClick={removeOrder}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B93829] hover:underline"
+              >
+                <Trash2 className="h-3 w-3" /> Remove
+              </button>
+            )}
           </div>
           {order.sample && (
             <p className="rounded-xl border border-[#F0D19B] bg-[#FEF6E7] px-3 py-2 text-[11px] text-[#6B3F0A]">
-              Sample order (made up), with dates that move with today. Type your own order to replace it; it is kept in this browser only.
+              Sample order (made up), with dates that move with today. Change any field and it becomes your own saved order.
             </p>
           )}
           <label className="block">
@@ -298,6 +373,27 @@ export default function PaymentGuardView({
             />
           </label>
           <label className="block">
+            <span className={lbl}>Won from bid</span>
+            <select className={field} value={order.tenderId ?? ""} onChange={(e) => set({ tenderId: e.target.value || undefined })}>
+              <option value="">Not linked</option>
+              {tenders.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.gem_bid_number}
+                  {t.source !== "pdf" ? " (sample)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={lbl}>Paid on (leave blank while unpaid)</span>
+            <input
+              type="date"
+              className={field}
+              value={order.paidOn ?? ""}
+              onChange={(e) => set({ paidOn: e.target.value || undefined })}
+            />
+          </label>
+          <label className="block">
             <span className={lbl}>Buyer</span>
             <input className={field} value={order.buyerName} onChange={(e) => set({ buyerName: e.target.value })} />
           </label>
@@ -338,6 +434,7 @@ export default function PaymentGuardView({
             {order.bankRateOverride === null ? ` ${r.bankRate}% is RBI's rate in force when interest starts` : " typed by you"}.
           </p>
         </section>
+        </div>
 
         {/* Status */}
         <section className="space-y-4 lg:col-span-8">

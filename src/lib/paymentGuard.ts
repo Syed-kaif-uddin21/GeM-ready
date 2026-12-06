@@ -434,6 +434,11 @@ export function ics(events: CalEvent[], stamp?: Date): string {
 /* ---------- One order, start to finish ---------- */
 
 export interface PaymentOrder {
+  id: string;
+  /** The bid this order was won from (a TenderSpec id), if known. */
+  tenderId?: string;
+  /** The day the buyer paid (YYYY-MM-DD). Both clocks stop here. */
+  paidOn?: string;
   contract: string;
   invoice: string;
   item: string;
@@ -468,8 +473,11 @@ export function evaluateOrder(
 ) {
   const deliv = parseISO(o.deliveredOn);
   const crac = parseISO(o.cracOn);
+  // Once paid, the clocks stop on the payment day: interest is owed up to then, not beyond.
+  const paid = o.paidOn ? parseISO(o.paidOn) : null;
+  const asOf = paid ?? today;
   const cracLag = Math.max(0, daysBetween(deliv, crac));
-  const sinceCrac = Math.max(0, daysBetween(crac, today));
+  const sinceCrac = Math.max(0, daysBetween(crac, asOf));
   const g = gemClock(sinceCrac);
   const due0 = msmedDueDays(o.agreedDays);
   const msmedLimit = plusDays(deliv, due0);
@@ -481,7 +489,9 @@ export function evaluateOrder(
   const claim = ent.verdict !== "no";
   // GeM's own 10-day term, read as the agreed date: the earlier of the two readings (shown when it differs).
   const alt = msmedClock(o.amountInr, sinceCrac, 10, bankRate, { cracLag, agreedFromCrac: true });
-  const lad = ladder({
+  const lad = paid && !(claim && m.late)
+    ? { steps: [], next: null, notForBuyer: [] as string[] }
+    : ladder({
     buyer: o.buyer,
     big: o.big,
     covered: claim,
@@ -508,10 +518,15 @@ export function evaluateOrder(
     state: m.late ? "late" : "soon",
   });
   if (m.late && claim) rows.push({ date: plusDays(deliv, m.dueDays + 1), text: "Your MSMED interest starts: compound, monthly rests, 3 × RBI Bank Rate", state: "late" });
-  if (g.late) rows.push({ date: today, text: m.late && claim ? "Today: send the reminder. If still unpaid, file on the MSME ODR portal yourself" : "Today: send the polite reminder, or raise the GeM incident", state: "next" });
+  if (paid) rows.push({ date: paid, text: "Buyer paid: both clocks stop here", state: "done" });
+  else if (g.late) rows.push({ date: today, text: m.late && claim ? "Today: send the reminder. If still unpaid, file on the MSME ODR portal yourself" : "Today: send the polite reminder, or raise the GeM incident", state: "next" });
   rows.sort((a, b) => a.date.getTime() - b.date.getTime());
 
-  const headline = !g.late
+  const headline = paid
+    ? `Paid on ${longDate(paid)}, ${sinceCrac} days after CRAC.${
+        g.late ? ` That was ${g.late} days past GeM's 10-day rule.` : " On time under GeM's 10-day rule."
+      }${claim && m.late ? ` MSMED interest owed for the ${m.late} late days: about ${inr(m.interest)}. You can still claim it on the MSME ODR portal.` : ""}`
+    : !g.late
     ? `Payment is not due yet. GeM's 10-day rule has ${g.daysLeft} day${g.daysLeft === 1 ? "" : "s"} left. Nothing to do.`
     : !claim
     ? "Payment is late, but a medium enterprise cannot claim MSMED interest. Send the reminder and raise a payment-delay incident on GeM."
@@ -535,13 +550,26 @@ export function evaluateOrder(
     claim && o.buyer !== "dept" && m.sinceDelivery > 45
       ? "\n\nWe would also respectfully note that companies report dues to micro and small enterprises pending beyond 45 days in the half-yearly Form MSME-1 (Ministry of Corporate Affairs order of 22 January 2019), and that under Section 43B(h) of the Income-tax Act, 1961, and its successor provision in the Income-tax Act, 2025, such payments are deductible only in the year in which they are paid."
       : "";
-  const reminder = g.late
+  const reminder = paid
+    ? claim && m.late
+      ? `Subject: Interest on delayed payment, GeM contract ${o.contract} (invoice ${o.invoice})
+
+Dear Sir/Madam,
+
+Thank you for the payment of ${inr(o.amountInr)} received on ${longDate(paid)} against GeM contract ${o.contract}. The goods were delivered on ${longDate(deliv)} and accepted on ${longDate(crac)}. The payment was made ${m.late} days after the limit under Section 15 of the MSMED Act, 2006.
+
+As a registered micro/small enterprise (Udyam: ${seller.udyamNumber ?? "your Udyam number"}), we request the interest due under Section 16 of the Act (compound, monthly rests, three times the RBI Bank Rate), which we estimate at ${inr(m.interest)}.
+
+Regards,
+${seller.name}`
+      : "Paid, and nothing more to ask for."
+    : g.late
     ? `Subject: Payment for GeM contract ${o.contract} (invoice ${o.invoice})\n\nDear Sir/Madam,\n\nWe supplied ${o.item || "the goods"} against GeM contract ${o.contract}. The goods were delivered on ${longDate(deliv)} and accepted on ${longDate(crac)} (CRAC issued), and our invoice ${o.invoice} for ${inr(o.amountInr)} was uploaded on ${longDate(parseISO(o.invoiceOn))}.\n\nUnder GeM's terms, payment is due within 10 days of CRAC (Ministry of Finance OM No. F.6/18/2019-PPD, 3 July 2020), that is by ${longDate(gemDue)}. It is now ${g.late} days overdue.${msLine}${coLine}\n\nWe request you to release the payment at the earliest.\n\nRegards,\n${seller.name}`
     : "Nothing to send yet: the payment is not due.";
   const BUYER: Record<BuyerKind, string> = { dept: "Government department", cpse: "Central PSU", company: "Company (state PSU or private)" };
   const odrSummary = !claim
     ? 'The MSME ODR portal is only for micro and small enterprises. Raise a "Delay in payment post CRAC generation" incident on GeM instead.'
-    : `Buyer: ${o.buyerName || "(buyer name)"} (${BUYER[o.buyer]})\nContract: ${o.contract}, placed ${longDate(parseISO(o.orderedOn))}\nInvoice: ${o.invoice}, ${inr(o.amountInr)}, uploaded ${longDate(parseISO(o.invoiceOn))}\nGoods delivered: ${longDate(deliv)}\nGoods accepted (CRAC): ${longDate(crac)}\nMSMED payment limit: ${longDate(plusDays(deliv, m.dueDays))} (${m.dueDays} days from delivery)\nDays past the limit: ${m.late}\nInterest estimate: ${inr(m.interest)} (3 × ${bankRate}% Bank Rate, monthly rests; check with your CA)\nUdyam: ${seller.udyamNumber ?? "-"} (${seller.size ?? "size not read"}, ${seller.activity ?? "activity not read"}, ${udyamBeforeOrder ? "registered before the order" : "registered after the order, or date unknown"})\nChecks: ${ent.checks.map((c) => `${c.id} ${c.status}`).join(", ")}\n\nFile it yourself at odr.msme.gov.in.`;
+    : `Buyer: ${o.buyerName || "(buyer name)"} (${BUYER[o.buyer]})\nContract: ${o.contract || "(contract number)"}, placed ${longDate(parseISO(o.orderedOn))}\nInvoice: ${o.invoice || "(invoice number)"}, ${o.amountInr ? inr(o.amountInr) : "(amount)"}, uploaded ${longDate(parseISO(o.invoiceOn))}\nGoods delivered: ${longDate(deliv)}\nGoods accepted (CRAC): ${longDate(crac)}\nMSMED payment limit: ${longDate(plusDays(deliv, m.dueDays))} (${m.dueDays} days from delivery)\nDays past the limit: ${m.late}\nInterest estimate: ${inr(m.interest)} (3 × ${bankRate}% Bank Rate, monthly rests; check with your CA)\nUdyam: ${seller.udyamNumber ?? "-"} (${seller.size ?? "size not read"}, ${seller.activity ?? "activity not read"}, ${udyamBeforeOrder ? "registered before the order" : "registered after the order, or date unknown"})\nChecks: ${ent.checks.map((c) => `${c.id} ${c.status}`).join(", ")}\n\nFile it yourself at odr.msme.gov.in.`;
 
   return {
     cracLag,
@@ -608,10 +636,34 @@ export function afterWin(t: TenderSpec, orderValueInr?: number): AfterWinItem[] 
 }
 
 /** A made-up sample order whose dates move with today, so the screen always shows a live, late payment. */
+/** A new, empty order: today's dates, ready to be typed over. */
+export function newOrder(today: Date, from?: TenderSpec): PaymentOrder {
+  const iso = toISO(today);
+  return {
+    id: `order-${today.getTime().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    tenderId: from?.id,
+    contract: "",
+    invoice: "",
+    item: from && from.source === "pdf" ? from.title : "",
+    amountInr: 0,
+    orderedOn: iso,
+    deliveredOn: iso,
+    cracOn: iso,
+    invoiceOn: iso,
+    agreedDays: "",
+    buyer: "dept",
+    buyerName: from && from.source === "pdf" ? from.buyer_name : "",
+    big: false,
+    done: [],
+    bankRateOverride: null,
+  };
+}
+
 export function sampleOrder(today: Date): PaymentOrder {
   const crac = plusDays(today, -60);
   const deliv = plusDays(crac, -8);
   return {
+    id: "sample",
     contract: "GEMC-SAMPLE-0097",
     invoice: "INV-0418",
     item: "400 CNC-machined brackets",

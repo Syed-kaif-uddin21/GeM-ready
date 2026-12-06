@@ -18,6 +18,7 @@ import {
   ChevronDown,
   RotateCcw,
   IndianRupee,
+  Database,
 } from "lucide-react";
 import {
   INITIAL_COMPANY,
@@ -42,7 +43,19 @@ import {
   loadState,
   putFile,
   saveState,
+  type SavedState,
 } from "@/lib/storage";
+import {
+  deleteRemoteWorkspace,
+  fetchAuditRuns,
+  fetchWorkspace,
+  postAuditRun,
+  pushWorkspace,
+  workspaceId,
+  type SyncMode,
+} from "@/lib/sync";
+import type { AuditRun } from "@/lib/server/repo";
+import type { PaymentOrder } from "@/lib/paymentGuard";
 import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
@@ -98,35 +111,71 @@ export default function GemReadyPage() {
     Record<string, boolean>
   >({});
 
-  // Load saved state once, on the client
+  // Orders tracked in the Payment tab
+  const [orders, setOrders] = useState<PaymentOrder[]>([]);
+  // Where records are saved: the app's database, or this browser only
+  const [syncMode, setSyncMode] = useState<SyncMode>("checking");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [auditRuns, setAuditRuns] = useState<AuditRun[]>([]);
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applySaved = (saved: Partial<SavedState>) => {
+    if (saved.company) setCompany({ ...INITIAL_COMPANY, ...saved.company });
+    setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
+    setUploadedTenders(saved.uploadedTenders ?? []);
+    setGeneratedTenderIds(saved.generatedTenderIds ?? {});
+    setOrders(saved.orders ?? []);
+    const all = [...SAMPLE_TENDERS, ...(saved.uploadedTenders ?? [])];
+    if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
+      setSelectedTenderId(saved.selectedTenderId);
+      setTargetPage(1);
+      setActiveRuleId(null);
+    }
+  };
+
+  // Load saved state once, on the client: browser first, then the database if it holds a newer copy
   useEffect(() => {
     const saved = loadState();
     if (saved) {
-      setCompany({ ...INITIAL_COMPANY, ...saved.company });
-      setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
-      setUploadedTenders(saved.uploadedTenders ?? []);
-      setGeneratedTenderIds(saved.generatedTenderIds ?? {});
-      const all = [...SAMPLE_TENDERS, ...(saved.uploadedTenders ?? [])];
-      if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
-        setSelectedTenderId(saved.selectedTenderId);
-        setTargetPage(1);
-        setActiveRuleId(null);
+      // An order saved by the first Payment tab (one order, its own key) moves into the order list.
+      if (!saved.orders?.length) {
+        try {
+          const legacy = window.localStorage.getItem("gem-ready:payment-order:v1");
+          if (legacy) saved.orders = [{ ...(JSON.parse(legacy) as PaymentOrder), id: "order-legacy", sample: false }];
+        } catch {
+          // ignore a broken legacy record
+        }
       }
+      applySaved(saved);
     }
     setHydrated(true);
+    const localSavedAt = saved?.savedAt ?? "";
+    fetchWorkspace().then((r) => {
+      if (r.mode !== "database") {
+        setSyncMode(r.mode);
+        return;
+      }
+      if (r.state && r.state.savedAt > localSavedAt) applySaved(r.state);
+      setSyncMode("database");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Save on every change
+  // Save on every change: to this browser at once, and to the database half a second later
   useEffect(() => {
     if (!hydrated) return;
-    saveState({
-      company,
-      vaultDocs,
-      uploadedTenders,
-      generatedTenderIds,
-      selectedTenderId,
-    });
-  }, [hydrated, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId]);
+    const savedAt = new Date().toISOString();
+    const state = { company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders, savedAt };
+    saveState(state);
+    if (syncMode !== "database") return;
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(() => {
+      pushWorkspace(state).then((ok) => {
+        if (ok) setLastSyncedAt(savedAt);
+        else setSyncMode("error");
+      });
+    }, 500);
+  }, [hydrated, syncMode, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders]);
 
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -335,9 +384,12 @@ export default function GemReadyPage() {
   };
 
   const handleResetDemo = async () => {
-    if (!window.confirm("Remove your uploads and edits from this browser and restore the demo data?")) return;
+    if (!window.confirm("Remove your uploads, orders and edits from this browser and the app's database, and restore the demo data?")) return;
     clearState();
     await clearFiles().catch(() => undefined);
+    await deleteRemoteWorkspace();
+    setOrders([]);
+    setAuditRuns([]);
     setCompany(INITIAL_COMPANY);
     setVaultDocs(INITIAL_VAULT_DOCS);
     setUploadedTenders([]);
@@ -603,6 +655,28 @@ export default function GemReadyPage() {
 
           {/* Desktop Right Utilities: Language Switcher + Notifications + Account */}
           <div className="hidden sm:flex items-center gap-2 shrink-0">
+            {/* Where records are saved */}
+            <span
+              title={
+                syncMode === "database"
+                  ? `Saved to the app's SQLite database${lastSyncedAt ? ` (last save ${new Date(lastSyncedAt).toLocaleTimeString("en-IN")})` : ""}. PDFs and certificate files stay in this browser.`
+                  : syncMode === "error"
+                  ? "The database did not accept the last save. Your data is still in this browser."
+                  : syncMode === "checking"
+                  ? "Looking for the app's database"
+                  : "The database is off: everything is saved in this browser only."
+              }
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                syncMode === "database"
+                  ? "border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]"
+                  : syncMode === "error"
+                  ? "border-[#F2CACA] bg-[#FDF2F2] text-[#B93829]"
+                  : "border-[#E2DACB] bg-[#FAF7F0] text-[#5A574F]"
+              }`}
+            >
+              <Database className="h-3.5 w-3.5" />
+              {syncMode === "database" ? "Database" : syncMode === "error" ? "Not saved" : syncMode === "checking" ? "…" : "This browser"}
+            </span>
             {/* Uniform Language Toggle */}
             <div
               className="sand-neo-well inline-flex items-center rounded-full p-0.5"
@@ -702,6 +776,7 @@ export default function GemReadyPage() {
                 onClick={() => {
                   setAccountOpen((o) => !o);
                   setNotifOpen(false);
+                  if (syncMode === "database") fetchAuditRuns().then(setAuditRuns);
                 }}
                 className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1 pl-1.5 pr-3 text-xs font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
               >
@@ -731,6 +806,35 @@ export default function GemReadyPage() {
                         · PAN {company.pan}
                       </div>
                     </div>
+                  </div>
+                  <div className="border-t border-[#EFE8DC] pt-2 space-y-1.5 text-[11px] text-[#5A574F]">
+                    <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
+                      <Database className="h-3.5 w-3.5 text-[#1B4332]" />
+                      {syncMode === "database" ? "Saved to the app's database" : "Saved in this browser only"}
+                    </div>
+                    <div>
+                      Workspace <span className="tabular-nums-ui">{hydrated ? workspaceId().slice(0, 8) : ""}</span> · {orders.length} order
+                      {orders.length === 1 ? "" : "s"} · {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} read
+                    </div>
+                    {syncMode === "database" && (
+                      <div>
+                        <div className="font-semibold text-[#111312]">Recent audits</div>
+                        {auditRuns.length === 0 ? (
+                          <div>None recorded yet. Each bid you read in New Bid is recorded here.</div>
+                        ) : (
+                          <ul className="mt-0.5 space-y-0.5">
+                            {auditRuns.slice(0, 4).map((r) => (
+                              <li key={r.runAt + r.tenderId} className="flex justify-between gap-2 tabular-nums-ui">
+                                <span className="truncate">{r.gemBidNumber}</span>
+                                <span className="shrink-0">
+                                  {r.passCount} pass · {r.failCount} block · {r.verifyCount} check
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-1">
                     <button
@@ -932,7 +1036,15 @@ export default function GemReadyPage() {
         )}
 
         {activeTab === "payment" && (
-          <PaymentGuardView company={company} vaultDocs={vaultDocs} tender={activeTender} lang={lang} />
+          <PaymentGuardView
+            company={company}
+            vaultDocs={vaultDocs}
+            tender={activeTender}
+            tenders={[...SAMPLE_TENDERS, ...uploadedTenders]}
+            orders={orders}
+            onChangeOrders={setOrders}
+            lang={lang}
+          />
         )}
 
         {activeTab === "intake" && (
@@ -957,6 +1069,20 @@ export default function GemReadyPage() {
               setActivePdf({ tenderId: tender.id, bytes: pdfBytes, fileName: tender.file_name ?? "bid.pdf" });
               setSelectedTenderId(tender.id);
               const report = runDeterministicAudit(company, vaultDocs, tender, false);
+              if (syncMode === "database") {
+                // Give the workspace save a moment to land first (the run belongs to the workspace)
+                setTimeout(() => {
+                  postAuditRun({
+                    tenderId: tender.id,
+                    gemBidNumber: tender.gem_bid_number,
+                    verdict: report.overall_verdict,
+                    passCount: report.pass_count,
+                    failCount: report.fail_count,
+                    verifyCount: report.verify_count,
+                    runAt: new Date().toISOString(),
+                  });
+                }, 1200);
+              }
               const first = report.checks.find((c) => c.status === "FAIL_FATAL") ??
                 report.checks.find((c) => c.status === "VERIFY");
               setTargetPage(first?.source_page ?? 1);

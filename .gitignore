@@ -5,3 +5,6 @@ dist/
 .env*
 *.log
 tsconfig.tsbuildinfo
+
+# Local SQLite database (feature/database)
+data/
