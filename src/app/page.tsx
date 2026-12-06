@@ -334,14 +334,14 @@ export default function GemReadyPage() {
 
   return (
     <div
-      className={`flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312] ${
+      className={`flex min-h-screen flex-col bg-[#F5EFE4] text-[#2A211B] ${
         activeTab === "audit" ? "lg:h-screen lg:overflow-hidden" : ""
       }`}
     >
-      {/* Desktop Floating Refined Charcoal-Graphite Left Rail (New Bid moved to top) */}
+      {/* Desktop Floating Coffee Brown Left Rail */}
       <aside
         aria-label="Primary Navigation"
-        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[26px] bg-[#202422] py-4 text-[#FAF7F0] shadow-[0_14px_32px_-12px_rgba(17,19,18,0.35)] border border-white/10"
+        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[26px] bg-[#3B2A20] py-4 text-[#FAF6EE] shadow-[0_14px_32px_-12px_rgba(42,33,27,0.38)] border border-white/10"
       >
         <div className="flex flex-col items-center gap-4 w-full px-2">
           <button
@@ -402,15 +402,15 @@ export default function GemReadyPage() {
       </aside>
 
       {/* Top Global Utility Bar: Brand, Global Search, Language, Notifications, Account */}
-      <header className="border-b border-[#E2DACB] bg-[#FAF7F0]/95 backdrop-blur-xs lg:pl-[92px]">
+      <header className="border-b border-[#DDD2C0] bg-[#FAF6EE]/95 backdrop-blur-xs lg:pl-[92px]">
         <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5">
           {/* Brand */}
           <div className="flex items-center justify-between w-full sm:w-auto gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF6EE] shrink-0 lg:hidden">
                 <ShieldCheck className="h-4 w-4" />
               </div>
-              <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
+              <span className="font-display text-xl font-bold tracking-tight text-[#2A211B] whitespace-nowrap">
                 GeM-Ready
               </span>
             </div>
@@ -584,7 +584,7 @@ export default function GemReadyPage() {
                 }}
                 className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1 pl-1.5 pr-3 text-xs font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1B4332] text-[10px] font-bold text-[#FAF7F0]">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#3B2A20] text-[10px] font-bold text-[#FAF6EE]">
                   SL
                 </span>
                 <span className="hidden md:inline max-w-[140px] truncate">
@@ -784,6 +784,20 @@ export default function GemReadyPage() {
             }
             onBackToAudit={() => switchTab("audit")}
             onGoToVault={() => switchTab("vault")}
+            onJumpToVaultDoc={(docType) => {
+              setHighlightedVaultDoc(docType);
+              switchTab("vault");
+            }}
+            onJumpToAuditRule={(ruleId) => {
+              const targetRule = auditReport.checks.find(
+                (c) => c.rule_id === ruleId
+              );
+              if (targetRule) {
+                setActiveRuleId(targetRule.rule_id);
+                setTargetPage(targetRule.source_page);
+              }
+              switchTab("audit");
+            }}
           />
         )}
 
@@ -823,7 +837,7 @@ export default function GemReadyPage() {
       {!mobilePdfDrawerOpen && (
         <nav
           aria-label="Mobile Navigation"
-          className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
+          className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#3B2A20] px-2 py-1.5 text-[#FAF6EE] shadow-[0_14px_34px_-10px_rgba(42,33,27,0.48)] border border-white/10 lg:hidden"
         >
           <div className="grid grid-cols-4 gap-1">
             {navItems.map((item) => {
