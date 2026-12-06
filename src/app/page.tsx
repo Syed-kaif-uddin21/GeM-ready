@@ -21,29 +21,30 @@ import { runDeterministicAudit } from "@/lib/rulesEngine";
 import {
   AuditCheckResult,
   CompanyProfile,
+  DocType,
   Language,
   VaultDocument,
 } from "@/lib/types";
 import ComplianceMatrix from "@/components/ComplianceMatrix";
 import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
-import PacketBuilderModal from "@/components/PacketBuilderModal";
-import NewAuditModal from "@/components/NewAuditModal";
+import PacketBuilderView from "@/components/PacketBuilderView";
+import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
 
-type ActiveTab = "audit" | "vault";
-type MobileAuditSubTab = "checklist" | "pdf";
+type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
 export default function GemReadyPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
-  const [mobileSubTab, setMobileSubTab] =
-    useState<MobileAuditSubTab>("checklist");
   const [mobilePdfDrawerOpen, setMobilePdfDrawerOpen] = useState(false);
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
   const [company, setCompany] = useState<CompanyProfile>(INITIAL_COMPANY);
   const [vaultDocs, setVaultDocs] =
     useState<VaultDocument[]>(INITIAL_VAULT_DOCS);
+  const [highlightedVaultDoc, setHighlightedVaultDoc] =
+    useState<DocType | null>(null);
+
   const [selectedTenderId, setSelectedTenderId] = useState<string>(
     SAMPLE_TENDERS[0].id
   );
@@ -63,9 +64,6 @@ export default function GemReadyPage() {
     Record<string, boolean>
   >({});
 
-  // Modals (Stage C converts Packet & New Audit to dedicated views)
-  const [packetModalOpen, setPacketModalOpen] = useState(false);
-  const [newAuditModalOpen, setNewAuditModalOpen] = useState(false);
   const [archModalOpen, setArchModalOpen] = useState(false);
 
   const activeTender = useMemo(
@@ -152,8 +150,15 @@ export default function GemReadyPage() {
     action: NonNullable<AuditCheckResult["fix_action"]>
   ) => {
     if (action === "open_packet_builder") {
-      setPacketModalOpen(true);
+      setActiveTab("packet");
       return;
+    }
+    if (action === "renew_iso") {
+      setHighlightedVaultDoc("iso");
+    } else if (action === "verify_work_order") {
+      setHighlightedVaultDoc("work_order");
+    } else {
+      setHighlightedVaultDoc(null);
     }
     setActiveTab("vault");
   };
@@ -170,37 +175,29 @@ export default function GemReadyPage() {
       (d.doc_type === "iso" && d.expiry_date === "2027-03-20")
   ).length;
 
-  const navItems = [
-    {
-      id: "audit",
-      label: "Audit",
-      icon: ClipboardCheck,
-      active: activeTab === "audit" && !packetModalOpen && !newAuditModalOpen,
-      onClick: () => setActiveTab("audit"),
-    },
+  const navItems: {
+    id: ActiveTab;
+    label: string;
+    icon: typeof ClipboardCheck;
+    badge?: number;
+  }[] = [
+    { id: "audit", label: "Audit", icon: ClipboardCheck },
     {
       id: "vault",
       label: "Vault",
       icon: FolderLock,
-      active: activeTab === "vault" && !packetModalOpen && !newAuditModalOpen,
       badge: vaultWarningCount > 0 ? vaultWarningCount : undefined,
-      onClick: () => setActiveTab("vault"),
     },
-    {
-      id: "packet",
-      label: "Packet",
-      icon: PackageCheck,
-      active: packetModalOpen,
-      onClick: () => setPacketModalOpen(true),
-    },
-    {
-      id: "intake",
-      label: "New Bid",
-      icon: Plus,
-      active: newAuditModalOpen,
-      onClick: () => setNewAuditModalOpen(true),
-    },
+    { id: "packet", label: "Packet", icon: PackageCheck },
+    { id: "intake", label: "New Bid", icon: Plus },
   ];
+
+  const switchTab = (tab: ActiveTab) => {
+    if (tab !== "vault") {
+      setHighlightedVaultDoc(null);
+    }
+    setActiveTab(tab);
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312]">
@@ -210,10 +207,9 @@ export default function GemReadyPage() {
         className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[28px] bg-[#111312] py-4 text-[#FAF7F0] shadow-[0_18px_40px_-14px_rgba(17,19,18,0.45)] border border-white/10"
       >
         <div className="flex flex-col items-center gap-5 w-full px-2">
-          {/* Monogram Crest */}
           <button
             type="button"
-            onClick={() => setActiveTab("audit")}
+            onClick={() => switchTab("audit")}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1B4332] text-[#FAF7F0] font-display text-sm font-bold tracking-wide ring-1 ring-[#95D5B2]/25 hover:bg-[#2D6A4F] transition"
             title="GeM-Ready"
           >
@@ -223,14 +219,15 @@ export default function GemReadyPage() {
           <nav className="flex flex-col items-center gap-2 w-full">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={item.onClick}
-                  aria-current={item.active ? "page" : undefined}
+                  onClick={() => switchTab(item.id)}
+                  aria-current={isActive ? "page" : undefined}
                   className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[10px] font-semibold tracking-wide transition ${
-                    item.active
+                    isActive
                       ? "bg-[#1B4332] text-[#FAF7F0] shadow-sm"
                       : "text-[#B5AEA0] hover:bg-white/8 hover:text-[#FAF7F0]"
                   }`}
@@ -311,10 +308,10 @@ export default function GemReadyPage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-5">
-        {activeTab === "audit" ? (
+      <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-6">
+        {activeTab === "audit" && (
           <>
-            {/* Mobile Sticky Compact Verdict Strip + 2-Tab Switcher (< 1024px) */}
+            {/* Mobile Sticky Compact Verdict Strip + Checklist / Bid PDF Switcher (< 1024px) */}
             <div className="sticky top-0 z-20 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0]/95 backdrop-blur-xs border-b border-[#E2DACB] space-y-2 lg:hidden">
               <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#111312] px-3.5 py-2.5 text-[#FAF7F0] shadow-sm">
                 <div className="flex items-center gap-2 min-w-0">
@@ -336,7 +333,7 @@ export default function GemReadyPage() {
 
                 <button
                   type="button"
-                  onClick={() => setPacketModalOpen(true)}
+                  onClick={() => switchTab("packet")}
                   className="rounded-lg bg-[#1B4332] px-2.5 py-1 text-[11px] font-semibold text-[#FAF7F0] shrink-0"
                 >
                   Packet · ₹699
@@ -346,21 +343,15 @@ export default function GemReadyPage() {
               <div className="grid grid-cols-2 gap-1 rounded-xl sand-neo-well p-1">
                 <button
                   type="button"
-                  onClick={() => setMobileSubTab("checklist")}
-                  className={`rounded-lg py-2 text-xs font-semibold transition ${
-                    mobileSubTab === "checklist"
-                      ? "sand-neo-pill-active"
-                      : "text-[#5A574F]"
-                  }`}
+                  aria-pressed={!mobilePdfDrawerOpen}
+                  onClick={() => setMobilePdfDrawerOpen(false)}
+                  className="rounded-lg py-2 text-xs font-semibold sand-neo-pill-active transition"
                 >
                   Checklist ({auditReport.checks.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMobileSubTab("checklist");
-                    openMobilePdfDrawer();
-                  }}
+                  onClick={openMobilePdfDrawer}
                   className="rounded-lg py-2 text-xs font-semibold text-[#5A574F] hover:text-[#111312] transition"
                 >
                   Bid PDF (p.{targetPage})
@@ -370,11 +361,7 @@ export default function GemReadyPage() {
 
             {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) */}
             <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-92px)]">
-              <div
-                className={`h-full min-h-[540px] lg:min-h-0 ${
-                  mobileSubTab === "checklist" ? "block" : "hidden lg:block"
-                }`}
-              >
+              <div className="h-full min-h-[540px] lg:min-h-0">
                 <ComplianceMatrix
                   tender={activeTender}
                   report={auditReport}
@@ -383,7 +370,7 @@ export default function GemReadyPage() {
                   activeRuleId={activeRuleId}
                   onJumpToClause={handleJumpToClause}
                   onQuickFix={handleQuickFix}
-                  onOpenPacketBuilder={() => setPacketModalOpen(true)}
+                  onOpenPacketBuilder={() => switchTab("packet")}
                 />
               </div>
 
@@ -408,13 +395,65 @@ export default function GemReadyPage() {
               </div>
             </div>
           </>
-        ) : (
+        )}
+
+        {activeTab === "vault" && (
           <MasterVaultView
             company={company}
             onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             onUpdateVaultDoc={handleUpdateVaultDoc}
-            onGoToAudit={() => setActiveTab("audit")}
+            onGoToAudit={() => switchTab("audit")}
+            highlightedDocType={highlightedVaultDoc}
+          />
+        )}
+
+        {activeTab === "packet" && (
+          <PacketBuilderView
+            company={company}
+            vaultDocs={vaultDocs}
+            tender={activeTender}
+            report={auditReport}
+            paidAndGenerated={Boolean(generatedTenderIds[activeTender.id])}
+            onPacketGenerated={() =>
+              setGeneratedTenderIds((prev) => ({
+                ...prev,
+                [activeTender.id]: true,
+              }))
+            }
+            onBackToAudit={() => switchTab("audit")}
+            onGoToVault={() => switchTab("vault")}
+          />
+        )}
+
+        {activeTab === "intake" && (
+          <NewAuditView
+            onBackToAudit={() => switchTab("audit")}
+            onAuditComplete={({
+              customPdfBytes,
+              customFileName,
+              presetTenderId,
+            }) => {
+              setSelectedTenderId(presetTenderId);
+              switchTab("audit");
+              if (customPdfBytes && customFileName) {
+                setCustomPdfByTender({
+                  bytes: customPdfBytes,
+                  fileName: customFileName,
+                });
+                setTargetPage(1);
+                setActiveRuleId(null);
+              } else {
+                setCustomPdfByTender(null);
+                if (presetTenderId === "tender-bhel-5489210") {
+                  setTargetPage(41);
+                  setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
+                } else {
+                  setTargetPage(1);
+                  setActiveRuleId(null);
+                }
+              }
+            }}
           />
         )}
       </main>
@@ -428,14 +467,15 @@ export default function GemReadyPage() {
           <div className="grid grid-cols-4 gap-1">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={item.onClick}
-                  aria-current={item.active ? "page" : undefined}
+                  onClick={() => switchTab(item.id)}
+                  aria-current={isActive ? "page" : undefined}
                   className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[11px] font-semibold transition ${
-                    item.active
+                    isActive
                       ? "bg-[#1B4332] text-[#FAF7F0]"
                       : "text-[#B5AEA0] hover:text-[#FAF7F0]"
                   }`}
@@ -484,49 +524,6 @@ export default function GemReadyPage() {
           />
         </div>
       )}
-
-      {/* Modals (Stage C promotes Packet & New Bid to dedicated views) */}
-      <PacketBuilderModal
-        isOpen={packetModalOpen}
-        onClose={() => setPacketModalOpen(false)}
-        company={company}
-        vaultDocs={vaultDocs}
-        tender={activeTender}
-        report={auditReport}
-        paidAndGenerated={Boolean(generatedTenderIds[activeTender.id])}
-        onPacketGenerated={() =>
-          setGeneratedTenderIds((prev) => ({
-            ...prev,
-            [activeTender.id]: true,
-          }))
-        }
-      />
-
-      <NewAuditModal
-        isOpen={newAuditModalOpen}
-        onClose={() => setNewAuditModalOpen(false)}
-        onAuditComplete={({ customPdfBytes, customFileName, presetTenderId }) => {
-          setSelectedTenderId(presetTenderId);
-          setActiveTab("audit");
-          if (customPdfBytes && customFileName) {
-            setCustomPdfByTender({
-              bytes: customPdfBytes,
-              fileName: customFileName,
-            });
-            setTargetPage(1);
-            setActiveRuleId(null);
-          } else {
-            setCustomPdfByTender(null);
-            if (presetTenderId === "tender-bhel-5489210") {
-              setTargetPage(41);
-              setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
-            } else {
-              setTargetPage(1);
-              setActiveRuleId(null);
-            }
-          }
-        }}
-      />
 
       <ArchitectureModal
         isOpen={archModalOpen}
