@@ -24,6 +24,7 @@ import {
   SAMPLE_TENDERS,
 } from "@/lib/mockData";
 import { diffDaysISO, runDeterministicAudit } from "@/lib/rulesEngine";
+import { evaluateVaultDoc } from "@/lib/vaultStatus";
 import {
   AuditCheckResult,
   CompanyProfile,
@@ -248,28 +249,24 @@ export default function GemReadyPage() {
       detail: string;
       severity: "blocker" | "pending";
     }[] = [];
-    const iso = vaultDocs.find((d) => d.doc_type === "iso");
-    if (iso && iso.expiry_date === "2027-03-20") {
-      items.push({
-        id: "alert-iso",
-        docType: "iso",
-        title: "ISO 9001 expires before BHEL cutoff",
-        detail: "Expires 20-Mar-2027 (26 days short of 15-Apr-2027).",
-        severity: "blocker",
-      });
-    }
-    const wo = vaultDocs.find((d) => d.doc_type === "work_order");
-    if (wo && !wo.verified_by_user) {
-      items.push({
-        id: "alert-wo",
-        docType: "work_order",
-        title: "BEML Work Order CRAC pending",
-        detail: "Confirm attachment verification in Master Vault.",
-        severity: "pending",
-      });
+    for (const doc of vaultDocs) {
+      const ev = evaluateVaultDoc(
+        doc,
+        auditReport.required_cert_valid_until,
+        activeTender.gem_bid_number
+      );
+      if (ev.needsAttention) {
+        items.push({
+          id: `alert-${doc.id}`,
+          docType: doc.doc_type,
+          title: `${doc.title} · ${ev.label}`,
+          detail: ev.riskMessage ?? "Action required in Master Vault.",
+          severity: ev.status === "blocker" ? "blocker" : "pending",
+        });
+      }
     }
     return items;
-  }, [vaultDocs]);
+  }, [vaultDocs, auditReport.required_cert_valid_until, activeTender.gem_bid_number]);
 
   const vaultWarningCount = vaultAlerts.length;
 
@@ -298,11 +295,11 @@ export default function GemReadyPage() {
       label: "Vault",
       tooltip:
         vaultWarningCount > 0
-          ? `Master Vault · ${vaultWarningCount} item(s) need attention`
-          : "Master Vault · All documents verified",
+          ? `Master Vault · ${vaultWarningCount} need attention`
+          : "Master Vault · All documents valid",
       icon: FolderLock,
       badge: vaultWarningCount > 0 ? vaultWarningCount : undefined,
-      badgeTooltip: `${vaultWarningCount} document(s) require renewal or verification`,
+      badgeTooltip: `${vaultWarningCount} need attention`,
     },
     {
       id: "packet",
@@ -459,10 +456,16 @@ export default function GemReadyPage() {
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                if (activeTab !== "audit") setActiveTab("audit");
+                if (activeTab !== "audit" && activeTab !== "vault") {
+                  setActiveTab("audit");
+                }
               }}
-              placeholder="Search checks, clauses, or pages..."
-              aria-label="Search compliance checks or clauses"
+              placeholder={
+                activeTab === "vault"
+                  ? "Search vault documents or UDIN..."
+                  : "Search checks, clauses, or pages..."
+              }
+              aria-label="Search compliance checks, clauses, or vault documents"
               className="w-full rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1.5 pl-8 pr-8 text-xs text-[#111312] placeholder:text-[#78746A] focus:border-[#1B4332]"
             />
             {searchQuery && (
@@ -747,7 +750,21 @@ export default function GemReadyPage() {
             onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             onUpdateVaultDoc={handleUpdateVaultDoc}
+            tender={activeTender}
+            report={auditReport}
+            searchQuery={searchQuery}
+            onClearSearch={() => setSearchQuery("")}
             onGoToAudit={() => switchTab("audit")}
+            onJumpToAuditRule={(ruleId) => {
+              const targetRule = auditReport.checks.find(
+                (c) => c.rule_id === ruleId
+              );
+              if (targetRule) {
+                setActiveRuleId(targetRule.rule_id);
+                setTargetPage(targetRule.source_page);
+              }
+              switchTab("audit");
+            }}
             highlightedDocType={highlightedVaultDoc}
           />
         )}
