@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck,
   FolderLock,
@@ -11,13 +11,19 @@ import {
   AlertTriangle,
   CheckCircle2,
   AlertCircle,
+  Search,
+  Bell,
+  Building2,
+  X,
+  ChevronDown,
 } from "lucide-react";
 import {
   INITIAL_COMPANY,
   INITIAL_VAULT_DOCS,
+  REFERENCE_TODAY,
   SAMPLE_TENDERS,
 } from "@/lib/mockData";
-import { runDeterministicAudit } from "@/lib/rulesEngine";
+import { diffDaysISO, runDeterministicAudit } from "@/lib/rulesEngine";
 import {
   AuditCheckResult,
   CompanyProfile,
@@ -25,7 +31,9 @@ import {
   Language,
   VaultDocument,
 } from "@/lib/types";
-import ComplianceMatrix from "@/components/ComplianceMatrix";
+import ComplianceMatrix, {
+  TenderSummaryOption,
+} from "@/components/ComplianceMatrix";
 import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
@@ -33,6 +41,12 @@ import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
 
 type ActiveTab = "audit" | "vault" | "packet" | "intake";
+
+const LANG_OPTIONS: { code: Language; label: string }[] = [
+  { code: "en", label: "EN" },
+  { code: "kn", label: "ಕನ್ನಡ" },
+  { code: "hi", label: "हिंदी" },
+];
 
 export default function GemReadyPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
@@ -54,6 +68,7 @@ export default function GemReadyPage() {
   } | null>(null);
 
   const [lang, setLang] = useState<Language>("en");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [targetPage, setTargetPage] = useState<number>(41);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(
     "RULE_ISO_EXPIRY_WINDOW"
@@ -65,6 +80,37 @@ export default function GemReadyPage() {
   >({});
 
   const [archModalOpen, setArchModalOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+  const accountRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!notifOpen && !accountOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+      if (
+        accountRef.current &&
+        !accountRef.current.contains(e.target as Node)
+      ) {
+        setAccountOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNotifOpen(false);
+        setAccountOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [notifOpen, accountOpen]);
 
   const activeTender = useMemo(
     () =>
@@ -82,6 +128,31 @@ export default function GemReadyPage() {
         Boolean(generatedTenderIds[activeTender.id])
       ),
     [company, vaultDocs, activeTender, generatedTenderIds]
+  );
+
+  const tenderOptions: TenderSummaryOption[] = useMemo(
+    () =>
+      SAMPLE_TENDERS.map((t) => {
+        const res = runDeterministicAudit(
+          company,
+          vaultDocs,
+          t,
+          Boolean(generatedTenderIds[t.id])
+        );
+        const orgShort =
+          t.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
+          t.buyer_name.split("(")[0].trim();
+        const city = t.buyer_location.split(",").pop()?.trim() ?? "";
+        return {
+          id: t.id,
+          gem_bid_number: t.gem_bid_number,
+          buyer_short: `${orgShort} ${city}`.trim(),
+          verdict: res.overall_verdict,
+          days_left: diffDaysISO(REFERENCE_TODAY, t.bid_end_date),
+          bid_end_date: t.bid_end_date,
+        };
+      }),
+    [company, vaultDocs, generatedTenderIds]
   );
 
   const activeCheck = useMemo(
@@ -169,27 +240,76 @@ export default function GemReadyPage() {
     );
   };
 
-  const vaultWarningCount = vaultDocs.filter(
-    (d) =>
-      !d.verified_by_user ||
-      (d.doc_type === "iso" && d.expiry_date === "2027-03-20")
-  ).length;
+  const vaultAlerts = useMemo(() => {
+    const items: {
+      id: string;
+      docType: DocType;
+      title: string;
+      detail: string;
+      severity: "blocker" | "pending";
+    }[] = [];
+    const iso = vaultDocs.find((d) => d.doc_type === "iso");
+    if (iso && iso.expiry_date === "2027-03-20") {
+      items.push({
+        id: "alert-iso",
+        docType: "iso",
+        title: "ISO 9001 expires before BHEL cutoff",
+        detail: "Expires 20-Mar-2027 (26 days short of 15-Apr-2027).",
+        severity: "blocker",
+      });
+    }
+    const wo = vaultDocs.find((d) => d.doc_type === "work_order");
+    if (wo && !wo.verified_by_user) {
+      items.push({
+        id: "alert-wo",
+        docType: "work_order",
+        title: "BEML Work Order CRAC pending",
+        detail: "Confirm attachment verification in Master Vault.",
+        severity: "pending",
+      });
+    }
+    return items;
+  }, [vaultDocs]);
+
+  const vaultWarningCount = vaultAlerts.length;
 
   const navItems: {
     id: ActiveTab;
     label: string;
+    tooltip: string;
     icon: typeof ClipboardCheck;
     badge?: number;
+    badgeTooltip?: string;
   }[] = [
-    { id: "audit", label: "Audit", icon: ClipboardCheck },
+    {
+      id: "intake",
+      label: "New Bid",
+      tooltip: "Start a new tender audit",
+      icon: Plus,
+    },
+    {
+      id: "audit",
+      label: "Audit",
+      tooltip: "Compliance checklist & source document",
+      icon: ClipboardCheck,
+    },
     {
       id: "vault",
       label: "Vault",
+      tooltip:
+        vaultWarningCount > 0
+          ? `Master Vault · ${vaultWarningCount} item(s) need attention`
+          : "Master Vault · All documents verified",
       icon: FolderLock,
       badge: vaultWarningCount > 0 ? vaultWarningCount : undefined,
+      badgeTooltip: `${vaultWarningCount} document(s) require renewal or verification`,
     },
-    { id: "packet", label: "Packet", icon: PackageCheck },
-    { id: "intake", label: "New Bid", icon: Plus },
+    {
+      id: "packet",
+      label: "Packet",
+      tooltip: "Assemble ordered technical bid packet",
+      icon: PackageCheck,
+    },
   ];
 
   const switchTab = (tab: ActiveTab) => {
@@ -199,19 +319,35 @@ export default function GemReadyPage() {
     setActiveTab(tab);
   };
 
+  const firstBlocker = auditReport.checks.find(
+    (c) => c.status === "FAIL_FATAL"
+  );
+
+  const handleMobilePrimaryAction = () => {
+    if (firstBlocker) {
+      if (firstBlocker.fix_action) {
+        handleQuickFix(firstBlocker.fix_action);
+      } else {
+        handleJumpToClause(firstBlocker);
+      }
+      return;
+    }
+    switchTab("packet");
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312]">
-      {/* Desktop Floating #111312 Vertical Rail */}
+      {/* Desktop Floating Refined Charcoal-Graphite Left Rail (New Bid moved to top) */}
       <aside
         aria-label="Primary Navigation"
-        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[28px] bg-[#111312] py-4 text-[#FAF7F0] shadow-[0_18px_40px_-14px_rgba(17,19,18,0.45)] border border-white/10"
+        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[26px] bg-[#202422] py-4 text-[#FAF7F0] shadow-[0_14px_32px_-12px_rgba(17,19,18,0.35)] border border-white/10"
       >
-        <div className="flex flex-col items-center gap-5 w-full px-2">
+        <div className="flex flex-col items-center gap-4 w-full px-2">
           <button
             type="button"
             onClick={() => switchTab("audit")}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1B4332] text-[#FAF7F0] font-display text-sm font-bold tracking-wide ring-1 ring-[#95D5B2]/25 hover:bg-[#2D6A4F] transition"
-            title="GeM-Ready"
+            title="GeM-Ready Audit Workspace"
           >
             GR
           </button>
@@ -220,22 +356,30 @@ export default function GemReadyPage() {
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const isNewBid = item.id === "intake";
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => switchTab(item.id)}
                   aria-current={isActive ? "page" : undefined}
+                  aria-label={item.tooltip}
+                  title={item.tooltip}
                   className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[10px] font-semibold tracking-wide transition ${
                     isActive
-                      ? "bg-[#1B4332] text-[#FAF7F0] shadow-sm"
-                      : "text-[#B5AEA0] hover:bg-white/8 hover:text-[#FAF7F0]"
+                      ? "bg-[#1B4332] text-[#FAF7F0] shadow-xs"
+                      : isNewBid
+                      ? "border border-[#95D5B2]/25 bg-white/8 text-[#FAF7F0] hover:bg-[#1B4332]/70"
+                      : "text-[#B8B2A6] hover:bg-white/8 hover:text-[#FAF7F0]"
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
                   {item.badge && (
-                    <span className="absolute right-2 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#9B2C2C] px-1 text-[9px] font-bold text-white">
+                    <span
+                      title={item.badgeTooltip}
+                      className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#B93829] px-1 text-[9px] tabular-nums-ui font-bold text-white"
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -249,78 +393,242 @@ export default function GemReadyPage() {
           type="button"
           onClick={() => setArchModalOpen(true)}
           aria-label="System Info"
-          title="System Info"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 text-[#B5AEA0] hover:bg-white/10 hover:text-[#FAF7F0] transition"
+          title="System Architecture & Info"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 text-[#B8B2A6] hover:bg-white/10 hover:text-[#FAF7F0] transition"
         >
           <HelpCircle className="h-4 w-4" />
         </button>
       </aside>
 
-      {/* Slim Context Header */}
-      <header className="border-b border-[#E2DACB] bg-[#FAF7F0]/90 backdrop-blur-xs lg:pl-[92px]">
-        <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 py-2.5 sm:py-3">
-          <div className="flex items-center justify-between w-full sm:w-auto gap-3 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0">
+      {/* Top Global Utility Bar: Brand, Global Search, Language, Notifications, Account */}
+      <header className="border-b border-[#E2DACB] bg-[#FAF7F0]/95 backdrop-blur-xs lg:pl-[92px]">
+        <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5">
+          {/* Brand */}
+          <div className="flex items-center justify-between w-full sm:w-auto gap-3">
+            <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
                 <ShieldCheck className="h-4 w-4" />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
-                    GeM-Ready
-                  </span>
-                  <span className="hidden md:inline text-xs font-medium text-[#5A574F] truncate">
-                    {company.legal_name} ·{" "}
-                    <span className="text-[#1B4332] font-semibold">
-                      {company.seller_type === "manufacturer"
-                        ? "MSE OEM"
-                        : "Reseller"}
-                    </span>
-                  </span>
-                </div>
-              </div>
+              <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
+                GeM-Ready
+              </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setArchModalOpen(true)}
-              aria-label="System Info"
-              title="System Info"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F] hover:text-[#111312] sm:hidden shrink-0"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
+            {/* Mobile Language + Utility Cluster */}
+            <div className="flex items-center gap-1.5 sm:hidden">
+              <div
+                className="sand-neo-well inline-flex items-center rounded-full p-0.5"
+                role="group"
+                aria-label="Language toggle"
+              >
+                {LANG_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setLang(opt.code)}
+                    className={`rounded-full px-2 py-1 text-[11px] font-semibold transition ${
+                      lang === opt.code
+                        ? "sand-neo-pill-active"
+                        : "text-[#5A574F]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setArchModalOpen(true)}
+                aria-label="System Info"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F]"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex w-full sm:w-auto items-center gap-2 shrink-0">
-            <select
-              value={selectedTenderId}
-              onChange={(e) => handleSelectTender(e.target.value)}
-              aria-label="Select GeM Tender"
-              className="w-full sm:w-auto sm:min-w-[260px] rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1.5 text-xs font-medium text-[#111312] shadow-2xs transition hover:border-[#1B4332]/50"
-            >
-              {SAMPLE_TENDERS.map((t) => {
-                const orgShort =
-                  t.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
-                  t.buyer_name.split("(")[0].trim();
-                const city = t.buyer_location.split(",").pop()?.trim() ?? "";
-                return (
-                  <option key={t.id} value={t.id}>
-                    {t.gem_bid_number} · {orgShort} {city}
-                  </option>
-                );
-              })}
-            </select>
+          {/* Global Search Input */}
+          <div className="relative w-full sm:max-w-[280px] md:max-w-[340px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5A574F]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (activeTab !== "audit") setActiveTab("audit");
+              }}
+              placeholder="Search checks, clauses, or pages..."
+              aria-label="Search compliance checks or clauses"
+              className="w-full rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1.5 pl-8 pr-8 text-xs text-[#111312] placeholder:text-[#78746A] focus:border-[#1B4332]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5A574F] hover:text-[#111312]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
 
-            <button
-              type="button"
-              onClick={() => setArchModalOpen(true)}
-              aria-label="System Info"
-              title="System Info"
-              className="hidden sm:inline-flex lg:hidden h-9 w-9 items-center justify-center rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F] hover:text-[#111312] shrink-0"
+          {/* Desktop Right Utilities: Language Switcher + Notifications + Account */}
+          <div className="hidden sm:flex items-center gap-2 shrink-0">
+            {/* Uniform Language Toggle */}
+            <div
+              className="sand-neo-well inline-flex items-center rounded-full p-0.5"
+              role="group"
+              aria-label="Language toggle"
             >
-              <HelpCircle className="h-4 w-4" />
-            </button>
+              {LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLang(opt.code)}
+                  className={`rounded-full px-2.5 py-1 text-xs font-semibold leading-none transition ${
+                    lang === opt.code
+                      ? "sand-neo-pill-active"
+                      : "text-[#5A574F] hover:text-[#111312]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Notifications Menu */}
+            <div ref={notifRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen((o) => !o);
+                  setAccountOpen(false);
+                }}
+                aria-label={`Notifications (${vaultAlerts.length})`}
+                title="Compliance alerts"
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] text-[#2C2E2B] hover:border-[#1B4332]/50 transition"
+              >
+                <Bell className="h-4 w-4" />
+                {vaultAlerts.length > 0 && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#B93829]" />
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 z-50 w-80 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3 shadow-xl space-y-2">
+                  <div className="flex items-center justify-between border-b border-[#EFE8DC] pb-2">
+                    <span className="text-xs font-semibold text-[#111312]">
+                      Compliance Alerts ({vaultAlerts.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-[#5A574F] hover:text-[#111312]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {vaultAlerts.length === 0 ? (
+                    <p className="py-2 text-xs text-[#5A574F]">
+                      All Master Vault documents are verified and current.
+                    </p>
+                  ) : (
+                    vaultAlerts.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => {
+                          setHighlightedVaultDoc(a.docType);
+                          setActiveTab("vault");
+                          setNotifOpen(false);
+                        }}
+                        className="flex w-full items-start gap-2.5 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-2.5 text-left hover:border-[#1B4332]/50 transition"
+                      >
+                        <span
+                          className={`mt-1 h-2 w-2 rounded-full shrink-0 ${
+                            a.severity === "blocker"
+                              ? "bg-[#B93829]"
+                              : "bg-[#D97706]"
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#111312]">
+                            {a.title}
+                          </div>
+                          <div className="text-[11px] text-[#5A574F]">
+                            {a.detail}
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Account Menu */}
+            <div ref={accountRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountOpen((o) => !o);
+                  setNotifOpen(false);
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1 pl-1.5 pr-3 text-xs font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1B4332] text-[10px] font-bold text-[#FAF7F0]">
+                  SL
+                </span>
+                <span className="hidden md:inline max-w-[140px] truncate">
+                  {company.legal_name.split(" ").slice(0, 2).join(" ")}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-[#5A574F]" />
+              </button>
+
+              {accountOpen && (
+                <div className="absolute right-0 mt-2 z-50 w-72 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3.5 shadow-xl space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFE8DC] text-[#1B4332] shrink-0">
+                      <Building2 className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#111312]">
+                        {company.legal_name}
+                      </div>
+                      <div className="text-[11px] text-[#5A574F] tabular-nums-ui">
+                        {company.seller_type === "manufacturer"
+                          ? "MSE OEM Manufacturer"
+                          : "Trader / Reseller"}{" "}
+                        · PAN {company.pan}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        switchTab("vault");
+                        setAccountOpen(false);
+                      }}
+                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+                    >
+                      Manage Entity &amp; Vault
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArchModalOpen(true);
+                        setAccountOpen(false);
+                      }}
+                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
+                    >
+                      System Specification
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -331,30 +639,36 @@ export default function GemReadyPage() {
           <>
             {/* Mobile Sticky Compact Verdict Strip + Checklist / Bid PDF Switcher (< 1024px) */}
             <div className="sticky top-0 z-20 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0]/95 backdrop-blur-xs border-b border-[#E2DACB] space-y-2 lg:hidden">
-              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#111312] px-3.5 py-2.5 text-[#FAF7F0] shadow-sm">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-2.5 text-[#111312] shadow-2xs">
                 <div className="flex items-center gap-2 min-w-0">
                   {auditReport.overall_verdict === "GO" ? (
-                    <CheckCircle2 className="h-4 w-4 text-[#95D5B2] shrink-0" />
+                    <CheckCircle2 className="h-4 w-4 text-[#1B4332] shrink-0" />
                   ) : auditReport.overall_verdict === "NO_GO" ? (
-                    <AlertTriangle className="h-4 w-4 text-[#F8B4B4] shrink-0" />
+                    <AlertTriangle className="h-4 w-4 text-[#B93829] shrink-0" />
                   ) : (
-                    <AlertCircle className="h-4 w-4 text-[#FCD34D] shrink-0" />
+                    <AlertCircle className="h-4 w-4 text-[#D97706] shrink-0" />
                   )}
-                  <span className="text-xs font-semibold truncate">
+                  <span className="text-xs tabular-nums-ui font-semibold truncate">
                     {auditReport.overall_verdict === "NO_GO"
-                      ? `NO-GO · ${auditReport.fail_count} Blocker(s)`
+                      ? `NO-GO · ${auditReport.fail_count} blocker${auditReport.fail_count > 1 ? "s" : ""}`
                       : auditReport.overall_verdict === "CONDITIONAL"
-                      ? `CONDITIONAL · ${auditReport.verify_count} Pending`
+                      ? `CONDITIONAL · ${auditReport.verify_count} pending`
                       : "GO · Eligible"}
                   </span>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => switchTab("packet")}
-                  className="rounded-lg bg-[#1B4332] px-2.5 py-1 text-[11px] font-semibold text-[#FAF7F0] shrink-0"
+                  onClick={handleMobilePrimaryAction}
+                  className={`rounded-full px-3 py-1.5 text-[11px] font-semibold shrink-0 transition ${
+                    auditReport.fail_count > 0
+                      ? "bg-[#B93829] text-white"
+                      : "bg-[#1B4332] text-[#FAF7F0]"
+                  }`}
                 >
-                  Packet · ₹699
+                  {auditReport.fail_count > 0
+                    ? `Resolve ${auditReport.fail_count} blocker`
+                    : "Assemble Packet"}
                 </button>
               </div>
 
@@ -363,28 +677,31 @@ export default function GemReadyPage() {
                   type="button"
                   aria-pressed={!mobilePdfDrawerOpen}
                   onClick={() => setMobilePdfDrawerOpen(false)}
-                  className="rounded-lg py-2 text-xs font-semibold sand-neo-pill-active transition"
+                  className="rounded-lg py-2 text-xs tabular-nums-ui font-semibold sand-neo-pill-active transition"
                 >
                   Checklist ({auditReport.checks.length})
                 </button>
                 <button
                   type="button"
                   onClick={openMobilePdfDrawer}
-                  className="rounded-lg py-2 text-xs font-semibold text-[#5A574F] hover:text-[#111312] transition"
+                  className="rounded-lg py-2 text-xs tabular-nums-ui font-semibold text-[#5A574F] hover:text-[#111312] transition"
                 >
-                  Bid PDF (p.{targetPage})
+                  Source PDF (p.{targetPage})
                 </button>
               </div>
             </div>
 
             {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) */}
-            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-92px)]">
+            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-88px)]">
               <div className="h-full min-h-[540px] lg:min-h-0">
                 <ComplianceMatrix
                   tender={activeTender}
+                  tenderOptions={tenderOptions}
+                  onSelectTender={handleSelectTender}
                   report={auditReport}
                   lang={lang}
-                  onLangChange={setLang}
+                  searchQuery={searchQuery}
+                  onClearSearch={() => setSearchQuery("")}
                   activeRuleId={activeRuleId}
                   onJumpToClause={handleJumpToClause}
                   onQuickFix={handleQuickFix}
@@ -406,6 +723,7 @@ export default function GemReadyPage() {
                           label: activeCheck.clause_ref,
                           quote: activeCheck.quote,
                           isAtcOverride: activeCheck.is_atc_override,
+                          status: activeCheck.status,
                         }
                       : null
                   }
@@ -476,11 +794,11 @@ export default function GemReadyPage() {
         )}
       </main>
 
-      {/* Mobile Floating #111312 Capsule Dock (hidden when PDF drawer is open) */}
+      {/* Mobile Floating Capsule Dock (hidden when PDF drawer is open) */}
       {!mobilePdfDrawerOpen && (
         <nav
           aria-label="Mobile Navigation"
-          className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#111312] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.55)] border border-white/10 lg:hidden"
+          className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
         >
           <div className="grid grid-cols-4 gap-1">
             {navItems.map((item) => {
@@ -495,13 +813,16 @@ export default function GemReadyPage() {
                   className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[11px] font-semibold transition ${
                     isActive
                       ? "bg-[#1B4332] text-[#FAF7F0]"
-                      : "text-[#B5AEA0] hover:text-[#FAF7F0]"
+                      : "text-[#B8B2A6] hover:text-[#FAF7F0]"
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
                   {item.badge && (
-                    <span className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#F87171]" />
+                    <span
+                      title={item.badgeTooltip}
+                      className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#B93829]"
+                    />
                   )}
                 </button>
               );
@@ -516,7 +837,7 @@ export default function GemReadyPage() {
           className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Tender Document Viewer"
+          aria-label="Source Document Viewer"
         >
           <PdfViewerPane
             pdfUrl={activeTender.pdf_url}
@@ -536,6 +857,7 @@ export default function GemReadyPage() {
                     label: activeCheck.clause_ref,
                     quote: activeCheck.quote,
                     isAtcOverride: activeCheck.is_atc_override,
+                    status: activeCheck.status,
                   }
                 : null
             }
