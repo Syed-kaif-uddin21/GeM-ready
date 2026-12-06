@@ -7,7 +7,7 @@ import {
   ClipboardCheck,
   PackageCheck,
   Plus,
-  Layers,
+  HelpCircle,
   X,
   FileText,
   AlertTriangle,
@@ -36,7 +36,7 @@ import ArchitectureModal from "@/components/ArchitectureModal";
 type ActiveTab = "audit" | "vault";
 type MobileAuditSubTab = "checklist" | "pdf";
 
-export default function GemReadyPrototypePage() {
+export default function GemReadyPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
   const [mobileSubTab, setMobileSubTab] =
     useState<MobileAuditSubTab>("checklist");
@@ -64,7 +64,7 @@ export default function GemReadyPrototypePage() {
     Record<string, boolean>
   >({});
 
-  // Modals
+  // Modals (Stage C converts Packet & New Audit to dedicated views)
   const [packetModalOpen, setPacketModalOpen] = useState(false);
   const [newAuditModalOpen, setNewAuditModalOpen] = useState(false);
   const [archModalOpen, setArchModalOpen] = useState(false);
@@ -130,7 +130,6 @@ export default function GemReadyPrototypePage() {
   const handleJumpToClause = (check: AuditCheckResult) => {
     setActiveRuleId(check.rule_id);
     setTargetPage(check.source_page);
-    // On smaller viewports (<1024px), slide over the PDF drawer at that exact page
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setMobilePdfDrawerOpen(true);
     }
@@ -153,188 +152,211 @@ export default function GemReadyPrototypePage() {
   };
 
   const vaultWarningCount = vaultDocs.filter(
-    (d) => !d.verified_by_user || (d.doc_type === "iso" && d.expiry_date === "2027-03-20")
+    (d) =>
+      !d.verified_by_user ||
+      (d.doc_type === "iso" && d.expiry_date === "2027-03-20")
   ).length;
 
+  const navItems = [
+    {
+      id: "audit",
+      label: "Audit",
+      icon: ClipboardCheck,
+      active: activeTab === "audit" && !packetModalOpen && !newAuditModalOpen,
+      onClick: () => setActiveTab("audit"),
+    },
+    {
+      id: "vault",
+      label: "Vault",
+      icon: FolderLock,
+      active: activeTab === "vault" && !packetModalOpen && !newAuditModalOpen,
+      badge: vaultWarningCount > 0 ? vaultWarningCount : undefined,
+      onClick: () => setActiveTab("vault"),
+    },
+    {
+      id: "packet",
+      label: "Packet",
+      icon: PackageCheck,
+      active: packetModalOpen,
+      onClick: () => setPacketModalOpen(true),
+    },
+    {
+      id: "intake",
+      label: "New Bid",
+      icon: Plus,
+      active: newAuditModalOpen,
+      onClick: () => setNewAuditModalOpen(true),
+    },
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#f4f6f9]">
-      {/* Top App Bar */}
-      <header className="lg:sticky lg:top-0 z-30 border-b border-slate-800 bg-slate-950 text-white shadow-sm">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap lg:flex-nowrap items-center justify-between gap-2 px-3 sm:px-4 py-2">
-          {/* Brand + Prototype Badge */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400 text-slate-950 shadow-sm shrink-0">
-              <ShieldCheck className="h-4.5 w-4.5" />
+    <div className="flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312]">
+      {/* Desktop Floating #111312 Vertical Rail */}
+      <aside
+        aria-label="Primary Navigation"
+        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[28px] bg-[#111312] py-4 text-[#FAF7F0] shadow-[0_18px_40px_-14px_rgba(17,19,18,0.45)] border border-white/10"
+      >
+        <div className="flex flex-col items-center gap-5 w-full px-2">
+          {/* Monogram Crest */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("audit")}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1B4332] text-[#FAF7F0] font-display text-sm font-bold tracking-wide ring-1 ring-[#95D5B2]/25 hover:bg-[#2D6A4F] transition"
+            title="GeM-Ready"
+          >
+            GR
+          </button>
+
+          <nav className="flex flex-col items-center gap-2 w-full">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  aria-current={item.active ? "page" : undefined}
+                  className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[10px] font-semibold tracking-wide transition ${
+                    item.active
+                      ? "bg-[#1B4332] text-[#FAF7F0] shadow-sm"
+                      : "text-[#B5AEA0] hover:bg-white/8 hover:text-[#FAF7F0]"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                  {item.badge && (
+                    <span className="absolute right-2 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#9B2C2C] px-1 text-[9px] font-bold text-white">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setArchModalOpen(true)}
+          aria-label="System Info"
+          title="System Info"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 text-[#B5AEA0] hover:bg-white/10 hover:text-[#FAF7F0] transition"
+        >
+          <HelpCircle className="h-4 w-4" />
+        </button>
+      </aside>
+
+      {/* Slim Context Header */}
+      <header className="border-b border-[#E2DACB] bg-[#FAF7F0]/90 backdrop-blur-xs lg:pl-[92px]">
+        <div className="mx-auto flex max-w-[1520px] items-center justify-between gap-3 px-4 sm:px-6 py-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
+              <ShieldCheck className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-base font-extrabold tracking-tight whitespace-nowrap">
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
                   GeM-Ready
                 </span>
-                <span className="hidden sm:inline-block rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 whitespace-nowrap">
-                  Prototype
+                <span className="hidden md:inline text-xs font-medium text-[#5A574F] truncate">
+                  {company.legal_name} ·{" "}
+                  <span className="text-[#1B4332] font-semibold">
+                    {company.seller_type === "manufacturer"
+                      ? "MSE OEM"
+                      : "Reseller"}
+                  </span>
                 </span>
               </div>
-              <p className="hidden xl:block text-[11px] text-slate-400 truncate max-w-[260px]">
-                {company.legal_name} •{" "}
-                <span className="text-slate-300">
-                  {company.seller_type === "manufacturer"
-                    ? "MSE OEM"
-                    : "Reseller"}
-                </span>
-              </p>
             </div>
           </div>
 
-          {/* Primary Navigation Tabs */}
-          <nav className="flex items-center gap-1 rounded-xl bg-slate-900 p-1 border border-slate-800 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab("audit")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-                activeTab === "audit"
-                  ? "bg-amber-400 text-slate-950 shadow-2xs"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
-              }`}
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={selectedTenderId}
+              onChange={(e) => handleSelectTender(e.target.value)}
+              aria-label="Select GeM Tender"
+              className="max-w-[190px] sm:max-w-[260px] rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1.5 text-xs font-medium text-[#111312] shadow-2xs transition hover:border-[#1B4332]/50 truncate"
             >
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              Audit Workspace
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("vault")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-                activeTab === "vault"
-                  ? "bg-amber-400 text-slate-950 shadow-2xs"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
-              }`}
-            >
-              <FolderLock className="h-3.5 w-3.5" />
-              Master Vault
-              {vaultWarningCount > 0 && (
-                <span className="rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                  {vaultWarningCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPacketModalOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition whitespace-nowrap"
-            >
-              <PackageCheck className="h-3.5 w-3.5 text-emerald-400" />
-              Packet Builder
-            </button>
-          </nav>
-
-          {/* Right Controls: Tender Switcher + New Audit + Architecture */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {activeTab === "audit" && (
-              <select
-                value={selectedTenderId}
-                onChange={(e) => handleSelectTender(e.target.value)}
-                aria-label="Select Sample GeM Tender"
-                className="hidden md:block max-w-[215px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 focus:border-amber-400 focus:outline-none truncate"
-              >
-                {SAMPLE_TENDERS.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.gem_bid_number} — {t.buyer_name.split("(")[0].trim()}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setNewAuditModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition shadow-2xs whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">New Bid Audit</span>
-              <span className="sm:hidden">Audit</span>
-            </button>
+              {SAMPLE_TENDERS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.gem_bid_number} — {t.buyer_name.split("(")[0].trim()}
+                </option>
+              ))}
+            </select>
 
             <button
               type="button"
               onClick={() => setArchModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
-              title="Architecture & Stack Blueprint"
+              aria-label="System Info"
+              title="System Info"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F] hover:text-[#111312] lg:hidden"
             >
-              <Layers className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden 2xl:inline">Blueprint</span>
+              <HelpCircle className="h-4 w-4" />
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-3 sm:px-4 py-3 sm:py-4">
+      <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-5">
         {activeTab === "audit" ? (
           <>
-            {/* Mobile Sticky Go/No-Go Mini Banner + 2-Tab Switcher (< 1024px) */}
-            <div className="sticky top-0 z-20 -mx-3 px-3 py-2 mb-2 bg-[#f4f6f9]/95 backdrop-blur-xs border-b border-slate-200/80 space-y-2 lg:hidden">
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+            {/* Mobile Sticky Compact Verdict Strip + 2-Tab Switcher (< 1024px) */}
+            <div className="sticky top-0 z-20 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0]/95 backdrop-blur-xs border-b border-[#E2DACB] space-y-2 lg:hidden">
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#111312] px-3.5 py-2.5 text-[#FAF7F0] shadow-sm">
                 <div className="flex items-center gap-2 min-w-0">
                   {auditReport.overall_verdict === "GO" ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="h-4 w-4 text-[#95D5B2] shrink-0" />
                   ) : auditReport.overall_verdict === "NO_GO" ? (
-                    <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                    <AlertTriangle className="h-4 w-4 text-[#F8B4B4] shrink-0" />
                   ) : (
-                    <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+                    <AlertCircle className="h-4 w-4 text-[#FCD34D] shrink-0" />
                   )}
-                  <span className="text-xs font-bold text-slate-900 truncate">
+                  <span className="text-xs font-semibold truncate">
                     {auditReport.overall_verdict === "NO_GO"
-                      ? `NO-GO (${auditReport.fail_count} Fatal)`
+                      ? `NO-GO · ${auditReport.fail_count} Blocker(s)`
                       : auditReport.overall_verdict === "CONDITIONAL"
-                      ? `CONDITIONAL (${auditReport.verify_count} Verify)`
-                      : "GO — Ready to Bid"}
+                      ? `CONDITIONAL · ${auditReport.verify_count} Pending`
+                      : "GO · Eligible"}
                   </span>
                 </div>
 
-                <select
-                  value={selectedTenderId}
-                  onChange={(e) => handleSelectTender(e.target.value)}
-                  className="max-w-[175px] rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700"
+                <button
+                  type="button"
+                  onClick={() => setPacketModalOpen(true)}
+                  className="rounded-lg bg-[#1B4332] px-2.5 py-1 text-[11px] font-semibold text-[#FAF7F0] shrink-0"
                 >
-                  {SAMPLE_TENDERS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.gem_bid_number}
-                    </option>
-                  ))}
-                </select>
+                  Packet · ₹699
+                </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/80 p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-xl sand-neo-well p-1">
                 <button
                   type="button"
                   onClick={() => setMobileSubTab("checklist")}
-                  className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  className={`rounded-lg py-2 text-xs font-semibold transition ${
                     mobileSubTab === "checklist"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600"
+                      ? "sand-neo-pill-active"
+                      : "text-[#5A574F]"
                   }`}
                 >
                   Checklist ({auditReport.checks.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMobileSubTab("pdf")}
-                  className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                    mobileSubTab === "pdf"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600"
-                  }`}
+                  onClick={() => {
+                    setMobileSubTab("checklist");
+                    setMobilePdfDrawerOpen(true);
+                  }}
+                  className="rounded-lg py-2 text-xs font-semibold text-[#5A574F] hover:text-[#111312] transition"
                 >
                   Bid PDF (p.{targetPage})
                 </button>
               </div>
             </div>
 
-            {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) / Mobile Tabbed View */}
+            {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) */}
             <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-92px)]">
-              {/* Left Pane: Interactive Compliance Matrix */}
               <div
                 className={`h-full min-h-[540px] lg:min-h-0 ${
                   mobileSubTab === "checklist" ? "block" : "hidden lg:block"
@@ -352,12 +374,7 @@ export default function GemReadyPrototypePage() {
                 />
               </div>
 
-              {/* Right Pane: Embedded PDF.js Viewer */}
-              <div
-                className={`h-[76vh] lg:h-full ${
-                  mobileSubTab === "pdf" ? "block" : "hidden lg:block"
-                }`}
-              >
+              <div className="hidden lg:block h-full">
                 <PdfViewerPane
                   pdfUrl={activeTender.pdf_url}
                   customPdfBytes={customPdfByTender?.bytes ?? null}
@@ -389,27 +406,71 @@ export default function GemReadyPrototypePage() {
         )}
       </main>
 
-      {/* Mobile Full-Screen Slide-Over PDF Drawer when tapping "Page X" on mobile */}
+      {/* Mobile Floating #111312 Capsule Dock (hidden when PDF drawer is open) */}
+      {!mobilePdfDrawerOpen && (
+        <nav
+          aria-label="Mobile Navigation"
+          className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#111312] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.55)] border border-white/10 lg:hidden"
+        >
+          <div className="grid grid-cols-4 gap-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  aria-current={item.active ? "page" : undefined}
+                  className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[11px] font-semibold transition ${
+                    item.active
+                      ? "bg-[#1B4332] text-[#FAF7F0]"
+                      : "text-[#B5AEA0] hover:text-[#FAF7F0]"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                  {item.badge && (
+                    <span className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#F87171]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Mobile Full-Screen PDF Drawer */}
       {mobilePdfDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 lg:hidden">
-          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-white">
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <FileText className="h-4 w-4 text-amber-400" />
-              <span>
-                {customPdfByTender?.fileName ?? activeTender.gem_bid_number} •
-                Page {targetPage}
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-[#FAF7F0] lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tender Document Viewer"
+        >
+          <div className="flex items-center justify-between border-b border-[#2A2C2A] bg-[#111312] px-3 py-2.5 text-[#FAF7F0]">
+            <button
+              type="button"
+              onClick={() => setMobilePdfDrawerOpen(false)}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-white/20 transition"
+            >
+              ← Checklist
+            </button>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[#D4CBB9] truncate px-2">
+              <FileText className="h-3.5 w-3.5 text-[#95D5B2] shrink-0" />
+              <span className="truncate">
+                {customPdfByTender?.fileName ?? activeTender.gem_bid_number}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setMobilePdfDrawerOpen(false)}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white"
+              aria-label="Close document viewer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#D4CBB9] hover:bg-white/10"
             >
               <X className="h-4 w-4" />
-              Close
             </button>
           </div>
-          <div className="flex-1 overflow-hidden p-2">
+          <div className="flex-1 overflow-hidden p-2 bg-[#EFE8DC]">
             <PdfViewerPane
               pdfUrl={activeTender.pdf_url}
               customPdfBytes={customPdfByTender?.bytes ?? null}
@@ -431,7 +492,7 @@ export default function GemReadyPrototypePage() {
         </div>
       )}
 
-      {/* Modals */}
+      {/* Modals (Stage C promotes Packet & New Bid to dedicated views) */}
       <PacketBuilderModal
         isOpen={packetModalOpen}
         onClose={() => setPacketModalOpen(false)}

@@ -1,21 +1,29 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { Urbanist, Bodoni_Moda, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
+const urbanist = Urbanist({
   subsets: ["latin"],
-  variable: "--font-plus-jakarta",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-urbanist",
+});
+
+const bodoniModa = Bodoni_Moda({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-bodoni",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-jetbrains-mono",
 });
 
 export const metadata: Metadata = {
-  title: "GeM-Ready — MSME Tender Pre-Flight Compliance & Packet Builder",
+  title: "GeM-Ready — Bid Compliance & Packet Builder",
   description:
-    "Static interactive prototype of GeM-Ready: hybrid LLM extraction + deterministic compliance rules engine, Master Vault, and 1-Click Bid-Ready Packet Assembler.",
+    "Deterministic GeM tender eligibility audit, verified document vault, and ordered technical bid packet assembly.",
 };
 
 export default function RootLayout({
@@ -24,8 +32,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen antialiased">{children}</body>
+    <html
+      lang="en"
+      className={`${urbanist.variable} ${bodoniModa.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="min-h-screen antialiased selection:bg-[#1B4332] selection:text-[#FAF7F0]">
+        {children}
+      </body>
     </html>
   );
 }
