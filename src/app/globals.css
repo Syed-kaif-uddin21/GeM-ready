@@ -24,6 +24,20 @@
   --forest-accent: #2D6A4F;
   --obsidian-ink: #111312;
   --obsidian-muted: #5A574F;
+
+  /* Semantic Status Tokens */
+  --status-pass: #1B4332;
+  --status-pass-bg: #EBF5EF;
+  --status-pass-border: #B7DFC7;
+  --status-blocker: #B93829;
+  --status-blocker-bg: #FDF2F2;
+  --status-blocker-border: #F2CACA;
+  --status-pending: #B45309;
+  --status-pending-bg: #FEF6E7;
+  --status-pending-border: #F0D19B;
+  --status-info: #334155;
+  --status-info-bg: #EFE8DC;
+  --status-info-border: #D7CEBC;
 }
 
 body {
@@ -40,6 +54,10 @@ body {
 
 .font-mono-code {
   font-family: var(--font-mono);
+}
+
+.tabular-nums-ui {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Global accessible focus ring (no bare outline-none) */

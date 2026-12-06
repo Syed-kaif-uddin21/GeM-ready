@@ -7,17 +7,20 @@ import {
   ZoomIn,
   ZoomOut,
   FileText,
-  Sparkles,
   AlertTriangle,
   Loader2,
   ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
+import { RuleStatus } from "@/lib/types";
 
 interface ActiveHighlight {
   page: number;
   label: string;
   quote: string;
   isAtcOverride?: boolean;
+  status?: RuleStatus;
 }
 
 interface PdfViewerPaneProps {
@@ -57,6 +60,7 @@ export default function PdfViewerPane({
   const [pageInput, setPageInput] = useState<string>(String(targetPage));
   const [pulseJump, setPulseJump] = useState<boolean>(false);
 
+  // Track viewport container width so PDF fits cleanly on both 390px mobile & desktop split-screen
   useEffect(() => {
     const el = viewportBoxRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -77,25 +81,19 @@ export default function PdfViewerPane({
     return () => clearTimeout(t);
   }, [targetPage]);
 
-  // Keyboard navigation: Left/Right arrows for paging, Escape in drawer mode
+  // Keyboard Left/Right paging inside the viewer
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (e.key === "Escape" && mobileDrawerMode && onCloseDrawer) {
-        onCloseDrawer();
-        return;
-      }
-      if (loadingDoc || numPages <= 0) return;
+    if (!mobileDrawerMode) return;
+    const handleKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft" && targetPage > 1) {
         onPageChange(targetPage - 1);
-      } else if (e.key === "ArrowRight" && targetPage < numPages) {
+      } else if (e.key === "ArrowRight" && numPages > 0 && targetPage < numPages) {
         onPageChange(targetPage + 1);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loadingDoc, numPages, targetPage, onPageChange, mobileDrawerMode, onCloseDrawer]);
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [mobileDrawerMode, targetPage, numPages, onPageChange]);
 
   // Load PDF document via pdfjs-dist on client only
   useEffect(() => {
@@ -160,7 +158,7 @@ export default function PdfViewerPane({
 
         const baseViewport = page.getViewport({ scale: 1 });
         const availableWidth = Math.max(240, containerWidth - 28);
-        const fitScale = Math.min(1.15, availableWidth / baseViewport.width);
+        const fitScale = Math.min(1.12, availableWidth / baseViewport.width);
         const effectiveScale = Number((fitScale * zoomMultiplier).toFixed(3));
         const viewport = page.getViewport({ scale: effectiveScale });
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -206,50 +204,82 @@ export default function PdfViewerPane({
   const highlightMatchesCurrentPage =
     activeHighlight && activeHighlight.page === targetPage;
 
+  const semanticStatus: RuleStatus =
+    activeHighlight?.status ??
+    (activeHighlight?.isAtcOverride ? "FAIL_FATAL" : "VERIFY");
+
+  const semanticAccent =
+    semanticStatus === "FAIL_FATAL"
+      ? {
+          borderLeft: "border-l-[#B93829]",
+          cardBorder: "border-[#F2CACA]",
+          bg: "bg-[#FDF2F2]/90",
+          labelText: "text-[#B93829]",
+          ring: "ring-[#B93829]/45",
+          icon: <AlertTriangle className="h-3.5 w-3.5 text-[#B93829] shrink-0" />,
+        }
+      : semanticStatus === "PASS"
+      ? {
+          borderLeft: "border-l-[#1B4332]",
+          cardBorder: "border-[#B7DFC7]",
+          bg: "bg-[#EBF5EF]/90",
+          labelText: "text-[#1B4332]",
+          ring: "ring-[#1B4332]/40",
+          icon: <CheckCircle2 className="h-3.5 w-3.5 text-[#1B4332] shrink-0" />,
+        }
+      : {
+          borderLeft: "border-l-[#D97706]",
+          cardBorder: "border-[#F0D19B]",
+          bg: "bg-[#FEF6E7]/95",
+          labelText: "text-[#B45309]",
+          ring: "ring-[#D97706]/50",
+          icon: <AlertCircle className="h-3.5 w-3.5 text-[#B45309] shrink-0" />,
+        };
+
   return (
     <div
       className={`relative flex h-full flex-col overflow-hidden bg-[#EFE8DC] text-[#111312] ${
         mobileDrawerMode
           ? ""
-          : "rounded-2xl border border-[#2A2C2A] shadow-sm"
+          : "rounded-2xl border border-[#D7CEBC] shadow-xs"
       }`}
     >
-      {/* #111312 Obsidian Bezel Toolbar */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#2A2C2A] bg-[#111312] px-3 sm:px-4 py-2.5 text-[#FAF7F0]">
+      {/* Light Archival Paper Chrome Toolbar */}
+      <div className="flex items-center justify-between gap-2 border-b border-[#D7CEBC] bg-[#F2ECE1] px-3 sm:px-4 py-2.5 text-[#1E2220]">
         {mobileDrawerMode && onCloseDrawer ? (
           <>
             <button
               type="button"
               onClick={onCloseDrawer}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-[#FAF7F0] hover:bg-white/20 transition shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1 text-xs font-semibold text-[#1E2220] hover:border-[#1B4332] transition shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Checklist
             </button>
             <div className="min-w-0 text-center">
-              <div className="truncate text-[11px] font-medium text-[#D4CBB9]">
-                {tenderLabel ?? "Tender Document"}
+              <div className="truncate text-[11px] font-medium text-[#5A574F]">
+                {tenderLabel ?? "Source Document"}
               </div>
-              <div className="text-[11px] font-mono-code font-semibold text-[#95D5B2]">
+              <div className="text-[11px] tabular-nums-ui font-semibold text-[#1B4332]">
                 Page {targetPage} / {numPages || "--"}
               </div>
             </div>
           </>
         ) : (
           <div className="flex items-center gap-2 min-w-0">
-            <FileText className="h-4 w-4 text-[#95D5B2] shrink-0" />
-            <span className="text-xs font-semibold tracking-wide text-[#FAF7F0] truncate">
-              Tender Document
+            <FileText className="h-4 w-4 text-[#5A574F] shrink-0" />
+            <span className="text-xs font-semibold tracking-wide text-[#1E2220] truncate">
+              Source Document
             </span>
             {numPages > 0 && (
-              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-mono-code text-[#D4CBB9]">
+              <span className="rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-2 py-0.5 text-[11px] tabular-nums-ui font-medium text-[#5A574F]">
                 {numPages} pp
               </span>
             )}
           </div>
         )}
 
-        {/* Controls: Zoom + (Desktop Page Input) */}
+        {/* Controls: Pager + Zoom */}
         <div className="flex items-center gap-1.5 shrink-0">
           {!mobileDrawerMode && (
             <>
@@ -257,7 +287,7 @@ export default function PdfViewerPane({
                 type="button"
                 onClick={() => onPageChange(Math.max(1, targetPage - 1))}
                 disabled={targetPage <= 1 || loadingDoc}
-                className="rounded-lg p-1.5 text-[#D4CBB9] hover:bg-white/10 disabled:opacity-35 transition"
+                className="rounded-lg p-1.5 text-[#5A574F] hover:bg-[#E4DCCD] hover:text-[#111312] disabled:opacity-35 transition"
                 aria-label="Previous page"
                 title="Previous page"
               >
@@ -273,10 +303,10 @@ export default function PdfViewerPane({
                   inputMode="numeric"
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-10 rounded-lg border border-white/15 bg-white/10 px-1.5 py-0.5 text-center text-xs font-mono-code text-[#FAF7F0]"
+                  className="w-10 rounded-lg border border-[#D7CEBC] bg-[#FDFBF7] px-1.5 py-0.5 text-center text-xs tabular-nums-ui font-semibold text-[#111312] focus:border-[#1B4332]"
                   aria-label="Page number"
                 />
-                <span className="text-xs text-[#B5AEA0] font-mono-code">
+                <span className="text-xs tabular-nums-ui text-[#5A574F]">
                   / {numPages || "--"}
                 </span>
               </form>
@@ -287,18 +317,18 @@ export default function PdfViewerPane({
                   onPageChange(Math.min(numPages || 1, targetPage + 1))
                 }
                 disabled={targetPage >= numPages || loadingDoc}
-                className="rounded-lg p-1.5 text-[#D4CBB9] hover:bg-white/10 disabled:opacity-35 transition"
+                className="rounded-lg p-1.5 text-[#5A574F] hover:bg-[#E4DCCD] hover:text-[#111312] disabled:opacity-35 transition"
                 aria-label="Next page"
                 title="Next page"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
 
-              <div className="mx-1 h-4 w-px bg-white/15" />
+              <div className="mx-1 h-4 w-px bg-[#D7CEBC]" />
             </>
           )}
 
-          <div className="flex items-center rounded-full border border-white/15 bg-white/8 px-1 py-0.5">
+          <div className="flex items-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-1 py-0.5">
             <button
               type="button"
               onClick={() =>
@@ -306,13 +336,13 @@ export default function PdfViewerPane({
                   Math.max(0.7, Number((s - 0.15).toFixed(2)))
                 )
               }
-              className="rounded-full p-1 text-[#D4CBB9] hover:bg-white/10 transition"
+              className="rounded-full p-1 text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
               aria-label="Zoom out"
               title="Zoom out"
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[40px] text-center text-[11px] font-mono-code text-[#FAF7F0]">
+            <span className="min-w-[40px] text-center text-[11px] tabular-nums-ui font-medium text-[#1E2220]">
               {Math.round(zoomMultiplier * 100)}%
             </span>
             <button
@@ -322,7 +352,7 @@ export default function PdfViewerPane({
                   Math.min(1.8, Number((s + 0.15).toFixed(2)))
                 )
               }
-              className="rounded-full p-1 text-[#D4CBB9] hover:bg-white/10 transition"
+              className="rounded-full p-1 text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
               aria-label="Zoom in"
               title="Zoom in"
             >
@@ -332,7 +362,7 @@ export default function PdfViewerPane({
         </div>
       </div>
 
-      {/* Key Clause Bookmarks (Scrollable on Mobile, Wrapped on Desktop) */}
+      {/* Key Clause Bookmarks */}
       {quickBookmarks.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] shrink-0 mr-1">
@@ -345,11 +375,13 @@ export default function PdfViewerPane({
                 key={bm.page + bm.label}
                 type="button"
                 onClick={() => onPageChange(bm.page)}
-                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] tabular-nums-ui font-semibold transition ${
                   active
-                    ? "bg-[#1B4332] text-[#FAF7F0] shadow-xs"
+                    ? bm.isAtc
+                      ? "bg-[#B93829] text-white"
+                      : "bg-[#1B4332] text-[#FAF7F0]"
                     : bm.isAtc
-                    ? "border border-[#F2CACA] bg-[#FDF2F2] text-[#9B2C2C] hover:bg-[#F9E1E1]"
+                    ? "border border-[#F0D19B] bg-[#FEF6E7] text-[#B45309] hover:bg-[#FDEBC8]"
                     : "border border-[#E2DACB] bg-[#FDFBF7] text-[#2C2E2B] hover:border-[#1B4332]/40"
                 }`}
               >
@@ -360,35 +392,26 @@ export default function PdfViewerPane({
         </div>
       )}
 
-      {/* Floating Sand-Glass Clause Spotlight */}
+      {/* Semantic Linked Clause Highlight Banner */}
       {highlightMatchesCurrentPage && activeHighlight && (
         <div className="px-3 pt-3">
           <div
-            className={`sand-glass rounded-2xl px-3.5 py-2.5 text-xs ${
-              activeHighlight.isAtcOverride
-                ? "border-[#9B2C2C]/35"
-                : "border-[#1B4332]/25"
-            }`}
+            className={`rounded-xl border border-l-[3px] ${semanticAccent.cardBorder} ${semanticAccent.borderLeft} ${semanticAccent.bg} px-3.5 py-2.5 text-xs shadow-2xs`}
           >
             <div className="flex items-center justify-between gap-2 mb-1">
               <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
-                {activeHighlight.isAtcOverride ? (
-                  <AlertTriangle className="h-3.5 w-3.5 text-[#9B2C2C] shrink-0" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 text-[#1B4332] shrink-0" />
-                )}
-                <span>
-                  Clause Reference · Page {activeHighlight.page} (
-                  {activeHighlight.label})
+                {semanticAccent.icon}
+                <span className={`tabular-nums-ui ${semanticAccent.labelText}`}>
+                  Source · p.{activeHighlight.page} ({activeHighlight.label})
                 </span>
               </div>
               {activeHighlight.isAtcOverride && (
-                <span className="rounded-full bg-[#FDF2F2] border border-[#F2CACA] px-2 py-0.5 text-[10px] font-semibold text-[#9B2C2C]">
+                <span className="rounded-full bg-[#FDF2F2] border border-[#F2CACA] px-2 py-0.5 text-[10px] font-semibold text-[#B93829]">
                   ATC Override
                 </span>
               )}
             </div>
-            <p className="text-[11px] leading-relaxed text-[#2C2E2B] italic">
+            <p className="text-xs leading-relaxed text-[#1F2421]">
               &ldquo;{activeHighlight.quote}&rdquo;
             </p>
           </div>
@@ -398,7 +421,7 @@ export default function PdfViewerPane({
       {/* Canvas Viewport */}
       <div
         ref={viewportBoxRef}
-        className={`relative flex-1 overflow-auto bg-[#EFE8DC] p-3 custom-scrollbar ${
+        className={`relative flex-1 overflow-auto bg-[#E8E0D2] p-3 custom-scrollbar ${
           mobileDrawerMode ? "pb-24" : ""
         }`}
       >
@@ -408,20 +431,22 @@ export default function PdfViewerPane({
             <span className="text-xs font-medium">Loading document...</span>
           </div>
         ) : error ? (
-          <div className="rounded-xl border border-[#F2CACA] bg-[#FDF2F2] p-4 text-xs text-[#9B2C2C]">
+          <div className="rounded-xl border border-[#F2CACA] bg-[#FDF2F2] p-4 text-xs text-[#B93829]">
             {error}
           </div>
         ) : (
           <div
-            className={`relative mx-auto w-fit rounded-lg shadow-[0_14px_34px_-12px_rgba(17,19,18,0.22)] bg-white transition-all duration-300 ${
-              pulseJump
-                ? "ring-4 ring-[#1B4332]/75 ring-offset-2 ring-offset-[#EFE8DC]"
+            className={`relative mx-auto w-fit rounded-lg shadow-[0_10px_28px_-10px_rgba(17,19,18,0.18)] bg-white transition-all duration-300 ${
+              highlightMatchesCurrentPage
+                ? `ring-3 ${semanticAccent.ring} ring-offset-2 ring-offset-[#E8E0D2]`
+                : pulseJump
+                ? "ring-3 ring-[#D97706]/55 ring-offset-2 ring-offset-[#E8E0D2]"
                 : "ring-1 ring-[#D7CEBC]"
             }`}
           >
             <canvas ref={canvasRef} className="block rounded-lg" />
             {renderingPage && (
-              <div className="absolute right-2.5 top-2.5 rounded-full bg-[#111312]/85 px-2.5 py-1 text-[10px] font-medium text-[#FAF7F0]">
+              <div className="absolute right-2.5 top-2.5 rounded-full border border-[#D7CEBC] bg-[#FDFBF7]/95 px-2.5 py-1 text-[10px] font-medium text-[#1E2220] shadow-xs">
                 Loading page...
               </div>
             )}
@@ -429,20 +454,20 @@ export default function PdfViewerPane({
         )}
       </div>
 
-      {/* Mobile Floating #111312 Thumb Pager Capsule */}
+      {/* Mobile Floating Thumb Pager Capsule */}
       {mobileDrawerMode && (
         <div className="pointer-events-none fixed bottom-4 inset-x-0 z-50 flex justify-center px-4">
-          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-[#111312] px-2.5 py-1.5 text-[#FAF7F0] shadow-2xl border border-white/10">
+          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7]/95 px-2.5 py-1.5 text-[#111312] shadow-xl backdrop-blur-xs">
             <button
               type="button"
               onClick={() => onPageChange(Math.max(1, targetPage - 1))}
               disabled={targetPage <= 1 || loadingDoc}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-4 text-xs font-semibold text-[#FAF7F0] hover:bg-white/10 disabled:opacity-35 transition"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-4 text-xs font-semibold text-[#111312] hover:bg-[#EFE8DC] disabled:opacity-35 transition"
             >
               <ChevronLeft className="h-4 w-4" />
               Prev
             </button>
-            <span className="px-2 text-xs font-mono-code font-semibold text-[#95D5B2]">
+            <span className="px-2 text-xs tabular-nums-ui font-semibold text-[#1B4332]">
               {targetPage} / {numPages || "--"}
             </span>
             <button
@@ -451,7 +476,7 @@ export default function PdfViewerPane({
                 onPageChange(Math.min(numPages || 1, targetPage + 1))
               }
               disabled={targetPage >= numPages || loadingDoc}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-4 text-xs font-semibold text-[#FAF7F0] hover:bg-white/10 disabled:opacity-35 transition"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-4 text-xs font-semibold text-[#111312] hover:bg-[#EFE8DC] disabled:opacity-35 transition"
             >
               Next
               <ChevronRight className="h-4 w-4" />
