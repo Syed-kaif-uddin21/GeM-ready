@@ -60,6 +60,20 @@ export interface TenderExtraction {
   declarations: { id: DeclId; label: string; page: number; quote: string; index: number }[];
   packetSequence?: Hit<string[]>;
   maxPacketMb?: Hit<number>;
+  /** True for the standard GeM bid document layout (bilingual "Bid Details" table). */
+  gemFormat: boolean;
+  /** GeM's own "Document required from seller" list. */
+  docsRequired?: Hit<string[]>;
+  oemTurnoverLakhs?: Hit<number>;
+  /** Performance security after winning: percent of order value, and months it is held. */
+  epbgPct?: Hit<number>;
+  epbgMonths?: Hit<number>;
+  /** L1+X% purchase preference and the share of quantity it covers. */
+  msePreference?: Hit<{ l1PlusPct: number | null; maxQtyPct: number | null }>;
+  miiPreference?: Hit<{ l1PlusPct: number | null; maxQtyPct: number | null }>;
+  bidType?: Hit<string>;
+  /** Past orders as a share of the estimated bid value: one order of X%, or two of Y% each, or three of Z% each. */
+  pastOrderPct?: Hit<{ single: number; two: number | null; three: number | null }>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -142,8 +156,37 @@ function quoteAt(pageText: string, start: number, end: number): string {
   let e = end;
   while (e < pageText.length && e - end < 220 && !isBoundary(e)) e++;
   if (pageText[e] === ".") e++;
+  // When a length limit (not a sentence end) stopped us, don't cut a word in half.
+  if (s > 0 && !isBoundary(s - 1)) {
+    const ws = pageText.slice(s, start).search(/\s/);
+    if (ws >= 0) s += ws + 1;
+  }
+  if (e < pageText.length && pageText[e - 1] !== "." && !isBoundary(e)) {
+    const ws = pageText.slice(end, e).lastIndexOf(" ");
+    if (ws >= 0) e = end + ws;
+  }
   return pageText.slice(s, e).replace(/\s+/g, " ").trim();
 }
+
+/**
+ * GeM bid PDFs are bilingual and their Hindi comes out of the PDF garbled (doubled words,
+ * stray marks). For display, keep the English words and drop the noise.
+ */
+export function cleanQuote(q: string): string {
+  const tokens = q.replace(/[\u0900-\u097F\u200c\u200d]+/g, " ").split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (const raw of tokens) {
+    const t = raw.replace(/^\/+/, "");
+    if (!t) continue;
+    if (!/[A-Za-z0-9₹&]/.test(t)) continue; // punctuation-only noise
+    if (t.length === 1 && !/[0-9&]/.test(t)) continue; // stray single letters
+    if (out[out.length - 1] === t && !/^\d/.test(t)) continue; // doubled words
+    out.push(t);
+  }
+  return out.join(" ").replace(/\s+([,.;:)])/g, "$1").trim();
+}
+
+const DEVANAGARI = /[\u0900-\u097F]/;
 
 interface Scan {
   page: number; // 0-based
@@ -173,11 +216,22 @@ export function extractTender(pages: string[]): TenderExtraction {
   const flat = pages.map((p) => p.replace(/[\r\n\t\f\v]/g, " "));
   const textChars = flat.reduce((a, p) => a + p.replace(/\s/g, "").length, 0);
 
+  const bilingual = pages.map((p) => DEVANAGARI.test(p));
+  /** On bilingual GeM pages the quote is the label through its value (to the end of that line). */
+  const quoteFor = (page: number, start: number, end: number): string => {
+    if (!bilingual[page]) return quoteAt(pages[page], start, end);
+    let e = Math.max(start, end - 1);
+    while (e < pages[page].length && /\s/.test(pages[page][e])) e++;
+    const nl = pages[page].indexOf("\n", e);
+    const stop = nl !== -1 && nl - e < 60 ? nl : Math.max(end, e);
+    const tight = cleanQuote(pages[page].slice(start, stop));
+    return tight.length >= 12 ? tight : cleanQuote(quoteAt(pages[page], start, end));
+  };
   const hit = <T,>(s: Scan, value: T, end?: number): Hit<T> => ({
     value,
     page: s.page + 1,
     index: s.index,
-    quote: quoteAt(pages[s.page], s.index, end ?? s.index + s.match[0].length),
+    quote: quoteFor(s.page, s.index, end ?? s.index + s.match[0].length),
   });
 
   const atcScan = scanAll(flat, /buyer\s+added|additional\s+terms\s+(?:and|&)\s+conditions|bid\s+specific\s+(?:additional|atc)/i);
@@ -201,15 +255,30 @@ export function extractTender(pages: string[]): TenderExtraction {
     return undefined;
   }
 
+  const all = flat.join(" ");
+  const gemFormat = /bid\s+end\s+date\s*\/\s*time/i.test(all) && /bid\s+details/i.test(all);
+  // In the GeM layout every criterion the buyer sets is a labelled field, and the standard
+  // terms mention turnover and experience in general. So there, only the labelled fields and
+  // the buyer's own ATC pages count as "the bid asks for it".
+  const atcAll = atcStartPage ? flat.slice(atcStartPage - 1).join(" ") : "";
+  // GeM ends every bid with a standard disclaimer listing banned ATC practices ("seeking experience
+  // from specific organization...", "seeking EMD..."). It is not the buyer asking for anything.
+  const disclaimerAt = atcAll.search(/the\s+additional\s+terms\s+and\s+conditions\s+have\s+been\s+incorporated\s+by\s+the\s+buyer|\bdisclaimer\b/i);
+  const atcText = disclaimerAt >= 0 ? atcAll.slice(0, disclaimerAt) : atcAll;
+  const scope = gemFormat ? atcText : all;
   const ex: TenderExtraction = {
     pageCount: pages.length,
     textChars,
     readable: textChars >= 200,
     atcStartPage,
     declarations: [],
-    mentionsTurnover: /turnover/i.test(flat.join(" ")),
-    mentionsExperience: /experience|regularly\s+manufactured|past\s+performance/i.test(flat.join(" ")),
-    mentionsOrderValue: /\border\b[^.]{0,120}?(?:value|lakh|INR|Rs\.?|₹)/i.test(flat.join(" ")),
+    gemFormat,
+    mentionsTurnover:
+      (gemFormat && /minimum\s+average\s+annual\s+turnover|OEM\s+average\s+turnover/i.test(all)) || /turnover/i.test(scope),
+    mentionsExperience:
+      (gemFormat && /years\s+of\s+past\s+experience\s+required|past\s+performance\s+\d/i.test(all)) ||
+      /experience|regularly\s+manufactured|past\s+performance/i.test(scope),
+    mentionsOrderValue: /\border\b[^.]{0,120}?(?:value|lakh|INR|Rs\.?|₹)/i.test(scope),
   };
 
   // Bid number, e.g. GEM/2026/B/5489210
@@ -233,13 +302,13 @@ export function extractTender(pages: string[]): TenderExtraction {
 
   // Item / title, buyer
   const readName = (w: string) => {
-    const m = /^[^A-Za-z]{0,80}?([A-Z][A-Za-z0-9&().,'’\/\- ]{2,140}?)(?=\s{2,}|\s*\||\s+(?:Quantity|Total Quantity|Estimated|Office|Department|Organi[sz]ation|Ministry|Bid End|Buyer|Dated)\b|$)/.exec(w);
+    const m = /^[^A-Za-z]{0,80}?([A-Z][A-Za-z0-9&().,'’\/\- ]{2,140}?)(?=\s{2,}|\s*\||\s+[\u0900-\u097F%\/]|\s+(?:Quantity|Total Quantity|Estimated|Office|Department|Organi[sz]ation|Ministry|Bid End|Buyer|Dated)\b|$)/.exec(w);
     if (!m) return null;
     const v = m[1].replace(/[\s,]+$/, "").trim();
     return v.length >= 3 ? { value: v, offset: m.index + m[0].indexOf(m[1]), length: m[1].length } : null;
   };
   ex.title = afterLabel(/item\s+category|items?\s+description|bid\s+for\b/i, readName, 220);
-  ex.organisation = afterLabel(/organi[sz]ation(?:\s+name)?\s*[:\/]|\bbuyer\s*:/i, readName, 200);
+  ex.organisation = afterLabel(/organi[sz]ation(?:\s+name)?\s*[:\/]|organi[sz]ation\s+name\b|\bbuyer\s*:/i, readName, 200);
   ex.office = afterLabel(/office(?:\s+name)?\s*[:\/]/i, readName, 220);
   ex.ministry = afterLabel(/ministry\s*\/\s*state(?:\s+name)?/i, readName, 200);
 
@@ -249,7 +318,9 @@ export function extractTender(pages: string[]): TenderExtraction {
     return a ? { value: a.lakhs, offset: a.index, length: 1 } : null;
   }, 120);
 
-  const emdRequiredNo = scanAll(flat, /EMD\s+(?:required|detail)[^A-Za-z]{0,40}\bno\b/i)[0];
+  const emdRequiredNo =
+    scanAll(flat, /EMD\s+(?:required|detail)[^A-Za-z]{0,40}\bno\b/i)[0] ??
+    scanAll(flat, /EMD\s+Detail(?:(?!ePBG|EMD\s+Amount)[\s\S]){0,80}?\bRequired\s*[:\/]?\s*No\b/i)[0];
   if (emdRequiredNo) {
     ex.emdInr = hit(emdRequiredNo, 0);
   } else {
@@ -264,7 +335,8 @@ export function extractTender(pages: string[]): TenderExtraction {
     flat,
     /traders?\b[^.]{0,140}?(?:not\s+(?:be\s+)?eligible|excluded)|only\s+(?:the\s+)?(?:manufacturers|OEMs?)\b[^.]{0,140}?(?:EMD|exempt)|(?:EMD|exemption)[^.]{0,140}?\bonly\s+(?:to\s+|for\s+)?(?:manufacturers|OEMs?)|\bOEM\s+(?:manufacturers?\s+)?exempt/i
   );
-  const oemPick = preferAtc(oemOnly.map((s) => ({ s, page: s.page + 1 })));
+  const aboutEmd = (s: Scan) => /EMD|earnest|exempt/i.test(flat[s.page].slice(Math.max(0, s.index - 300), s.index + s.match[0].length + 60));
+  const oemPick = preferAtc(oemOnly.filter(aboutEmd).map((s) => ({ s, page: s.page + 1 })));
   if (oemPick) ex.emdOemOnly = hit(oemPick.s, true);
 
   // Turnover
@@ -280,7 +352,7 @@ export function extractTender(pages: string[]): TenderExtraction {
     .find((s) => /\bMSE|micro|small/i.test(flat[s.page].slice(Math.max(0, s.index - 120), s.index + 200)));
   if (relax) ex.mseRelaxationPct = hit(relax, +(relax.match[1] ?? relax.match[2]));
 
-  const mseEx = scanAll(flat, /MSE\s+exemption\s+for\s+years\s+of\s+experience\s+and\s+turnover[^A-Za-z]{0,160}?\b(yes|no)\b/i)[0];
+  const mseEx = scanAll(flat, /MSE\s+(?:exemption|relaxation)\s+for\s+years\s+of\s+experience\s+and\s+turnover[^A-Za-z]{0,160}?\b(yes|no)\b/i)[0];
   if (mseEx) ex.mseExemption = hit(mseEx, mseEx.match[1].toLowerCase() === "yes");
 
   // Experience in years
@@ -312,12 +384,20 @@ export function extractTender(pages: string[]): TenderExtraction {
           value: a.lakhs,
           page: p + 1,
           index: m.index + a.index,
-          quote: quoteAt(pages[p], m.index + a.index, m.index + a.index + 1),
+          quote: quoteFor(p, m.index + a.index, m.index + a.index + 1),
         };
         break;
       }
       if (m[0].length === 0) re.lastIndex++;
     }
+  }
+
+  const single = scanAll(flat, /single\s+order\s+of\s+(?:at\s+least|not\s+less\s+than)\s+(\d{1,2})\s*%\s+of\s+(?:the\s+)?estimated\s+(?:bid\s+)?(?:value|cost)/i)[0];
+  if (single) {
+    const near = flat[single.page].slice(single.index, single.index + 400);
+    const two = /two\s+orders\s+of\s+(?:at\s+least|not\s+less\s+than)\s+(\d{1,2})\s*%/i.exec(near);
+    const three = /three\s+orders\s+of\s+(?:at\s+least|not\s+less\s+than)\s+(\d{1,2})\s*%/i.exec(near);
+    ex.pastOrderPct = hit(single, { single: +single.match[1], two: two ? +two[1] : null, three: three ? +three[1] : null });
   }
 
   // Documents and certificates
@@ -365,7 +445,7 @@ export function extractTender(pages: string[]): TenderExtraction {
       label: ann ? `${d.label} (Annexure-${ann[1].toUpperCase()})` : d.label,
       page: pick.page,
       index: pick.s.index,
-      quote: quoteAt(pages[pick.s.page], pick.s.index, pick.s.index + pick.s.match[0].length),
+      quote: quoteFor(pick.s.page, pick.s.index, pick.s.index + pick.s.match[0].length),
     });
   }
 
@@ -399,10 +479,49 @@ export function extractTender(pages: string[]): TenderExtraction {
       if (!n || n.index - itemStart >= 200) break;
     }
     if (items.length >= 3) {
-      ex.packetSequence = { value: items, page: s.page + 1, index: s.index, quote: quoteAt(pages[s.page], s.index, s.index + s.match[0].length) };
+      ex.packetSequence = { value: items, page: s.page + 1, index: s.index, quote: quoteFor(s.page, s.index, s.index + s.match[0].length) };
       break;
     }
   }
+
+  // GeM's own document list for this bid
+  const dr = scanAll(flat, /document\s+required\s+from\s+seller/i)[0];
+  if (dr) {
+    const from = dr.index + dr.match[0].length;
+    const raw = flat[dr.page].slice(from, from + 500).split(/\*|do\s+you\s+want|bid\s+details|minimum\s+number/i)[0];
+    const items = cleanQuote(raw).split(/\s*,\s*/).map((t) => t.trim()).filter((t) => t.length > 2);
+    if (items.length) ex.docsRequired = hit(dr, items, from + raw.length);
+  }
+  ex.oemTurnoverLakhs = afterLabel(/OEM\s+average\s+turnover(?:\s*\(\s*last\s+3\s+years\s*\))?/i, (w) => {
+    const a = firstAmount(w, { requireUnit: true });
+    return a ? { value: a.lakhs, offset: a.index, length: 1 } : null;
+  }, 160);
+  const epbgNo = scanAll(flat, /ePBG\s+Detail(?:(?!EMD)[\s\S]){0,80}?\bRequired\s*[:\/]?\s*No\b/i)[0];
+  if (epbgNo) ex.epbgPct = hit(epbgNo, 0);
+  else
+    ex.epbgPct = afterLabel(/ePBG\s+percentage\s*\(\s*%\s*\)|performance\s+(?:bank\s+)?(?:guarantee|security)[^.%]{0,40}?(?=\d{1,2}(?:\.\d+)?\s*%)/i, (w) => {
+      const m = /(\d{1,2}(?:\.\d+)?)/.exec(w);
+      return m && +m[1] > 0 && +m[1] <= 20 ? { value: +m[1], offset: m.index, length: m[0].length } : null;
+    }, 60);
+  ex.epbgMonths = afterLabel(/duration\s+of\s+ePBG\s+required\s*\(\s*months\s*\)\.?/i, (w) => {
+    const m = /(\d{1,3})/.exec(w);
+    return m ? { value: +m[1], offset: m.index, length: m[0].length } : null;
+  }, 60);
+  const pref = (who: "MSE" | "MII") => {
+    const on = scanAll(flat, new RegExp(`${who}\\s+Purchase\\s+Preference\\s+(Yes|No)\\b`, "i"))[0];
+    if (!on || on.match[1].toLowerCase() !== "yes") return undefined;
+    const x = new RegExp(`Purchase\\s+Preference\\s+to\\s+${who}[\\s\\S]{0,60}?L\\s*1\\s*\\+\\s*X\\s*%[^0-9]{0,40}(\\d{1,2})`, "i");
+    const q = new RegExp(`Maximum\\s+Percentage\\s+of\\s+Bid\\s+quantity\\s+for\\s+${who}\\s+purchase\\s+preference[^0-9]{0,40}(\\d{1,3})`, "i");
+    const xm = scanAll(flat, x)[0];
+    const qm = scanAll(flat, q)[0];
+    return hit(on, { l1PlusPct: xm ? +xm.match[1] : null, maxQtyPct: qm ? +qm.match[1] : null });
+  };
+  ex.msePreference = pref("MSE");
+  ex.miiPreference = pref("MII");
+  ex.bidType = afterLabel(/type\s+of\s+bid/i, (w) => {
+    const m = /(single|two|three)\s+packet\s+bid/i.exec(w);
+    return m ? { value: m[0], offset: m.index, length: m[0].length } : null;
+  }, 60);
 
   const mb = scanAll(flat, /(?:max(?:imum)?\.?|up\s+to|not\s+exceed(?:ing)?)\s*(\d{1,3})\s*MB/i)[0];
   if (mb) ex.maxPacketMb = hit(mb, +mb.match[1]);
@@ -488,22 +607,56 @@ export function buildTenderSpec(
   else if (ex.mentionsExperience || !ex.readable) unknown.push("min_experience_years");
 
   let minOrder = 0;
+  const po = ex.pastOrderPct?.value;
+  const poText = po
+    ? `one order of at least ${po.single}%${po.two ? `, or two of ${po.two}% each` : ""}${po.three ? `, or three of ${po.three}% each` : ""} of the estimated bid value`
+    : "";
   if (ex.minOrderLakhs) minOrder = ex.minOrderLakhs.value;
-  else if (ex.mentionsOrderValue || !ex.readable) unknown.push("min_single_work_order_lakhs");
+  else if (po && ex.estimatedValueLakhs) {
+    minOrder = Math.round(ex.estimatedValueLakhs.value * po.single) / 100;
+    notes.push(`Past orders are asked as a share of the estimated value (page ${ex.pastOrderPct!.page}): ${poText}. One order must be at least ₹${minOrder.toFixed(2)} lakh.`);
+  } else if (po) {
+    unknown.push("min_single_work_order_lakhs");
+    notes.push(`Past orders are asked as a share of the estimated bid value (page ${ex.pastOrderPct!.page}): ${poText}. This PDF does not show the estimated value, so type the order value you need, or ask the buyer.`);
+  } else if (ex.mentionsOrderValue || !ex.readable) unknown.push("min_single_work_order_lakhs");
 
   const mseExempt = ex.mseExemption?.value === true;
   const relaxPct = mseExempt ? 100 : ex.mseRelaxationPct?.value ?? 0;
 
   // Packet order: the bid's own list, else a standard order
   let seq: Omit<PacketItem, "order">[] = [];
-  if (ex.packetSequence) {
+  if (!ex.packetSequence && ex.docsRequired) {
+    // GeM's own list. Items that need the same Vault document share one section.
+    const byDoc = new Map<string, Omit<PacketItem, "order">>();
+    seq.push({ label: "Covering Index & Compliance Matrix", source_type: "generated", declaration_id: "cover_index" });
+    for (const label of ex.docsRequired.value) {
+      for (const item of classifyPacketItem(label)) {
+        const key = item.doc_type ?? item.declaration_id ?? `manual:${item.label}`;
+        const prev = byDoc.get(key);
+        if (prev) prev.label = `${prev.label} / ${item.label}`;
+        else {
+          const copy = { ...item };
+          byDoc.set(key, copy);
+          seq.push(copy);
+        }
+      }
+    }
+    if ((ex.mseExemption?.value || (ex.emdInr?.value ?? 0) > 0) && !byDoc.has("udyam")) {
+      seq.push({ label: "Udyam certificate (proof for MSE exemption claims)", source_type: "vault", doc_type: "udyam" });
+    }
+    notes.push(`Sections follow GeM's "Document required from seller" list for this bid (page ${ex.docsRequired.page}).`);
+  } else if (ex.packetSequence) {
     seq = ex.packetSequence.value.flatMap(classifyPacketItem);
     if (!seq.some((i) => i.declaration_id === "cover_index")) {
       seq.unshift({ label: "Covering Index & Compliance Matrix", source_type: "generated", declaration_id: "cover_index" });
     }
   } else {
-    unknown.push("packet_sequence");
-    notes.push("The bid does not list a document order, so a standard order is used.");
+    if (ex.gemFormat) {
+      notes.push("This bid has no \"Document required from seller\" list, so a standard set of documents is used. Check the ATC for anything extra.");
+    } else {
+      unknown.push("packet_sequence");
+      notes.push("The bid does not list a document order, so a standard order is used.");
+    }
     seq = [
       { label: "Covering Index & Compliance Matrix", source_type: "generated", declaration_id: "cover_index" },
       { label: "Udyam Registration Certificate", source_type: "vault", doc_type: "udyam" },
@@ -521,7 +674,8 @@ export function buildTenderSpec(
   }
   const packet_sequence: PacketItem[] = seq.map((i, k) => ({ ...i, order: k + 1 }));
 
-  if (!ex.declarations.length) unknown.push("mandatory_declarations");
+  // GeM's standard layout asks for declarations only through the buyer's ATC; none found there means none asked.
+  if (!ex.declarations.length && !ex.gemFormat) unknown.push("mandatory_declarations");
   if (!ex.maxPacketMb) notes.push("No file-size limit found in the bid; 10 MB is assumed.");
 
   const ref = <T,>(h: { page: number; index: number; quote: string } | undefined, atcFlag = false): TenderClauseRef =>
@@ -564,10 +718,15 @@ export function buildTenderSpec(
       mse_emd_atc: ref(ex.emdOemOnly ?? ex.emdInr, true),
       turnover: ref(ex.minTurnoverLakhs ?? ex.mseExemption),
       udin: ref(ex.udin),
-      past_experience: ref(ex.minExperienceYears ?? ex.minOrderLakhs ?? ex.pastPerformancePct),
+      // When the open question is the order value, cite the clause that asks for it.
+      past_experience: ref(
+        unknown.includes("min_single_work_order_lakhs") && ex.pastOrderPct
+          ? ex.pastOrderPct
+          : ex.minExperienceYears ?? ex.minOrderLakhs ?? ex.pastOrderPct ?? ex.pastPerformancePct
+      ),
       iso_validity: ref(ex.isoWindow ?? ex.iso9001, true),
       declarations: ref(firstDecl, true),
-      packet_order: ref(ex.packetSequence),
+      packet_order: ref(ex.packetSequence ?? ex.docsRequired),
     },
     source: "pdf",
     file_name: opts.fileName,
@@ -576,6 +735,19 @@ export function buildTenderSpec(
     mse_exempt_turnover_experience: mseExempt,
     max_packet_mb: ex.maxPacketMb?.value ?? 10,
     extraction_notes: notes,
+    oem_min_turnover_lakhs: ex.oemTurnoverLakhs?.value,
+    epbg_pct: ex.epbgPct?.value,
+    epbg_months: ex.epbgMonths?.value,
+    mse_purchase_preference: ex.msePreference
+      ? { l1_plus_pct: ex.msePreference.value.l1PlusPct, max_qty_pct: ex.msePreference.value.maxQtyPct, page: ex.msePreference.page }
+      : undefined,
+    mii_purchase_preference: ex.miiPreference
+      ? { l1_plus_pct: ex.miiPreference.value.l1PlusPct, max_qty_pct: ex.miiPreference.value.maxQtyPct, page: ex.miiPreference.page }
+      : undefined,
+    docs_required: ex.docsRequired?.value,
+    bid_type: ex.bidType?.value,
+    packet_order_source: ex.packetSequence ? "bid" : ex.docsRequired ? "gem_list" : "standard",
+    past_order_pct: ex.pastOrderPct ? { ...ex.pastOrderPct.value, page: ex.pastOrderPct.page } : undefined,
   };
 }
 
@@ -602,12 +774,23 @@ export function describeExtraction(ex: TenderExtraction): { label: string; value
     row("Experience required", ex.minExperienceYears, (v) => `${v} years`),
     row("Past performance", ex.pastPerformancePct, (v) => `${v}% of bid quantity`),
     row("Value of one similar order", ex.minOrderLakhs, lakhs),
+    row("Past orders as a share of estimated value", ex.pastOrderPct, (v) =>
+      `one ≥${v.single}%${v.two ? `, or two ≥${v.two}% each` : ""}${v.three ? `, or three ≥${v.three}% each` : ""}`),
     row("ISO 9001 asked", ex.iso9001, () => "Yes"),
     row("Certificate must stay valid through offer validity", ex.isoWindow, () => "Yes"),
     row("CA certificate with UDIN asked", ex.udin, () => "Yes"),
     row("NIC codes", ex.nicCodes, (v) => v.join(", ")),
     row("Document order", ex.packetSequence, (v) => `${v.length} items`),
     row("File size limit", ex.maxPacketMb, (v) => `${v} MB`),
+    row("Documents GeM asks from the seller", ex.docsRequired, (v) => v.join(", ")),
+    row("OEM average turnover", ex.oemTurnoverLakhs, lakhs),
+    row("Performance security (ePBG) after winning", ex.epbgPct, (v) => (v === 0 ? "Not required" : `${v}% of order value`)),
+    row("ePBG held for", ex.epbgMonths, (v) => `${v} months`),
+    row("MSE purchase preference", ex.msePreference, (v) =>
+      `Yes${v.l1PlusPct !== null ? `: an MSE manufacturer within L1+${v.l1PlusPct}% may match L1` : ""}${v.maxQtyPct !== null ? ` for up to ${v.maxQtyPct}% of quantity` : ""}`),
+    row("Make in India purchase preference", ex.miiPreference, (v) =>
+      `Yes${v.l1PlusPct !== null ? `: within L1+${v.l1PlusPct}%` : ""}${v.maxQtyPct !== null ? `, up to ${v.maxQtyPct}% of quantity` : ""}`),
+    row("Type of bid", ex.bidType, (v) => v),
   ];
 }
 

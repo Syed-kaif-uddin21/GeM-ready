@@ -213,7 +213,7 @@ export default function GemReadyPage() {
           Boolean(generatedTenderIds[t.id])
         );
         const orgShort =
-          t.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
+          t.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ??
           t.buyer_name.split("(")[0].trim();
         const city = t.buyer_location.split(",").pop()?.trim() ?? "";
         return {

@@ -268,7 +268,7 @@ export default function NewAuditView({
                         {t.gem_bid_number}
                       </div>
                       <div className="mt-1 text-[11px] opacity-85">
-                        {t.buyer_name.match(/\(([^)]+)\)/)?.[1] ?? t.buyer_name} · {t.total_pages} pp · read by the real PDF reader
+                        {t.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ?? t.buyer_name} · {t.total_pages} pp · read by the real PDF reader
                       </div>
                     </button>
                   ))}
@@ -360,12 +360,20 @@ export default function NewAuditView({
               {EDIT_FIELDS.map((f) => {
                 const field = f.key as TenderFieldKey;
                 const notFound = result.spec.unknown_fields?.includes(field);
+                // A zero the bid itself sets ("EMD Required: No", no turnover clause) is not a
+                // value the reader "found": say plainly that the bid does not ask for it.
+                const zeroInBid =
+                  !notFound && f.type === "number" && (result.spec as unknown as Record<string, unknown>)[f.key] === 0;
                 return (
                   <label key={f.key} className="block text-xs">
                     <span className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] mb-1">
                       {f.label}
                       {notFound ? (
                         <span className="normal-case tracking-normal text-[#B45309]">not found: type it</span>
+                      ) : zeroInBid ? (
+                        <span className="normal-case tracking-normal text-[#5A574F]">
+                          {f.key === "emd_amount_inr" ? "not required" : "bid sets none"}
+                        </span>
                       ) : (
                         <span className="normal-case tracking-normal text-[#1B4332]">found</span>
                       )}
@@ -389,12 +397,23 @@ export default function NewAuditView({
             </div>
           </div>
 
+          {(result.spec.extraction_notes ?? []).length > 0 && (
+            <ul className="space-y-1.5 rounded-2xl border border-[#F0D19B] bg-[#FEF6E7] px-4 py-3 text-xs text-[#6B3F0A]">
+              {(result.spec.extraction_notes ?? []).map((n) => (
+                <li key={n} className="flex gap-2">
+                  <CircleHelp className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{n}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
           <div className="editorial-card rounded-3xl p-5 sm:p-6 space-y-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
               Everything the reader found, with its source
             </h2>
             <ul className="divide-y divide-[#EFE8DC]">
-              {rows.map((r) => (
+              {rows.filter((r) => r.value !== null).map((r) => (
                 <li key={r.label} className="py-2 text-xs">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="font-semibold text-[#111312]">{r.label}</span>
@@ -413,6 +432,12 @@ export default function NewAuditView({
                   )}
                 </li>
               ))}
+              {rows.some((r) => r.value === null) && (
+                <li className="py-2 text-xs text-[#5A574F]">
+                  <span className="font-semibold text-[#111312]">Not found in this bid: </span>
+                  {rows.filter((r) => r.value === null).map((r) => r.label).join(" · ")}
+                </li>
+              )}
               <li className="py-2 text-xs">
                 <span className="font-semibold text-[#111312]">Declarations asked for</span>
                 <span className="ml-2 text-[#5A574F]">

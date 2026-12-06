@@ -281,12 +281,38 @@ export function runDeterministicAudit(
       : noTurnoverAsked
       ? {
           status: "PASS" as const,
-          explanation_en: "The word \"turnover\" does not appear in this bid, so no turnover criterion applies.",
-          explanation_kn: "ಈ ಬಿಡ್‌ನಲ್ಲಿ \"turnover\" (ವಹಿವಾಟು) ಪದವೇ ಇಲ್ಲ, ಆದ್ದರಿಂದ ವಹಿವಾಟು ಮಾನದಂಡ ಅನ್ವಯಿಸುವುದಿಲ್ಲ.",
-          explanation_hi: "इस बिड में \"turnover\" शब्द ही नहीं है, इसलिए टर्नओवर मानदंड लागू नहीं होता।",
+          explanation_en: "This bid sets no minimum turnover for the bidder.",
+          explanation_kn: "ಈ ಬಿಡ್ ಬಿಡ್ದಾರರಿಗೆ ಯಾವುದೇ ಕನಿಷ್ಠ ವಹಿವಾಟು ನಿಗದಿಪಡಿಸಿಲ್ಲ.",
+          explanation_hi: "यह बिड बिडर के लिए कोई न्यूनतम टर्नओवर तय नहीं करती।",
         }
       : {}),
   });
+
+  // RULE 4b: GeM's separate "OEM Average Turnover". A manufacturer bidding its own product is the OEM.
+  // Whether the MSE relaxation also covers OEM turnover is not stated in the bid (UNVERIFIED), so
+  // falling short gives VERIFY, never a silent PASS.
+  const oemMin = tender.oem_min_turnover_lakhs ?? 0;
+  if (oemMin > 0) {
+    const c = checks[checks.length - 1];
+    const own = `₹${company.avg_turnover_lakhs.toFixed(2)}`;
+    const need = `₹${oemMin.toFixed(2)}`;
+    c.evaluated_values += ` | OEM average turnover asked: ${need}L`;
+    if (company.seller_type === "reseller") {
+      if (c.status === "PASS") c.status = "VERIFY";
+      c.explanation_en += ` The bid also asks the OEM (the maker) for an average turnover of ${need} lakh: get proof of it with the OEM authorisation.`;
+      c.explanation_kn += ` ಬಿಡ್ OEM (ತಯಾರಕ) ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟನ್ನೂ ಕೇಳುತ್ತದೆ: OEM ಅಧಿಕಾರ ಪತ್ರದೊಂದಿಗೆ ಅದರ ಪುರಾವೆ ಪಡೆಯಿರಿ.`;
+      c.explanation_hi += ` बिड OEM (निर्माता) से ${need} लाख औसत टर्नओवर भी माँगती है: OEM ऑथराइज़ेशन के साथ उसका प्रमाण लें।`;
+    } else if (company.avg_turnover_lakhs < oemMin) {
+      if (c.status === "PASS") c.status = "VERIFY";
+      c.explanation_en += ` But the bid also asks the OEM for an average turnover of ${need} lakh. As the manufacturer you are the OEM, and your ${own} lakh is below it. The bid does not say whether the MSE relaxation covers OEM turnover too: ask the buyer through a GeM clarification before bidding.`;
+      c.explanation_kn += ` ಆದರೆ ಬಿಡ್ OEM ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟು ಕೇಳುತ್ತದೆ. ತಯಾರಕರಾಗಿ ನೀವೇ OEM; ನಿಮ್ಮ ${own} ಲಕ್ಷ ಅದಕ್ಕಿಂತ ಕಡಿಮೆ. MSE ಸಡಿಲಿಕೆ OEM ವಹಿವಾಟಿಗೂ ಅನ್ವಯಿಸುತ್ತದೆಯೇ ಎಂದು ಬಿಡ್ ಹೇಳುವುದಿಲ್ಲ: ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.`;
+      c.explanation_hi += ` पर बिड OEM से ${need} लाख औसत टर्नओवर भी माँगती है। निर्माता होने से आप ही OEM हैं, और आपका ${own} लाख उससे कम है। बिड यह नहीं बताती कि MSE छूट OEM टर्नओवर पर भी लागू है या नहीं: बिड से पहले खरीदार से पूछें।`;
+    } else {
+      c.explanation_en += ` Your ${own} lakh also meets the OEM average turnover of ${need} lakh the bid asks for.`;
+      c.explanation_kn += ` ನಿಮ್ಮ ${own} ಲಕ್ಷ ಬಿಡ್ ಕೇಳುವ ${need} ಲಕ್ಷ OEM ವಹಿವಾಟನ್ನೂ ಪೂರೈಸುತ್ತದೆ.`;
+      c.explanation_hi += ` आपका ${own} लाख बिड के ${need} लाख OEM टर्नओवर को भी पूरा करता है।`;
+    }
+  }
 
   // RULE 5: CA Certificate UDIN Check
   const caDoc = docByType.get("ca_turnover");
@@ -389,6 +415,19 @@ export function runDeterministicAudit(
           explanation_kn: "ಈ ಬಿಡ್ MSE ಗಳಿಗೆ ಅನುಭವ ಮಾನದಂಡದಿಂದ ವಿನಾಯಿತಿ ನೀಡುತ್ತದೆ. ಪುರಾವೆಯಾಗಿ ಉದ್ಯಮ್ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
           explanation_hi: "यह बिड MSE को अनुभव मानदंड से छूट देती है। प्रमाण के रूप में उद्यम अपलोड करें।",
         }
+      : orderUnknown && tender.past_order_pct
+      ? (() => {
+          const po = tender.past_order_pct!;
+          const rule = `one order of at least ${po.single}%${po.two ? `, or two of ${po.two}% each` : ""}${po.three ? `, or three of ${po.three}% each` : ""}`;
+          const mse = mseExempt
+            ? " The bid's MSE relaxation names years of experience and turnover; it does not say whether it also covers this ATC clause."
+            : "";
+          return {
+            explanation_en: `The bid asks for past orders as a share of its estimated value (p.${po.page}): ${rule}. This PDF does not show the estimated value, so GeM-Ready cannot turn that into rupees. Ask the buyer through a GeM clarification, or type the value on the review screen.${mse}`,
+            explanation_kn: `ಬಿಡ್ ಹಿಂದಿನ ಆದೇಶಗಳನ್ನು ಅಂದಾಜು ಮೌಲ್ಯದ ಶೇಕಡಾವಾರು ಆಗಿ ಕೇಳುತ್ತದೆ (ಪುಟ ${po.page}): ಒಂದು ಆದೇಶ ಕನಿಷ್ಠ ${po.single}%. ಈ PDF ಅಂದಾಜು ಮೌಲ್ಯವನ್ನು ತೋರಿಸುವುದಿಲ್ಲ; GeM ಸ್ಪಷ್ಟೀಕರಣದ ಮೂಲಕ ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.`,
+            explanation_hi: `बिड पिछले ऑर्डर अनुमानित मूल्य के प्रतिशत के रूप में माँगती है (पेज ${po.page}): एक ऑर्डर कम से कम ${po.single}%। यह PDF अनुमानित मूल्य नहीं दिखाती; GeM क्लैरिफिकेशन से खरीदार से पूछें।`,
+          };
+        })()
       : (expUnknown || orderUnknown) && woAmountPass
       ? notFound(expUnknown ? "The years of experience required" : "The value of a similar past order", tender.clauses.past_experience.source_page)
       : {}),
@@ -442,6 +481,25 @@ export function runDeterministicAudit(
   const declCount = tender.mandatory_declarations.length;
   const declUnknown = unknown.has("mandatory_declarations");
   const declNames = tender.mandatory_declarations.join(", ");
+  if (declCount === 0 && !declUnknown) {
+    checks.push({
+      rule_id: "RULE_MANDATORY_DECLARATIONS",
+      category: "ATC Annexures",
+      title: "Mandatory Tender Declarations",
+      status: "PASS",
+      source_page: tender.clauses.declarations.source_page,
+      clause_ref: "Buyer ATC",
+      quote: "No declaration or undertaking form found in the buyer's ATC.",
+      deterministic_formula: "len(tender.mandatory_declarations) == 0",
+      evaluated_values: "No declaration forms asked",
+      explanation_en:
+        "The buyer's ATC in this bid asks for no separate declaration forms, so there is nothing to draft. Skim the ATC yourself before bidding.",
+      explanation_kn:
+        "ಈ ಬಿಡ್‌ನ ಖರೀದಿದಾರರ ATC ಯಾವುದೇ ಪ್ರತ್ಯೇಕ ಘೋಷಣೆ ಪತ್ರ ಕೇಳುವುದಿಲ್ಲ. ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ATC ಯನ್ನು ನೀವೇ ಒಮ್ಮೆ ಓದಿ.",
+      explanation_hi:
+        "इस बिड का खरीदार ATC कोई अलग घोषणा पत्र नहीं माँगता। बिड करने से पहले ATC स्वयं एक बार पढ़ें।",
+    });
+  } else
   checks.push({
     rule_id: "RULE_MANDATORY_DECLARATIONS",
     category: "ATC Annexures",
@@ -496,9 +554,21 @@ export function runDeterministicAudit(
     explanation_hi: declarationsGenerated
       ? `मर्ज की गई PDF पेज ${tender.clauses.packet_order.source_page} पर दिए ${tender.packet_sequence.length}-भाग के क्रम में है और 10 MB सीमा के भीतर है।`
       : `दस्तावेज़ों को पेज ${tender.clauses.packet_order.source_page} के ${tender.packet_sequence.length}-भाग के क्रम में मर्ज करना आवश्यक है। Packet Builder में पैकेट तैयार करें।`,
-    ...(unknown.has("packet_sequence")
+    ...(unknown.has("packet_sequence") || tender.packet_order_source === "standard"
       ? {
-          explanation_en: `This bid does not list an order for the documents, so GeM-Ready uses a standard order (${tender.packet_sequence.length} parts). Check the bid in case the buyer wants a different one.`,
+          explanation_en: `This bid does not list an order for the documents, so GeM-Ready uses a standard order (${tender.packet_sequence.length} parts)${
+            declarationsGenerated ? " and the packet is built" : ". Assemble it in Packet Builder"
+          }. Check the ATC in case the buyer wants something extra.`,
+          explanation_kn: `ಈ ಬಿಡ್ ದಾಖಲೆಗಳ ಕ್ರಮವನ್ನು ನೀಡಿಲ್ಲ, ಆದ್ದರಿಂದ GeM-Ready ಸಾಮಾನ್ಯ ಕ್ರಮವನ್ನು (${tender.packet_sequence.length} ಭಾಗಗಳು) ಬಳಸುತ್ತದೆ. ಖರೀದಿದಾರರು ಹೆಚ್ಚಿನದನ್ನು ಕೇಳಿದ್ದಾರೆಯೇ ಎಂದು ATC ನೋಡಿ.`,
+          explanation_hi: `यह बिड दस्तावेज़ों का क्रम नहीं देती, इसलिए GeM-Ready एक सामान्य क्रम (${tender.packet_sequence.length} भाग) लेता है। खरीदार ने कुछ अतिरिक्त माँगा हो तो ATC देखें।`,
+        }
+      : tender.packet_order_source === "gem_list"
+      ? {
+          explanation_en: `Sections follow GeM's "Document required from seller" list on page ${tender.clauses.packet_order.source_page} (${tender.packet_sequence.length} parts)${
+            declarationsGenerated ? " and the packet is built" : ". Assemble it in Packet Builder"
+          }.`,
+          explanation_kn: `ವಿಭಾಗಗಳು ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ GeM ನ "Document required from seller" ಪಟ್ಟಿಯಂತೆ ಇವೆ (${tender.packet_sequence.length} ಭಾಗಗಳು).`,
+          explanation_hi: `खंड पेज ${tender.clauses.packet_order.source_page} पर GeM की "Document required from seller" सूची के अनुसार हैं (${tender.packet_sequence.length} भाग)।`,
         }
       : {}),
   });

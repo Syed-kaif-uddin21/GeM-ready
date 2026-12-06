@@ -120,6 +120,20 @@ export interface TenderSpec {
   mse_exempt_turnover_experience?: boolean;
   max_packet_mb?: number;
   extraction_notes?: string[];
+  /** Minimum average turnover asked of the OEM (GeM field "OEM Average Turnover"). */
+  oem_min_turnover_lakhs?: number;
+  /** Performance security after winning: % of order value (0 = not required) and months held. */
+  epbg_pct?: number;
+  epbg_months?: number;
+  mse_purchase_preference?: { l1_plus_pct: number | null; max_qty_pct: number | null; page: number };
+  mii_purchase_preference?: { l1_plus_pct: number | null; max_qty_pct: number | null; page: number };
+  /** GeM's "Document required from seller" list. */
+  docs_required?: string[];
+  bid_type?: string;
+  /** Past orders asked as % of the estimated bid value (one order / two / three), with its page. */
+  past_order_pct?: { single: number; two: number | null; three: number | null; page: number };
+  /** Where the packet order came from: the bid's own list, GeM's document list, or a standard order. */
+  packet_order_source?: "bid" | "gem_list" | "standard";
   clauses: {
     identity_pan_gst: TenderClauseRef;
     udyam_nic: TenderClauseRef;

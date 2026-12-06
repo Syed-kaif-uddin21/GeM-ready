@@ -365,7 +365,7 @@ export default function ComplianceMatrix({
   };
 
   const activeBuyerShort =
-    tender.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
+    tender.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ??
     tender.buyer_name.split("(")[0].trim();
 
   return (
@@ -475,7 +475,9 @@ export default function ComplianceMatrix({
             <span>
               Est. Value:{" "}
               <strong className="font-semibold text-[#111312]">
-                ₹{tender.estimated_value_lakhs.toFixed(2)}L
+                {tender.estimated_value_lakhs > 0
+                  ? `₹${tender.estimated_value_lakhs.toFixed(2)}L`
+                  : "not stated in bid"}
               </strong>
             </span>
             <span>·</span>
@@ -493,7 +495,7 @@ export default function ComplianceMatrix({
                 <strong className="font-semibold text-[#111312]">{tender.file_name}</strong> (
                 {tender.total_pages} pages).{" "}
                 {tender.unknown_fields && tender.unknown_fields.length > 0
-                  ? `${tender.unknown_fields.length} value${tender.unknown_fields.length > 1 ? "s" : ""} could not be read and are marked Verify.`
+                  ? `${tender.unknown_fields.length} value${tender.unknown_fields.length > 1 ? "s" : ""} could not be read and ${tender.unknown_fields.length > 1 ? "are" : "is"} marked Verify.`
                   : "Every value links to the page it came from."}
                 {tender.extraction_notes?.map((n) => ` ${n}`)}
               </>

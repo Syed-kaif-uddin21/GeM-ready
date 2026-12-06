@@ -391,8 +391,11 @@ export default function PacketBuilderView({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
-                Required Document Order · Page{" "}
-                {tender.clauses.packet_order.source_page}
+                {tender.packet_order_source === "standard"
+                  ? "Standard document order · bid sets none"
+                  : tender.packet_order_source === "gem_list"
+                  ? `GeM's document list · Page ${tender.clauses.packet_order.source_page}`
+                  : `Required Document Order · Page ${tender.clauses.packet_order.source_page}`}
               </h2>
               <span className="text-xs tabular-nums-ui font-semibold text-[#111312]">
                 {readyItemCount} of {totalItems} ready
@@ -532,6 +535,8 @@ export default function PacketBuilderView({
               </div>
 
               {/* Plain-English Declaration Filter Tabs */}
+              {/* Only the declarations this bid asks for get a tab */}
+              {tender.packet_sequence.some((p) => p.declaration_id && p.declaration_id !== "cover_index") && (
               <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 sand-neo-well rounded-2xl sm:rounded-full p-1">
                 {[
                   {
@@ -549,7 +554,9 @@ export default function PacketBuilderView({
                     title: "Local Content",
                     code: "Ann-C",
                   },
-                ].map((t) => {
+                ]
+                  .filter((t) => tender.packet_sequence.some((p) => p.declaration_id === t.key))
+                  .map((t) => {
                   const isTabActive =
                     selectedItem.declaration_id === t.key ||
                     (selectedItem.source_type === "vault" &&
@@ -569,13 +576,17 @@ export default function PacketBuilderView({
                       <span className="block text-[11px] font-semibold leading-tight">
                         {t.title}
                       </span>
-                      <span className="block text-[9px] font-medium opacity-75">
-                        {t.code}
-                      </span>
+                      {/* Annexure letters belong to the sample bids; a real bid's PDF may not use them */}
+                      {tender.source !== "pdf" && (
+                        <span className="block text-[9px] font-medium opacity-75">
+                          {t.code}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* Dynamic Preview Body: Either Vault Doc Sheet (items 2-7) OR Declaration/Cover Sheet (items 1, 8-10) */}
@@ -654,7 +665,7 @@ export default function PacketBuilderView({
                 </div>
                 <p className="text-[#111312] leading-relaxed">
                   Generated Page 1 Covering Index listing all {totalItems}{" "}
-                  ATC-ordered sections, entity PAN ({company.pan}), GSTIN (
+                  {tender.packet_order_source === "standard" ? "" : "bid-ordered "}sections, entity PAN ({company.pan}), GSTIN (
                   {company.gstin}), and Udyam ({company.udyam_number}) for{" "}
                   {tender.buyer_name}.
                 </p>
