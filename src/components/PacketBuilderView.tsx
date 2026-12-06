@@ -324,7 +324,7 @@ export default function PacketBuilderView({
           {flowSteps.map((st, idx) => (
             <React.Fragment key={st.label}>
               {idx > 0 && (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8C7E71]" />
+                <ChevronRight className="h-3.5 w-3.5 text-[#8C877C]" />
               )}
               <button
                 type="button"
@@ -332,10 +332,10 @@ export default function PacketBuilderView({
                 onClick={st.onClick}
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
                   st.active
-                    ? "bg-[#3B2A20] text-[#FAF6EE]"
+                    ? "bg-[#202422] text-[#FAF7F0]"
                     : st.done
-                    ? "bg-[#EBF5EF] text-[#166534] border border-[#B7DFC7]"
-                    : "bg-[#ECE3D3] text-[#6B5B4E] hover:text-[#2A211B]"
+                    ? "bg-[#EBF5EF] text-[#1B4332] border border-[#B7DFC7]"
+                    : "bg-[#EFE8DC] text-[#5A574F] hover:text-[#111312]"
                 }`}
               >
                 {st.done && <Check className="h-3 w-3" />}
@@ -347,17 +347,17 @@ export default function PacketBuilderView({
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="text-xs font-medium text-[#6B5B4E] tabular-nums-ui">
+            <div className="text-xs font-medium text-[#5A574F] tabular-nums-ui">
               {tender.gem_bid_number} · {tender.buyer_name}
             </div>
-            <h1 className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold text-[#2A211B]">
+            <h1 className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold text-[#111312]">
               Ordered Technical Bid Packet
             </h1>
           </div>
 
-          <div className="rounded-full border border-[#DDD2C0] bg-[#FAF6EE] px-3.5 py-1.5 text-xs tabular-nums-ui font-semibold text-[#2A211B]">
+          <div className="rounded-full border border-[#E2DACB] bg-[#FAF7F0] px-3.5 py-1.5 text-xs tabular-nums-ui font-semibold text-[#111312]">
             Ready for{" "}
-            <span className="text-[#166534]">
+            <span className="text-[#1B4332]">
               {readyItemCount} of {totalItems}
             </span>{" "}
             items
@@ -368,29 +368,29 @@ export default function PacketBuilderView({
       {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Linked 10-Item Sequence Checklist */}
-        <section className="lg:col-span-5 rounded-2xl border border-[#DDD2C0] bg-[#FAF6EE] p-4 sm:p-5 space-y-4">
+        <section className="lg:col-span-5 rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-4 sm:p-5 space-y-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#6B5B4E]">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
                 Required Document Order · Page{" "}
                 {tender.clauses.packet_order.source_page}
               </h2>
-              <span className="text-xs tabular-nums-ui font-semibold text-[#2A211B]">
+              <span className="text-xs tabular-nums-ui font-semibold text-[#111312]">
                 {readyItemCount} of {totalItems} ready
               </span>
             </div>
 
             {/* Total Size Meter next to File List */}
-            <div className="rounded-xl border border-[#DDD2C0] bg-[#F5EFE4] px-3 py-2 space-y-1.5">
+            <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] px-3 py-2 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] tabular-nums-ui">
-                <span className="font-medium text-[#6B5B4E]">
+                <span className="font-medium text-[#5A574F]">
                   Estimated bundle size (GeM limit 10 MB)
                 </span>
-                <span className="font-semibold text-[#2A211B]">
+                <span className="font-semibold text-[#111312]">
                   {estimatedMb.toFixed(1)} MB of 10 MB
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#DDD2C0]">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2DACB]">
                 <div
                   className="h-full rounded-full bg-[#1B4332] transition-all"
                   style={{ width: `${sizePct}%` }}
@@ -418,7 +418,7 @@ export default function PacketBuilderView({
                 <button
                   type="button"
                   onClick={handleResolveBlockerLink}
-                  className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:text-[#2A211B] transition"
+                  className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:text-[#111312] transition"
                 >
                   Resolve in{" "}
                   {blockerPrimary.rule_id === "RULE_ISO_EXPIRY_WINDOW"
@@ -429,7 +429,7 @@ export default function PacketBuilderView({
                 <button
                   type="button"
                   onClick={() => onJumpToAuditRule(blockerPrimary.rule_id)}
-                  className="inline-flex items-center gap-1 font-medium text-[#6B5B4E] hover:text-[#2A211B]"
+                  className="inline-flex items-center gap-1 font-medium text-[#5A574F] hover:text-[#111312]"
                 >
                   Inspect clause on p.{blockerPrimary.source_page}
                 </button>
@@ -443,7 +443,7 @@ export default function PacketBuilderView({
               const isSelected = selectedOrder === item.order;
               const statusPill =
                 item.status === "ready"
-                  ? "border-[#B7DFC7] bg-[#EBF5EF] text-[#166534]"
+                  ? "border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]"
                   : item.status === "blocker"
                   ? "border-[#F2CACA] bg-[#FDF2F2] text-[#B93829]"
                   : "border-[#F0D19B] bg-[#FEF6E7] text-[#B45309]";
@@ -457,24 +457,24 @@ export default function PacketBuilderView({
                     className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
                       isSelected
                         ? "border-[#1B4332] bg-[#EFE8DC] ring-2 ring-[#1B4332]/15"
-                        : "border-[#DDD2C0] bg-[#F5EFE4]/75 hover:border-[#6B5B4E]/50"
+                        : "border-[#E2DACB] bg-[#FAF7F0]/75 hover:border-[#5A574F]/50"
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums-ui font-semibold ${
                           isSelected
-                            ? "bg-[#1B4332] text-[#FAF6EE]"
-                            : "bg-[#3B2A20] text-[#FAF6EE]"
+                            ? "bg-[#1B4332] text-[#FAF7F0]"
+                            : "bg-[#202422] text-[#FAF7F0]"
                         }`}
                       >
                         {item.order}
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-[#2A211B] leading-snug">
+                        <div className="font-semibold text-[#111312] leading-snug">
                           {item.label}
                         </div>
-                        <div className="text-[10px] font-medium text-[#6B5B4E]">
+                        <div className="text-[10px] font-medium text-[#5A574F]">
                           Origin:{" "}
                           {item.source_type === "generated"
                             ? "Auto-drafted"
@@ -498,16 +498,16 @@ export default function PacketBuilderView({
         {/* Right: Linked Document/Declaration Preview + Review/E-Sign + Coffee Brown Fee Card */}
         <section className="lg:col-span-7 space-y-4">
           {/* Linked Preview Card */}
-          <div className="rounded-2xl border border-[#DDD2C0] bg-[#FAF6EE] p-4 sm:p-5 space-y-4">
+          <div className="rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B5B4E]">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
                   Item {selectedItem.order} of {totalItems} ·{" "}
                   {selectedItem.source_type === "generated"
                     ? "Draft Preview"
                     : "Vault Attachment"}
                 </span>
-                <h2 className="font-display text-lg font-semibold text-[#2A211B]">
+                <h2 className="font-display text-lg font-semibold text-[#111312]">
                   {selectedItem.label}
                 </h2>
               </div>
@@ -544,7 +544,7 @@ export default function PacketBuilderView({
                       className={`rounded-xl sm:rounded-full px-2.5 sm:px-3 py-1.5 text-center transition ${
                         isTabActive
                           ? "sand-neo-pill-active"
-                          : "text-[#6B5B4E] hover:text-[#2A211B]"
+                          : "text-[#5A574F] hover:text-[#111312]"
                       }`}
                     >
                       <span className="block text-[11px] font-semibold leading-tight">
@@ -561,15 +561,15 @@ export default function PacketBuilderView({
 
             {/* Dynamic Preview Body: Either Vault Doc Sheet (items 2-7) OR Declaration/Cover Sheet (items 1, 8-10) */}
             {selectedItem.source_type === "vault" && selectedItem.doc_type ? (
-              <div className="rounded-2xl border border-[#DDD2C0] bg-[#F5EFE4] p-4 sm:p-5 space-y-3 text-xs tabular-nums-ui">
+              <div className="rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-4 sm:p-5 space-y-3 text-xs tabular-nums-ui">
                 {selectedItem.vaultDoc ? (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD2C0] pb-2.5">
-                      <div className="flex items-center gap-2 font-semibold text-[#2A211B]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] pb-2.5">
+                      <div className="flex items-center gap-2 font-semibold text-[#111312]">
                         <FileCheck2 className="h-4 w-4 text-[#1B4332]" />
                         <span>{selectedItem.vaultDoc.title}</span>
                       </div>
-                      <span className="text-[#6B5B4E]">
+                      <span className="text-[#5A574F]">
                         {selectedItem.vaultDoc.file_name} (
                         {selectedItem.vaultDoc.file_size_kb} KB)
                       </span>
@@ -577,18 +577,18 @@ export default function PacketBuilderView({
 
                     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B5B4E]">
+                        <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
                           Issued
                         </dt>
-                        <dd className="mt-0.5 font-semibold text-[#2A211B] whitespace-nowrap">
+                        <dd className="mt-0.5 font-semibold text-[#111312] whitespace-nowrap">
                           {formatDisplayDate(selectedItem.vaultDoc.issue_date)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B5B4E]">
+                        <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
                           Valid Through
                         </dt>
-                        <dd className="mt-0.5 font-semibold text-[#2A211B] whitespace-nowrap">
+                        <dd className="mt-0.5 font-semibold text-[#111312] whitespace-nowrap">
                           {selectedItem.vaultDoc.expiry_date
                             ? formatDisplayDate(
                                 selectedItem.vaultDoc.expiry_date
@@ -598,7 +598,7 @@ export default function PacketBuilderView({
                       </div>
                     </dl>
 
-                    <div className="rounded-xl border border-[#DDD2C0] bg-[#FAF6EE] p-3 text-[#2A211B] leading-relaxed">
+                    <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-3 text-[#111312] leading-relaxed">
                       {selectedItem.vaultDoc.extracted_summary}
                     </div>
 
@@ -624,16 +624,16 @@ export default function PacketBuilderView({
                 )}
               </div>
             ) : selectedItem.declaration_id === "cover_index" ? (
-              <div className="rounded-2xl border border-[#DDD2C0] bg-[#F5EFE4] p-4 sm:p-5 space-y-3 text-xs tabular-nums-ui">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD2C0] pb-2">
-                  <span className="font-semibold text-[#2A211B]">
+              <div className="rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-4 sm:p-5 space-y-3 text-xs tabular-nums-ui">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] pb-2">
+                  <span className="font-semibold text-[#111312]">
                     {company.legal_name.toUpperCase()}
                   </span>
-                  <span className="text-[#6B5B4E]">
+                  <span className="text-[#5A574F]">
                     Bid {tender.gem_bid_number}
                   </span>
                 </div>
-                <p className="text-[#2A211B] leading-relaxed">
+                <p className="text-[#111312] leading-relaxed">
                   Generated Page 1 Covering Index listing all {totalItems}{" "}
                   ATC-ordered sections, entity PAN ({company.pan}), GSTIN (
                   {company.gstin}), and Udyam ({company.udyam_number}) for{" "}
@@ -641,9 +641,9 @@ export default function PacketBuilderView({
                 </p>
               </div>
             ) : (
-              <div className="rounded-2xl border border-[#DDD2C0] bg-[#F5EFE4] p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD2C0] pb-2.5 text-[11px] tabular-nums-ui text-[#6B5B4E]">
-                  <span className="font-semibold text-[#2A211B]">
+              <div className="rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] pb-2.5 text-[11px] tabular-nums-ui text-[#5A574F]">
+                  <span className="font-semibold text-[#111312]">
                     {company.legal_name.toUpperCase()}
                   </span>
                   <span>
@@ -651,21 +651,21 @@ export default function PacketBuilderView({
                   </span>
                 </div>
 
-                <p className="text-[13px] leading-relaxed text-[#2A211B] tabular-nums-ui">
+                <p className="text-[13px] leading-relaxed text-[#111312] tabular-nums-ui">
                   {declarationTexts[activeDeclKey]}
                 </p>
 
-                <div className="pt-2.5 border-t border-[#DDD2C0] flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-2.5 border-t border-[#E2DACB] flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-semibold text-[#2A211B]">
+                    <div className="text-xs font-semibold text-[#111312]">
                       {company.signatory_name}
                     </div>
-                    <div className="text-[11px] text-[#6B5B4E]">
+                    <div className="text-[11px] text-[#5A574F]">
                       {company.signatory_designation} · Authorised Signatory
                     </div>
                   </div>
 
-                  <span className="rounded-full border border-[#DDD2C0] bg-[#EAE5DA] px-2.5 py-1 text-[11px] font-medium text-[#4A554E]">
+                  <span className="rounded-full border border-[#E2DACB] bg-[#EAE5DA] px-2.5 py-1 text-[11px] font-medium text-[#4A554E]">
                     Populated from Vault
                   </span>
                 </div>
@@ -673,24 +673,24 @@ export default function PacketBuilderView({
             )}
 
             {/* Mandatory Declaration Review & E-Sign Confirmation Step */}
-            <div className="rounded-2xl border border-[#DDD2C0] bg-[#F5EFE4]/70 p-3.5 space-y-2.5 text-xs">
+            <div className="rounded-2xl border border-[#E2DACB] bg-[#FAF7F0]/70 p-3.5 space-y-2.5 text-xs">
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={reviewedDeclarations}
                   onChange={(e) => setReviewedDeclarations(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-[#6B5B4E] accent-[#1B4332]"
+                  className="mt-0.5 h-4 w-4 rounded border-[#5A574F] accent-[#1B4332]"
                 />
-                <span className="text-[#2A211B] leading-snug">
+                <span className="text-[#111312] leading-snug">
                   I have reviewed the statutory declarations and verified that
                   PAN ({company.pan}), GSTIN ({company.gstin}), and Udyam match
                   our tender submission.
                 </span>
               </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#DDD2C0]">
-                <div className="flex items-center gap-2 text-[#6B5B4E]">
-                  <PenLine className="h-3.5 w-3.5 text-[#3B2A20]" />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#E2DACB]">
+                <div className="flex items-center gap-2 text-[#5A574F]">
+                  <PenLine className="h-3.5 w-3.5 text-[#202422]" />
                   <span>
                     {eSignConfirmed
                       ? `Digital sign-off confirmed by ${company.signatory_name}`
@@ -703,8 +703,8 @@ export default function PacketBuilderView({
                   onClick={() => setESignConfirmed((v) => !v)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
                     eSignConfirmed
-                      ? "border border-[#B7DFC7] bg-[#EBF5EF] text-[#166534]"
-                      : "border border-[#DDD2C0] bg-[#FAF6EE] text-[#2A211B] hover:border-[#1B4332]"
+                      ? "border border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]"
+                      : "border border-[#E2DACB] bg-[#FAF7F0] text-[#111312] hover:border-[#1B4332]"
                   }`}
                 >
                   {eSignConfirmed ? (
@@ -721,18 +721,18 @@ export default function PacketBuilderView({
           </div>
 
           {/* Readiness Summary Bridge (No Empty Dead Zone) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DDD2C0] bg-[#FAF6EE] px-4 py-3 text-xs tabular-nums-ui">
-            <div className="flex items-center gap-2 font-semibold text-[#2A211B]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] px-4 py-3 text-xs tabular-nums-ui">
+            <div className="flex items-center gap-2 font-semibold text-[#111312]">
               <ShieldCheck
                 className={`h-4 w-4 ${
-                  hasBlockers ? "text-[#B93829]" : "text-[#166534]"
+                  hasBlockers ? "text-[#B93829]" : "text-[#1B4332]"
                 }`}
               />
               <span>
                 Packet ready for {readyItemCount} of {totalItems} items
               </span>
             </div>
-            <span className="text-[#6B5B4E]">
+            <span className="text-[#5A574F]">
               {hasBlockers
                 ? `${blockers.length} blocker must be cleared first`
                 : reviewedDeclarations && eSignConfirmed
@@ -741,9 +741,9 @@ export default function PacketBuilderView({
             </span>
           </div>
 
-          {/* Checkout or Download Ready Card (Deep Coffee Brown #3B2A20 + Forest Green CTA) */}
+          {/* Checkout or Download Ready Card (Deep Coffee Brown #202422 + Forest Green CTA) */}
           {downloadReady ? (
-            <div className="rounded-2xl border border-[#1B4332] bg-[#1B4332] p-5 text-[#FAF6EE] space-y-4 shadow-md">
+            <div className="rounded-2xl border border-[#1B4332] bg-[#1B4332] p-5 text-[#FAF7F0] space-y-4 shadow-md">
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="h-5 w-5 text-[#B7DFC7] shrink-0 mt-0.5" />
                 <div>
@@ -761,7 +761,7 @@ export default function PacketBuilderView({
                 <a
                   href={downloadReady.url}
                   download={downloadReady.fileName}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#FAF6EE] px-5 py-2.5 text-xs font-semibold text-[#2A211B] hover:bg-[#EFE8DC] transition"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#FAF7F0] px-5 py-2.5 text-xs font-semibold text-[#111312] hover:bg-[#EFE8DC] transition"
                 >
                   <Download className="h-4 w-4 text-[#1B4332]" />
                   Download PDF
@@ -769,17 +769,17 @@ export default function PacketBuilderView({
                 <button
                   type="button"
                   onClick={onBackToAudit}
-                  className="inline-flex min-h-[44px] items-center rounded-full border border-white/30 px-4 py-2.5 text-xs font-semibold text-[#FAF6EE] hover:bg-white/10 transition"
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-white/30 px-4 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-white/10 transition"
                 >
                   Return to Audit
                 </button>
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#3B2A20] p-5 text-[#FAF6EE] space-y-4 shadow-md border border-[#563F31]">
+            <div className="rounded-2xl bg-[#202422] p-5 text-[#FAF7F0] space-y-4 shadow-md border border-[#2E3330]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold flex items-center gap-1.5 text-[#FAF6EE]">
-                  <IndianRupee className="h-3.5 w-3.5 text-[#D8C5B4]" />
+                <span className="text-xs font-semibold flex items-center gap-1.5 text-[#FAF7F0]">
+                  <IndianRupee className="h-3.5 w-3.5 text-[#D4CBB9]" />
                   Packet Assembly Fee
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#EFE8DC]">
@@ -793,8 +793,8 @@ export default function PacketBuilderView({
                   onClick={() => setPaymentTier("packet_699")}
                   className={`rounded-xl border p-3.5 text-left transition ${
                     paymentTier === "packet_699"
-                      ? "border-[#FAF6EE] bg-[#523B2D] text-[#FAF6EE] ring-1 ring-[#FAF6EE]/40"
-                      : "border-white/15 bg-white/5 text-[#D8C5B4] hover:bg-white/10"
+                      ? "border-[#FAF7F0] bg-[#1B4332] text-[#FAF7F0] ring-1 ring-[#FAF7F0]/40"
+                      : "border-white/15 bg-white/5 text-[#D4CBB9] hover:bg-white/10"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -802,7 +802,7 @@ export default function PacketBuilderView({
                       ₹699 · Single Bid Packet
                     </span>
                     {paymentTier === "packet_699" && (
-                      <span className="rounded-full bg-[#1B4332] px-2 py-0.5 text-[10px] font-semibold text-[#FAF6EE]">
+                      <span className="rounded-full bg-[#1B4332] px-2 py-0.5 text-[10px] font-semibold text-[#FAF7F0]">
                         Selected
                       </span>
                     )}
@@ -817,8 +817,8 @@ export default function PacketBuilderView({
                   onClick={() => setPaymentTier("pro_1999")}
                   className={`rounded-xl border p-3.5 text-left transition ${
                     paymentTier === "pro_1999"
-                      ? "border-[#FAF6EE] bg-[#523B2D] text-[#FAF6EE] ring-1 ring-[#FAF6EE]/40"
-                      : "border-white/15 bg-white/5 text-[#D8C5B4] hover:bg-white/10"
+                      ? "border-[#FAF7F0] bg-[#1B4332] text-[#FAF7F0] ring-1 ring-[#FAF7F0]/40"
+                      : "border-white/15 bg-white/5 text-[#D4CBB9] hover:bg-white/10"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -826,7 +826,7 @@ export default function PacketBuilderView({
                       ₹1,999 / mo · MSME Pro
                     </span>
                     {paymentTier === "pro_1999" && (
-                      <span className="rounded-full bg-[#1B4332] px-2 py-0.5 text-[10px] font-semibold text-[#FAF6EE]">
+                      <span className="rounded-full bg-[#1B4332] px-2 py-0.5 text-[10px] font-semibold text-[#FAF7F0]">
                         Selected
                       </span>
                     )}
@@ -851,8 +851,8 @@ export default function PacketBuilderView({
                   title={disabledReason ?? "Proceed to UPI payment and build PDF"}
                   className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border px-5 py-3 text-xs font-semibold transition ${
                     canBuildPacket
-                      ? "border-[#95D5B2]/45 bg-[#1B4332] text-[#FAF6EE] hover:bg-[#245942] shadow-sm"
-                      : "border-white/15 bg-[#2A1D16] text-[#B8A596] cursor-not-allowed"
+                      ? "border-[#95D5B2]/45 bg-[#1B4332] text-[#FAF7F0] hover:bg-[#2D6A4F] shadow-sm"
+                      : "border-white/15 bg-[#2C302E] text-[#9E9A90] cursor-not-allowed"
                   }`}
                 >
                   {processingPayment ? (
@@ -879,7 +879,7 @@ export default function PacketBuilderView({
                 </button>
 
                 {disabledReason && (
-                  <p className="text-center text-[11px] text-[#E6D6C7]">
+                  <p className="text-center text-[11px] text-[#D4CBB9]">
                     {disabledReason}
                   </p>
                 )}

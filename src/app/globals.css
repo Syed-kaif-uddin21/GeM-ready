@@ -16,32 +16,17 @@
   --font-display: "Bigilla", var(--font-bodoni), Georgia, serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 
-  /* Brand Palette: Forest Green, Coffee Brown & Beige */
-  --beige-canvas: #F5EFE4;
-  --beige-surface: #ECE3D3;
-  --beige-card: #FAF6EE;
-  --beige-border: #DDD2C0;
-
-  --coffee-dark: #3B2A20;
-  --coffee-ink: #2A211B;
-  --coffee-muted: #6B5B4E;
-
+  --sand-canvas: #FAF7F0;
+  --sand-surface: #EFE8DC;
+  --sand-card: #FDFBF7;
+  --sand-border: #E2DACB;
   --forest-primary: #1B4332;
-  --forest-hover: #245942;
-  --sage-neutral-bg: #EAE5DA;
-  --sage-neutral-ink: #4A554E;
+  --forest-accent: #2D6A4F;
+  --obsidian-ink: #111312;
+  --obsidian-muted: #5A574F;
 
-  /* Backward-compatible aliases */
-  --sand-canvas: var(--beige-canvas);
-  --sand-surface: var(--beige-surface);
-  --sand-card: var(--beige-card);
-  --sand-border: var(--beige-border);
-  --forest-accent: var(--forest-hover);
-  --obsidian-ink: var(--coffee-ink);
-  --obsidian-muted: var(--coffee-muted);
-
-  /* Semantic Status Tokens (separated from brand) */
-  --status-pass: #166534;
+  /* Semantic Status Tokens */
+  --status-pass: #1B4332;
   --status-pass-bg: #EBF5EF;
   --status-pass-border: #B7DFC7;
   --status-blocker: #B93829;
@@ -51,14 +36,14 @@
   --status-pending-bg: #FEF6E7;
   --status-pending-border: #F0D19B;
   --status-info: #334155;
-  --status-info-bg: #ECE3D3;
-  --status-info-border: #DDD2C0;
+  --status-info-bg: #EFE8DC;
+  --status-info-border: #D7CEBC;
 }
 
 body {
   font-family: var(--font-sans);
-  background-color: var(--beige-canvas);
-  color: var(--coffee-ink);
+  background-color: var(--sand-canvas);
+  color: var(--obsidian-ink);
   -webkit-font-smoothing: antialiased;
 }
 
