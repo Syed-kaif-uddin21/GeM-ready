@@ -106,11 +106,24 @@ For presenting, open `GeM-Ready-real-bid-walkthrough.html` (one file, arrow keys
 
 > **Say this:** Nine sections, in GeM's order, drafts filled in. What it can't make, it tells you to attach.
 
-## 11. Honest status: What this shows, and what it doesn't
+## 11. After you win: Payment guard: both clocks, the interest owed, what to do next
 
-- **Shown:** the reader works on real, messy, bilingual GeM PDFs, with a page and quote for every value. It found the OEM turnover trap, the trader-EMD exclusion, purchase preferences and the 4% ePBG for 38 months.
-- **Not yet:** no OCR for scanned PDFs. The estimated bid value is often missing from the PDF. The after-win payment guard (the 10-day CRAC and 45-day MSMED clocks) is not in this app yet; it is the next round of work.
+![10. Payment guard: both clocks, the interest owed, what to do next](shots/09-payment.jpg)
+
+- 'If you win this bid' reads the IIT Kanpur terms: ePBG 4% held for 38 months (₹49,600 on a ₹12.4 lakh order), MSE preference L1+15% (p.4), Make in India preference L1+20% up to 50% (p.3).
+- The order shown is a made-up sample whose dates move with today: CRAC 60 days ago, delivered 8 days before that, 45 days agreed, Central PSU buyer.
+- GeM's 10-day rule from CRAC (Ministry of Finance OM, 3 Jul 2020): 51 days late. MSMED limit, 45 days from delivery: 23 days late.
+- Interest owed to the seller: about ₹13,666, compound with monthly rests at 3 × the RBI Bank Rate in force when interest started (5.75%). The formula is shown, and a CA should confirm it.
+- Six steps for a CPSE buyer, fastest first: reminder, GeM incident, Form MSME-1, s.43B(h), TReDS, MSME ODR portal. Ticking one moves 'Do this next' along. Each step links its source.
+- It drafts the reminder and the ODR summary for the seller to copy and send, and saves the three deadlines to the phone calendar. GeM-Ready never contacts the buyer.
+
+> **Say this:** Winning is half the job. Getting paid is the other half. It tells you the day the buyer is late, what they owe you, and the next step to take.
+
+## 12. Honest status: What this shows, and what it doesn't
+
+- **Shown:** the reader works on real, messy, bilingual GeM PDFs, with a page and quote for every value. It found the OEM turnover trap, the trader-EMD exclusion, purchase preferences and the 4% ePBG for 38 months. The payment guard runs both legal clocks and the interest maths, checked by tests against the Ministry of Finance's own worked example.
+- **Not yet:** no OCR for scanned PDFs. The estimated bid value is often missing from the PDF. The payment guard tracks one order at a time and is English only.
 - **Evidence gap:** zero MSME seller interviews so far. Pricing and demand are hypotheses until we talk to sellers.
 - **Never:** no scraping of bidplus.gem.gov.in, no bid pricing, no automatic bid submission, no DSC signing. Final review, DSC e-sign and portal upload stay 100% with the seller.
 
-> **Say this:** This is a working reader on real bids, not a mock-up. Next we build the after-win payment guard and test it with real sellers.
+> **Say this:** This is a working reader on real bids, and a payment guard with every rule sourced. What we need now is real sellers to test it.

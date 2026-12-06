@@ -17,6 +17,7 @@ import {
   X,
   ChevronDown,
   RotateCcw,
+  IndianRupee,
 } from "lucide-react";
 import {
   INITIAL_COMPANY,
@@ -50,8 +51,9 @@ import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
+import PaymentGuardView from "@/components/PaymentGuardView";
 
-type ActiveTab = "audit" | "vault" | "packet" | "intake";
+type ActiveTab = "audit" | "vault" | "packet" | "intake" | "payment";
 
 const LANG_OPTIONS: { code: Language; label: string }[] = [
   { code: "en", label: "EN" },
@@ -411,6 +413,12 @@ export default function GemReadyPage() {
       label: "Packet",
       tooltip: "Assemble ordered technical bid packet",
       icon: PackageCheck,
+    },
+    {
+      id: "payment",
+      label: "Payment",
+      tooltip: "After you win: payment clocks, interest owed and what to do",
+      icon: IndianRupee,
     },
   ];
 
@@ -923,6 +931,10 @@ export default function GemReadyPage() {
           />
         )}
 
+        {activeTab === "payment" && (
+          <PaymentGuardView company={company} vaultDocs={vaultDocs} tender={activeTender} lang={lang} />
+        )}
+
         {activeTab === "intake" && (
           <NewAuditView
             company={company}
@@ -961,7 +973,7 @@ export default function GemReadyPage() {
           aria-label="Mobile Navigation"
           className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
         >
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-5 gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -971,7 +983,7 @@ export default function GemReadyPage() {
                   type="button"
                   onClick={() => switchTab(item.id)}
                   aria-current={isActive ? "page" : undefined}
-                  className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[11px] font-semibold transition ${
+                  className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-semibold transition ${
                     isActive
                       ? "bg-[#1B4332] text-[#FAF7F0]"
                       : "text-[#B8B2A6] hover:text-[#FAF7F0]"
@@ -982,7 +994,7 @@ export default function GemReadyPage() {
                   {item.badge && (
                     <span
                       title={item.badgeTooltip}
-                      className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#B93829]"
+                      className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-[#B93829]"
                     />
                   )}
                 </button>
