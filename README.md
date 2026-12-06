@@ -49,10 +49,12 @@ Two engines answer the same API, so the app works the same on either:
 
 ### Use Supabase
 
-1. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard). Pick the region nearest your sellers (for India, Mumbai) and keep the database password you set.
-2. Press **Connect** and copy the **Session pooler** connection string. It works on IPv4 networks; the direct connection may need IPv6.
-3. `cp .env.example .env.local` and paste it as `DATABASE_URL=...`, with your password in place of `[YOUR-PASSWORD]`.
-4. Restart `npm run dev`. `GET /api/db` should say `"engine": "Postgres (Supabase)"`, and the header chip says *Database*. The browser's current workspace is copied up on its next save.
+1. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard). Pick the region nearest your sellers (for India, Mumbai) and keep the database password you set. The app does not use Supabase's Data API, so you can switch it off when creating the project.
+2. Press **Connect** and copy the **Session pooler** connection string. Supabase recommends it for IPv4 networks; the direct connection needs IPv6.
+3. Run `npm run db:connect`, paste the connection string when asked (with `[YOUR-DATABASE-PASSWORD]` still in it), then the password. The password is typed hidden and written in correctly encoded (an `@` becomes `%40`). The command connects, creates the tables, and only then saves `.env.local`; a wrong password changes nothing.
+4. The running app switches over by itself. `GET /api/db` says `"engine": "Postgres (Supabase)"`, and the header chip says *Database*. The browser's current workspace is copied up on its next save.
+
+By hand instead: `cp .env.example .env.local` and set `DATABASE_URL=...` with your password in place of `[YOUR-DATABASE-PASSWORD]` (brackets included), writing `@ : / # ? %` in the password as `%40 %3A %2F %23 %3F %25`. If something is off, `GET /api/db` says what to fix without showing the password.
 
 The transaction pooler (port 6543) works too; the app turns off prepared statements and pipelining for it. `.env.local` is git-ignored: never commit the connection string.
 
@@ -89,4 +91,5 @@ npm run dev      # http://localhost:3000
 npm test         # PDF reader (samples and real GeM layout), certificate reader, rules, payment guard, database (SQLite, and Postgres through PGlite)
 npm run lint     # type check
 npm run build
+npm run db:connect   # optional: connect a hosted Postgres (Supabase) instead of the local SQLite file
 ```

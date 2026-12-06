@@ -46,6 +46,9 @@ function sqliteStore(): Store {
 }
 
 async function postgresStore(url: string): Promise<Store> {
+  const problem = P.checkDatabaseUrl(url);
+  // Our own message never contains the password, so it is shown as it is.
+  if (problem) throw Object.assign(new Error(problem), { safe: true });
   const sql: Sql = P.connectPg(url);
   try {
     const version = await P.migratePg(sql);
@@ -102,7 +105,8 @@ export async function getStore(): Promise<Store | null> {
       g.__gemReadyStoreFailedAt = undefined;
       return s;
     } catch (e) {
-      g.__gemReadyStoreError = e instanceof Error ? e.message : String(e);
+      const message = e instanceof Error ? e.message : String(e);
+      g.__gemReadyStoreError = url && !(e as { safe?: boolean }).safe ? P.scrubSecrets(message, url) : message;
       g.__gemReadyStoreFailedAt = Date.now();
       return null;
     }

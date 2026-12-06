@@ -135,3 +135,30 @@ test("pg: the connection label names Supabase or Neon from the host, and never s
   assert.ok(!JSON.stringify(s).includes("s3cret"));
   assert.equal(P.describePg("postgres://u:p@ep-cool-name.ap-southeast-1.aws.neon.tech/neondb").engine, "Postgres (Neon)");
 });
+
+test("pg: common paste mistakes in DATABASE_URL are caught before connecting, without echoing the password", () => {
+  const host = "aws-0-ap-south-1.pooler.supabase.com:5432/postgres";
+  const user = "postgresql://postgres.abcdefgh";
+  const cases = {
+    placeholder: [`${user}:[YOUR-DATABASE-PASSWORD]@${host}`, /in place of \[YOUR-DATABASE-PASSWORD\]/],
+    brackets: [`${user}:[Pass%40word99]@${host}`, /square brackets/],
+    wrongAt: [`${user}:Pass@word99%40${host}`, /@ in the wrong place/],
+    notUrl: ["Pass word", /not a valid connection string/],
+  };
+  for (const [name, [url, expected]] of Object.entries(cases)) {
+    const msg = P.checkDatabaseUrl(url);
+    assert.match(msg ?? "", expected, name);
+    assert.ok(!/Pass|word99/.test(msg), `${name}: message must not contain the password`);
+  }
+  assert.equal(P.checkDatabaseUrl(`${user}:Pass%40word99@${host}`), null, "a correct string passes");
+});
+
+test("pg: connection errors have the password, user name and a mangled host taken out", () => {
+  const good = "postgresql://postgres.abcdefgh:Pass%40word99@aws-0-ap-south-1.pooler.supabase.com:5432/postgres";
+  assert.equal(P.scrubSecrets('password authentication failed for user "postgres.abcdefgh"', good), 'password authentication failed for user "***"');
+  assert.equal(P.scrubSecrets("bad Pass@word99 and Pass%40word99", good), "bad *** and ***");
+  const mangled = "postgresql://postgres.abcdefgh:Pass@word99%40aws-0-ap-south-1.pooler.supabase.com:5432/postgres";
+  const out = P.scrubSecrets("getaddrinfo EAI_FAIL word99@aws-0-ap-south-1.pooler.supabase.com", mangled);
+  assert.ok(!out.includes("word99"), out);
+  assert.equal(P.scrubSecrets(`could not parse ${good}`, good), "could not parse postgresql://***");
+});

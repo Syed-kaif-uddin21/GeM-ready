@@ -104,6 +104,52 @@ const PG_MIGRATIONS: string[][] = [
 
 export const PG_SCHEMA_VERSION = PG_MIGRATIONS.length;
 
+/**
+ * Catches the usual mistakes made when pasting a connection string, before connecting, and says what to
+ * fix in plain words. The messages never contain the password or any part of it.
+ */
+export function checkDatabaseUrl(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "DATABASE_URL is not a valid connection string. Copy it again from Supabase (Connect, Session pooler).";
+  }
+  if (!/^postgres(ql)?:$/.test(u.protocol)) return "DATABASE_URL should start with postgresql://";
+  let pw = u.password;
+  try {
+    pw = decodeURIComponent(pw);
+  } catch {
+    return "The password part of DATABASE_URL has a % that is not followed by two hex digits. Write % as %25.";
+  }
+  if (/YOUR-(DATABASE-)?PASSWORD/i.test(pw)) return "Put your database password in place of [YOUR-DATABASE-PASSWORD] in DATABASE_URL.";
+  if (pw.startsWith("[") && pw.endsWith("]")) return "Remove the square brackets around the password in DATABASE_URL: they were part of the placeholder.";
+  if (u.hostname.includes("%40") || u.hostname.includes("@"))
+    return "DATABASE_URL has an @ in the wrong place. Keep the @ just before the host (…@aws-0-….pooler.supabase.com) and write any @ inside the password as %40.";
+  if (!pw) return "DATABASE_URL has no password. Put your database password after the user name and a colon.";
+  return null;
+}
+
+/** An error message with the connection string's password (in any spelling) and user name taken out. */
+export function scrubSecrets(message: string, url: string): string {
+  let out = message;
+  try {
+    const u = new URL(url);
+    const secrets = new Set<string>();
+    for (const x of [u.password, u.username]) {
+      if (!x) continue;
+      secrets.add(x);
+      try {
+        secrets.add(decodeURIComponent(x));
+      } catch {}
+    }
+    for (const x of [...secrets].filter((x) => x.length >= 3).sort((a, b) => b.length - a.length)) out = out.split(x).join("***");
+    // A host that swallowed part of the password (an @ in the wrong place) is not shown either.
+    if (u.hostname.includes("%40") || u.hostname.includes("@")) out = out.split(u.hostname).join("(host)").split(decodeURIComponent(u.hostname)).join("(host)");
+  } catch {}
+  return out.replace(/postgres(ql)?:\/\/\S+/g, "postgresql://***");
+}
+
 /** A connection pool set up for hosted Postgres and for Supabase's poolers (ports 5432 and 6543). */
 export function connectPg(url: string): Sql {
   const u = new URL(url);

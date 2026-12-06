@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "tsc --noEmit",
     "test": "node --no-warnings --test \"tests/*.test.mjs\"",
-    "samples": "node scripts/generate-sample-pdfs.mjs"
+    "samples": "node scripts/generate-sample-pdfs.mjs",
+    "db:connect": "node --no-warnings scripts/connect-db.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.87.0",
