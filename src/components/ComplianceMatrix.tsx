@@ -533,7 +533,7 @@ export default function ComplianceMatrix({
       {/* Scrollable Checklist Area with Sticky Filter Toolbar */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto custom-scrollbar"
+        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar"
       >
         {/* Sticky Filter Toolbar */}
         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] bg-[#FAF7F0]/95 px-4 py-2.5 backdrop-blur-xs">

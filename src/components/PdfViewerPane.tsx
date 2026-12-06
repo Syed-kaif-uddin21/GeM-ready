@@ -421,7 +421,7 @@ export default function PdfViewerPane({
       {/* Canvas Viewport */}
       <div
         ref={viewportBoxRef}
-        className={`relative flex-1 overflow-auto bg-[#E8E0D2] p-3 custom-scrollbar ${
+        className={`relative flex-1 min-h-0 overflow-auto bg-[#E8E0D2] p-3 custom-scrollbar ${
           mobileDrawerMode ? "pb-24" : ""
         }`}
       >

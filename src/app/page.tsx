@@ -336,7 +336,11 @@ export default function GemReadyPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312]">
+    <div
+      className={`flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312] ${
+        activeTab === "audit" ? "lg:h-screen lg:overflow-hidden" : ""
+      }`}
+    >
       {/* Desktop Floating Refined Charcoal-Graphite Left Rail (New Bid moved to top) */}
       <aside
         aria-label="Primary Navigation"
@@ -634,7 +638,11 @@ export default function GemReadyPage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-6">
+      <main
+        className={`mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-4 ${
+          activeTab === "audit" ? "lg:min-h-0 lg:overflow-hidden" : ""
+        }`}
+      >
         {activeTab === "audit" && (
           <>
             {/* Mobile Sticky Compact Verdict Strip + Checklist / Bid PDF Switcher (< 1024px) */}
@@ -692,8 +700,8 @@ export default function GemReadyPage() {
             </div>
 
             {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) */}
-            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-88px)] lg:overflow-hidden">
-              <div className="h-full min-h-[540px] lg:min-h-0 lg:overflow-hidden">
+            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:min-h-0 lg:overflow-hidden">
+              <div className="min-h-[540px] lg:h-full lg:min-h-0 lg:overflow-hidden">
                 <ComplianceMatrix
                   tender={activeTender}
                   tenderOptions={tenderOptions}
@@ -709,7 +717,7 @@ export default function GemReadyPage() {
                 />
               </div>
 
-              <div className="hidden lg:block h-full lg:min-h-0 lg:overflow-hidden">
+              <div className="hidden lg:block lg:h-full lg:min-h-0 lg:overflow-hidden">
                 <PdfViewerPane
                   pdfUrl={activeTender.pdf_url}
                   customPdfBytes={customPdfByTender?.bytes ?? null}
