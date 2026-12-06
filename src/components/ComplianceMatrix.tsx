@@ -245,8 +245,8 @@ export default function ComplianceMatrix({
         className={`cursor-pointer rounded-2xl border bg-[#FDFBF7] p-4 transition ${statusStyles.card}`}
       >
         {/* Uniform Left Grid: Status row + Quiet Source Link */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide ${statusStyles.badge}`}
             >
@@ -273,7 +273,7 @@ export default function ComplianceMatrix({
               e.stopPropagation();
               onJumpToClause(check);
             }}
-            className="inline-flex items-center gap-1 text-xs tabular-nums-ui font-semibold text-[#1B4332] hover:underline shrink-0"
+            className="inline-flex items-center gap-1 text-xs tabular-nums-ui font-semibold text-[#1B4332] hover:underline shrink-0 whitespace-nowrap"
           >
             View p.{check.source_page} · {check.clause_ref}
             <ArrowUpRight className="h-3.5 w-3.5" />

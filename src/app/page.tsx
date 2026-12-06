@@ -692,8 +692,8 @@ export default function GemReadyPage() {
             </div>
 
             {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) */}
-            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-88px)]">
-              <div className="h-full min-h-[540px] lg:min-h-0">
+            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[calc(100vh-88px)] lg:overflow-hidden">
+              <div className="h-full min-h-[540px] lg:min-h-0 lg:overflow-hidden">
                 <ComplianceMatrix
                   tender={activeTender}
                   tenderOptions={tenderOptions}
@@ -709,7 +709,7 @@ export default function GemReadyPage() {
                 />
               </div>
 
-              <div className="hidden lg:block h-full">
+              <div className="hidden lg:block h-full lg:min-h-0 lg:overflow-hidden">
                 <PdfViewerPane
                   pdfUrl={activeTender.pdf_url}
                   customPdfBytes={customPdfByTender?.bytes ?? null}
