@@ -101,6 +101,8 @@ export default function PdfViewerPane({
     async function loadPdf() {
       setLoadingDoc(true);
       setError(null);
+      // An uploaded bid's bytes arrive from browser storage a moment later
+      if (!customPdfBytes && !pdfUrl) return;
       try {
         const pdfjsLib = await import("pdfjs-dist");
         pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";

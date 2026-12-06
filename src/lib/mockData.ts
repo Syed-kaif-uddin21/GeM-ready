@@ -1,6 +1,8 @@
-import { CompanyProfile, TenderSpec, VaultDocument } from "./types";
+import type { CompanyProfile, TenderSpec, VaultDocument } from "./types";
+import { todayISO } from "./rulesEngine.ts";
 
-export const REFERENCE_TODAY = "2026-12-04";
+/** Today's date in India. Expiry and bid-closing countdowns are measured from it. */
+export const REFERENCE_TODAY = todayISO();
 
 export const INITIAL_COMPANY: CompanyProfile = {
   id: "comp-slpe-001",
@@ -18,6 +20,7 @@ export const INITIAL_COMPANY: CompanyProfile = {
   registered_address:
     "Plot 42-B, Peenya Industrial Area Phase II, Bengaluru - 560058, Karnataka",
   phone: "+91 98450 71234",
+  local_content_pct: 72,
 };
 
 export const INITIAL_VAULT_DOCS: VaultDocument[] = [
@@ -34,6 +37,8 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     extracted_summary:
       "Micro/Small Enterprise · Manufacturing · NIC 2812, 2591",
     extracted_nic_codes: ["2812", "2591"],
+    enterprise_type: "Small",
+    major_activity: "Manufacturing",
   },
   {
     id: "doc-pan",
@@ -73,6 +78,7 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     verified_by_user: true,
     extracted_summary:
       "3-FY Avg Turnover: ₹64.20 Lakhs · ICAI UDIN: 26214890BGHJKL4129",
+    turnover_lakhs: 64.2,
   },
   {
     id: "doc-iso",
@@ -81,7 +87,7 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
     file_name: "ISO_9001_2015_Certificate.pdf",
     file_size_kb: 748,
     issue_date: "2024-03-21",
-    expiry_date: "2027-03-20", // Valid for 106 days from today, BUT fails BHEL's 2027-04-15 window!
+    expiry_date: "2027-03-20", // Valid today, BUT fails BHEL's 2027-04-15 window (bid end + 90 days)
     udin_number: null,
     verified_by_user: true,
     extracted_summary:
@@ -90,22 +96,28 @@ export const INITIAL_VAULT_DOCS: VaultDocument[] = [
   {
     id: "doc-work-order",
     doc_type: "work_order",
-    title: "PSU Work Order & CRAC (BEML)",
-    file_name: "BEML_PO_CRAC_18_5L.pdf",
+    title: "PSU Work Order & CRAC (sample)",
+    file_name: "Sample_PSU_PO_CRAC_18_5L.pdf",
     file_size_kb: 1120,
     issue_date: "2025-11-10",
     expiry_date: null,
     udin_number: null,
     verified_by_user: false, // Flagged as VERIFY until owner confirms CRAC attachment
     extracted_summary:
-      "Order Value: ₹18.50 Lakhs (BEML Bengaluru) · CRAC verification pending",
+      "Order Value: ₹18.50 Lakhs (sample PSU buyer) · CRAC verification pending",
     work_order_value_lakhs: 18.5,
+    buyer_name: "Sample PSU buyer, Bengaluru",
   },
 ];
 
+/**
+ * Two made-up demo tenders (not real bids), with matching sample PDFs in public/samples.
+ * tests/tenderExtractor.test.mjs checks that the PDF reader finds these same values in those PDFs.
+ */
 export const SAMPLE_TENDERS: TenderSpec[] = [
   {
     id: "tender-bhel-5489210",
+    source: "sample",
     gem_bid_number: "GEM/2026/B/5489210",
     title:
       "CNC Machined SS-316L Hydraulic Flanges & High-Pressure Manifold Assemblies",
@@ -254,6 +266,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
   },
   {
     id: "tender-hal-5510384",
+    source: "sample",
     gem_bid_number: "GEM/2026/B/5510384",
     title: "Pneumatic Directional Control Valves & CNC Valve Blocks (200 Units)",
     buyer_name: "Hindustan Aeronautics Limited (HAL)",

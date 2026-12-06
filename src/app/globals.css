@@ -123,3 +123,19 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Inputs on the Vault "check before saving" form */
+.review-input {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid #d7cebc;
+  background: #faf7f0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #111312;
+}
+.review-input:focus {
+  outline: 2px solid #1b4332;
+  outline-offset: 1px;
+}

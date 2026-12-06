@@ -16,6 +16,7 @@ import {
   Building2,
   X,
   ChevronDown,
+  RotateCcw,
 } from "lucide-react";
 import {
   INITIAL_COMPANY,
@@ -30,8 +31,17 @@ import {
   CompanyProfile,
   DocType,
   Language,
+  TenderSpec,
   VaultDocument,
 } from "@/lib/types";
+import {
+  clearFiles,
+  clearState,
+  getFile,
+  loadState,
+  putFile,
+  saveState,
+} from "@/lib/storage";
 import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
@@ -50,6 +60,8 @@ const LANG_OPTIONS: { code: Language; label: string }[] = [
 ];
 
 export default function GemReadyPage() {
+  // Saved data lives in this browser only, so render after it has been read on the client.
+  const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
   const [mobilePdfDrawerOpen, setMobilePdfDrawerOpen] = useState(false);
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -63,7 +75,11 @@ export default function GemReadyPage() {
   const [selectedTenderId, setSelectedTenderId] = useState<string>(
     SAMPLE_TENDERS[0].id
   );
-  const [customPdfByTender, setCustomPdfByTender] = useState<{
+  // Tenders read from PDFs the seller uploaded (New Bid)
+  const [uploadedTenders, setUploadedTenders] = useState<TenderSpec[]>([]);
+  // Bytes of the active tender's PDF when it is an upload (kept in IndexedDB)
+  const [activePdf, setActivePdf] = useState<{
+    tenderId: string;
     bytes: Uint8Array;
     fileName: string;
   } | null>(null);
@@ -79,6 +95,36 @@ export default function GemReadyPage() {
   const [generatedTenderIds, setGeneratedTenderIds] = useState<
     Record<string, boolean>
   >({});
+
+  // Load saved state once, on the client
+  useEffect(() => {
+    const saved = loadState();
+    if (saved) {
+      setCompany({ ...INITIAL_COMPANY, ...saved.company });
+      setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
+      setUploadedTenders(saved.uploadedTenders ?? []);
+      setGeneratedTenderIds(saved.generatedTenderIds ?? {});
+      const all = [...SAMPLE_TENDERS, ...(saved.uploadedTenders ?? [])];
+      if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
+        setSelectedTenderId(saved.selectedTenderId);
+        setTargetPage(1);
+        setActiveRuleId(null);
+      }
+    }
+    setHydrated(true);
+  }, []);
+
+  // Save on every change
+  useEffect(() => {
+    if (!hydrated) return;
+    saveState({
+      company,
+      vaultDocs,
+      uploadedTenders,
+      generatedTenderIds,
+      selectedTenderId,
+    });
+  }, [hydrated, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId]);
 
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -113,12 +159,38 @@ export default function GemReadyPage() {
     };
   }, [notifOpen, accountOpen]);
 
+  const allTenders = useMemo(
+    () => [...SAMPLE_TENDERS, ...uploadedTenders],
+    [uploadedTenders]
+  );
+
   const activeTender = useMemo(
     () =>
-      SAMPLE_TENDERS.find((t) => t.id === selectedTenderId) ??
-      SAMPLE_TENDERS[0],
-    [selectedTenderId]
+      allTenders.find((t) => t.id === selectedTenderId) ?? SAMPLE_TENDERS[0],
+    [allTenders, selectedTenderId]
   );
+
+  // Uploaded tender PDFs are stored in IndexedDB; load the bytes for the viewer
+  useEffect(() => {
+    let cancelled = false;
+    const id = activeTender.pdf_file_id;
+    if (!id) {
+      setActivePdf(null);
+      return;
+    }
+    if (activePdf?.tenderId === activeTender.id) return;
+    getFile(id).then((f) => {
+      if (!cancelled && f) {
+        setActivePdf({ tenderId: activeTender.id, bytes: f.bytes, fileName: f.name });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTender.id, activeTender.pdf_file_id, activePdf?.tenderId]);
+
+  const customPdfBytes =
+    activePdf && activePdf.tenderId === activeTender.id ? activePdf.bytes : null;
 
   const auditReport = useMemo(
     () =>
@@ -133,7 +205,7 @@ export default function GemReadyPage() {
 
   const tenderOptions: TenderSummaryOption[] = useMemo(
     () =>
-      SAMPLE_TENDERS.map((t) => {
+      allTenders.map((t) => {
         const res = runDeterministicAudit(
           company,
           vaultDocs,
@@ -151,9 +223,10 @@ export default function GemReadyPage() {
           verdict: res.overall_verdict,
           days_left: diffDaysISO(REFERENCE_TODAY, t.bid_end_date),
           bid_end_date: t.bid_end_date,
+          from_pdf: t.source === "pdf",
         };
       }),
-    [company, vaultDocs, generatedTenderIds]
+    [allTenders, company, vaultDocs, generatedTenderIds]
   );
 
   const activeCheck = useMemo(
@@ -176,17 +249,33 @@ export default function GemReadyPage() {
         { page: 41, label: "ATC Override", isAtc: true },
       ];
     }
-    return [
-      { page: 1, label: "Summary" },
-      { page: 5, label: "Turnover" },
-      { page: 11, label: "Statutory" },
-      { page: 18, label: "ATC Sequence", isAtc: true },
-    ];
-  }, [activeTender.id]);
+    if (activeTender.id === "tender-hal-5510384") {
+      return [
+        { page: 1, label: "Summary" },
+        { page: 5, label: "Turnover" },
+        { page: 11, label: "Statutory" },
+        { page: 18, label: "ATC Sequence", isAtc: true },
+      ];
+    }
+    // Tender read from a PDF: bookmark the pages where requirements were found
+    const c = activeTender.clauses;
+    const marks: { page: number; label: string; isAtc?: boolean }[] = [{ page: 1, label: "Summary" }];
+    const add = (ref: typeof c.turnover, label: string) => {
+      if (ref.clause_ref !== "Not found" && !marks.some((m) => m.page === ref.source_page)) {
+        marks.push({ page: ref.source_page, label, isAtc: ref.is_atc_override });
+      }
+    };
+    add(c.turnover, "Turnover");
+    add(c.past_experience, "Experience");
+    add(c.mse_emd_atc, "EMD");
+    add(c.iso_validity, "ISO");
+    add(c.declarations, "Declarations");
+    add(c.packet_order, "Order");
+    return marks.sort((a, b) => a.page - b.page);
+  }, [activeTender]);
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);
-    setCustomPdfByTender(null);
     if (id === "tender-bhel-5489210") {
       setTargetPage(41);
       setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
@@ -237,8 +326,24 @@ export default function GemReadyPage() {
 
   const handleUpdateVaultDoc = (updated: VaultDocument) => {
     setVaultDocs((prev) =>
-      prev.map((d) => (d.id === updated.id ? updated : d))
+      prev.some((d) => d.id === updated.id)
+        ? prev.map((d) => (d.id === updated.id ? updated : d))
+        : [...prev, updated]
     );
+  };
+
+  const handleResetDemo = async () => {
+    if (!window.confirm("Remove your uploads and edits from this browser and restore the demo data?")) return;
+    clearState();
+    await clearFiles().catch(() => undefined);
+    setCompany(INITIAL_COMPANY);
+    setVaultDocs(INITIAL_VAULT_DOCS);
+    setUploadedTenders([]);
+    setGeneratedTenderIds({});
+    setActivePdf(null);
+    handleSelectTender(SAMPLE_TENDERS[0].id);
+    setAccountOpen(false);
+    setActiveTab("audit");
   };
 
   const vaultAlerts = useMemo(() => {
@@ -331,6 +436,14 @@ export default function GemReadyPage() {
     }
     switchTab("packet");
   };
+
+  if (!hydrated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF7F0] text-xs text-[#5A574F]">
+        Loading GeM-Ready…
+      </div>
+    );
+  }
 
   return (
     <div
@@ -630,7 +743,15 @@ export default function GemReadyPage() {
                       }}
                       className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
                     >
-                      System Specification
+                      How it works
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetDemo}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset to demo data
                     </button>
                   </div>
                 </div>
@@ -723,7 +844,7 @@ export default function GemReadyPage() {
               <div className="hidden lg:block lg:h-full lg:min-h-0 lg:overflow-hidden">
                 <PdfViewerPane
                   pdfUrl={activeTender.pdf_url}
-                  customPdfBytes={customPdfByTender?.bytes ?? null}
+                  customPdfBytes={customPdfBytes}
                   targetPage={targetPage}
                   onPageChange={setTargetPage}
                   quickBookmarks={quickBookmarks}
@@ -772,6 +893,7 @@ export default function GemReadyPage() {
         {activeTab === "packet" && (
           <PacketBuilderView
             company={company}
+            onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             tender={activeTender}
             report={auditReport}
@@ -803,31 +925,31 @@ export default function GemReadyPage() {
 
         {activeTab === "intake" && (
           <NewAuditView
+            company={company}
+            vaultDocs={vaultDocs}
             onBackToAudit={() => switchTab("audit")}
-            onAuditComplete={({
-              customPdfBytes,
-              customFileName,
-              presetTenderId,
-            }) => {
-              setSelectedTenderId(presetTenderId);
-              switchTab("audit");
-              if (customPdfBytes && customFileName) {
-                setCustomPdfByTender({
-                  bytes: customPdfBytes,
-                  fileName: customFileName,
+            onAuditComplete={async ({ tender, pdfBytes }) => {
+              if (tender.pdf_file_id) {
+                await putFile(tender.pdf_file_id, {
+                  name: tender.file_name ?? "bid.pdf",
+                  mime: "application/pdf",
+                  bytes: pdfBytes,
                 });
-                setTargetPage(1);
-                setActiveRuleId(null);
-              } else {
-                setCustomPdfByTender(null);
-                if (presetTenderId === "tender-bhel-5489210") {
-                  setTargetPage(41);
-                  setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
-                } else {
-                  setTargetPage(1);
-                  setActiveRuleId(null);
-                }
               }
+              setUploadedTenders((prev) => [
+                ...prev.filter(
+                  (t) => t.gem_bid_number !== tender.gem_bid_number && t.id !== tender.id
+                ),
+                tender,
+              ]);
+              setActivePdf({ tenderId: tender.id, bytes: pdfBytes, fileName: tender.file_name ?? "bid.pdf" });
+              setSelectedTenderId(tender.id);
+              const report = runDeterministicAudit(company, vaultDocs, tender, false);
+              const first = report.checks.find((c) => c.status === "FAIL_FATAL") ??
+                report.checks.find((c) => c.status === "VERIFY");
+              setTargetPage(first?.source_page ?? 1);
+              setActiveRuleId(first?.rule_id ?? null);
+              switchTab("audit");
             }}
           />
         )}
@@ -880,15 +1002,13 @@ export default function GemReadyPage() {
         >
           <PdfViewerPane
             pdfUrl={activeTender.pdf_url}
-            customPdfBytes={customPdfByTender?.bytes ?? null}
+            customPdfBytes={customPdfBytes}
             targetPage={targetPage}
             onPageChange={setTargetPage}
             quickBookmarks={quickBookmarks}
             mobileDrawerMode
             onCloseDrawer={closeMobilePdfDrawer}
-            tenderLabel={
-              customPdfByTender?.fileName ?? activeTender.gem_bid_number
-            }
+            tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
             activeHighlight={
               activeCheck
                 ? {
