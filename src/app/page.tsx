@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   ShieldCheck,
   FolderLock,
@@ -8,8 +8,6 @@ import {
   PackageCheck,
   Plus,
   HelpCircle,
-  X,
-  FileText,
   AlertTriangle,
   CheckCircle2,
   AlertCircle,
@@ -41,6 +39,7 @@ export default function GemReadyPage() {
   const [mobileSubTab, setMobileSubTab] =
     useState<MobileAuditSubTab>("checklist");
   const [mobilePdfDrawerOpen, setMobilePdfDrawerOpen] = useState(false);
+  const lastFocusRef = useRef<HTMLElement | null>(null);
 
   const [company, setCompany] = useState<CompanyProfile>(INITIAL_COMPANY);
   const [vaultDocs, setVaultDocs] =
@@ -127,11 +126,25 @@ export default function GemReadyPage() {
     }
   };
 
+  const openMobilePdfDrawer = () => {
+    if (typeof document !== "undefined") {
+      lastFocusRef.current = document.activeElement as HTMLElement | null;
+    }
+    setMobilePdfDrawerOpen(true);
+  };
+
+  const closeMobilePdfDrawer = () => {
+    setMobilePdfDrawerOpen(false);
+    setTimeout(() => {
+      lastFocusRef.current?.focus();
+    }, 0);
+  };
+
   const handleJumpToClause = (check: AuditCheckResult) => {
     setActiveRuleId(check.rule_id);
     setTargetPage(check.source_page);
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setMobilePdfDrawerOpen(true);
+      openMobilePdfDrawer();
     }
   };
 
@@ -346,7 +359,7 @@ export default function GemReadyPage() {
                   type="button"
                   onClick={() => {
                     setMobileSubTab("checklist");
-                    setMobilePdfDrawerOpen(true);
+                    openMobilePdfDrawer();
                   }}
                   className="rounded-lg py-2 text-xs font-semibold text-[#5A574F] hover:text-[#111312] transition"
                 >
@@ -442,53 +455,33 @@ export default function GemReadyPage() {
       {/* Mobile Full-Screen PDF Drawer */}
       {mobilePdfDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-[#FAF7F0] lg:hidden"
+          className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Tender Document Viewer"
         >
-          <div className="flex items-center justify-between border-b border-[#2A2C2A] bg-[#111312] px-3 py-2.5 text-[#FAF7F0]">
-            <button
-              type="button"
-              onClick={() => setMobilePdfDrawerOpen(false)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-white/20 transition"
-            >
-              ← Checklist
-            </button>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#D4CBB9] truncate px-2">
-              <FileText className="h-3.5 w-3.5 text-[#95D5B2] shrink-0" />
-              <span className="truncate">
-                {customPdfByTender?.fileName ?? activeTender.gem_bid_number}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMobilePdfDrawerOpen(false)}
-              aria-label="Close document viewer"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#D4CBB9] hover:bg-white/10"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="flex-1 overflow-hidden p-2 bg-[#EFE8DC]">
-            <PdfViewerPane
-              pdfUrl={activeTender.pdf_url}
-              customPdfBytes={customPdfByTender?.bytes ?? null}
-              targetPage={targetPage}
-              onPageChange={setTargetPage}
-              quickBookmarks={quickBookmarks}
-              activeHighlight={
-                activeCheck
-                  ? {
-                      page: activeCheck.source_page,
-                      label: activeCheck.clause_ref,
-                      quote: activeCheck.quote,
-                      isAtcOverride: activeCheck.is_atc_override,
-                    }
-                  : null
-              }
-            />
-          </div>
+          <PdfViewerPane
+            pdfUrl={activeTender.pdf_url}
+            customPdfBytes={customPdfByTender?.bytes ?? null}
+            targetPage={targetPage}
+            onPageChange={setTargetPage}
+            quickBookmarks={quickBookmarks}
+            mobileDrawerMode
+            onCloseDrawer={closeMobilePdfDrawer}
+            tenderLabel={
+              customPdfByTender?.fileName ?? activeTender.gem_bid_number
+            }
+            activeHighlight={
+              activeCheck
+                ? {
+                    page: activeCheck.source_page,
+                    label: activeCheck.clause_ref,
+                    quote: activeCheck.quote,
+                    isAtcOverride: activeCheck.is_atc_override,
+                  }
+                : null
+            }
+          />
         </div>
       )}
 
