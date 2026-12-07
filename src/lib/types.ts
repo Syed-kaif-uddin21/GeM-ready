@@ -60,6 +60,11 @@ export interface VaultDocument {
   file_id?: string;
   mime?: string;
   verified_on?: string; // YYYY-MM-DD
+  /** Supabase Storage bucket + path + proxy URL + extracted text stored on Postgres. */
+  storage_bucket?: string;
+  storage_path?: string;
+  storage_url?: string;
+  extracted_text?: string;
 }
 
 /** Requirement values that could not be found in an uploaded bid PDF. Rules on them show VERIFY. */

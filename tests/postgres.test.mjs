@@ -180,3 +180,31 @@ test("pg: connection errors have the password, user name and a mangled host take
   assert.ok(!out.includes("word99"), out);
   assert.equal(P.scrubSecrets(`could not parse ${good}`, good), "could not parse postgresql://***");
 });
+
+test("pg: vault seed, storage metadata columns, and single-doc delete", async () => {
+  const seeded = await P.seedVaultDocsPg(sql, OTHER, INITIAL_COMPANY, INITIAL_VAULT_DOCS);
+  assert.equal(seeded.length, INITIAL_VAULT_DOCS.length);
+  const withBucket = seeded.map((d) => ({
+    ...d,
+    storage_bucket: "gem-vault",
+    storage_path: `samples/${d.file_name}`,
+    storage_url: `/api/vault/files?bucket=gem-vault&path=${encodeURIComponent(`samples/${d.file_name}`)}`,
+    extracted_text: "Sample extracted text",
+  }));
+  await P.saveWorkspacePg(sql, OTHER, {
+    company: INITIAL_COMPANY,
+    vaultDocs: withBucket,
+    uploadedTenders: [],
+    generatedTenderIds: {},
+    orders: [],
+    savedAt: "2026-12-08T00:00:00.000Z",
+  });
+  const rows = await sql`select storage_bucket, storage_path, extracted_text from gem_ready.vault_documents where workspace_id = ${OTHER} order by position`;
+  assert.equal(rows[0].storage_bucket, "gem-vault");
+  assert.match(rows[0].storage_path, /^samples\//);
+  assert.equal(rows[0].extracted_text, "Sample extracted text");
+  const removed = await P.deleteVaultDocPg(sql, OTHER, withBucket[0].id);
+  assert.equal(removed?.id, withBucket[0].id);
+  const remaining = await P.listVaultDocsPg(sql, OTHER);
+  assert.equal(remaining.length, withBucket.length - 1);
+});

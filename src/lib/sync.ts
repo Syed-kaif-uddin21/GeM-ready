@@ -4,6 +4,7 @@
  * The workspace id is a random UUID kept in this browser: it is not a login.
  */
 import type { WorkspaceState, AuditRun, CatalogData } from "./server/repo";
+import type { VaultDocument } from "./types";
 
 export type SyncMode = "checking" | "database" | "browser" | "error";
 
@@ -74,6 +75,77 @@ export async function fetchCatalog(): Promise<{ source: "database" | "fallback";
     const res = await fetch("/api/catalog", { cache: "no-store" });
     if (!res.ok) return null;
     return (await res.json()) as { source: "database" | "fallback"; catalog: CatalogData };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchVaultFromDb(): Promise<{ docs: VaultDocument[]; count: number } | null> {
+  try {
+    const res = await fetch("/api/vault", { headers: { [HEADER]: workspaceId() }, cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()) as { docs: VaultDocument[]; count: number };
+  } catch {
+    return null;
+  }
+}
+
+export async function seedVaultInDb(): Promise<VaultDocument[] | null> {
+  try {
+    const res = await fetch("/api/vault/seed", {
+      method: "POST",
+      headers: { [HEADER]: workspaceId() },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { docs?: VaultDocument[] };
+    return body.docs ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteVaultDocInDb(docId: string): Promise<VaultDocument[] | null> {
+  try {
+    const res = await fetch(`/api/vault?id=${encodeURIComponent(docId)}`, {
+      method: "DELETE",
+      headers: { [HEADER]: workspaceId() },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { docs?: VaultDocument[] };
+    return body.docs ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function uploadVaultFileToStorage(
+  file: Blob,
+  fileName: string,
+  docType: string
+): Promise<{
+  storage_bucket: string;
+  storage_path: string;
+  storage_url: string;
+  file_size_kb: number;
+  mime: string;
+} | null> {
+  try {
+    const form = new FormData();
+    form.append("file", file, fileName);
+    form.append("docType", docType);
+    const res = await fetch("/api/vault/files", {
+      method: "POST",
+      headers: { [HEADER]: workspaceId() },
+      body: form,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as {
+      storage_bucket: string;
+      storage_path: string;
+      storage_url: string;
+      file_size_kb: number;
+      mime: string;
+    };
   } catch {
     return null;
   }

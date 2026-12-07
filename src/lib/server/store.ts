@@ -25,6 +25,13 @@ export interface Store {
   attention(ws: string, todayISO: string): Promise<{ expiring: unknown[]; unpaid: unknown[] }>;
   counts(): Promise<ReturnType<typeof R.counts>>;
   catalog(): Promise<R.CatalogData | null>;
+  listVault(ws: string): Promise<import("../types").VaultDocument[]>;
+  deleteVaultDoc(ws: string, docId: string): Promise<import("../types").VaultDocument | null>;
+  seedVault(
+    ws: string,
+    fallbackCompany: import("../types").CompanyProfile,
+    sampleDocs: import("../types").VaultDocument[]
+  ): Promise<import("../types").VaultDocument[]>;
   close(): Promise<void>;
 }
 
@@ -43,6 +50,9 @@ function sqliteStore(): Store {
     attention: async (ws, today) => R.attention(db, ws, today),
     counts: async () => R.counts(db),
     catalog: async () => R.loadCatalog(db),
+    listVault: async (ws) => R.listVaultDocs(db, ws),
+    deleteVaultDoc: async (ws, docId) => R.deleteVaultDoc(db, ws, docId),
+    seedVault: async (ws, fc, sd) => R.seedVaultDocs(db, ws, fc, sd),
     close: async () => {},
   };
 }
@@ -67,6 +77,9 @@ async function postgresStore(url: string): Promise<Store> {
       attention: (ws, today) => P.attentionPg(sql, ws, today),
       counts: () => P.countsPg(sql),
       catalog: () => P.loadCatalogPg(sql),
+      listVault: (ws) => P.listVaultDocsPg(sql, ws),
+      deleteVaultDoc: (ws, docId) => P.deleteVaultDocPg(sql, ws, docId),
+      seedVault: (ws, fc, sd) => P.seedVaultDocsPg(sql, ws, fc, sd),
       close: () => sql.end({ timeout: 5 }),
     };
   } catch (e) {

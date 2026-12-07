@@ -165,6 +165,14 @@ const PG_MIGRATIONS: string[][] = [
        end loop;
      end $$`,
   ],
+  [
+    `alter table gem_ready.vault_documents
+       add column if not exists storage_bucket text,
+       add column if not exists storage_path text,
+       add column if not exists mime_type text,
+       add column if not exists file_size_kb integer,
+       add column if not exists extracted_text text`,
+  ],
 ];
 
 export const PG_SCHEMA_VERSION = PG_MIGRATIONS.length;
@@ -334,8 +342,19 @@ export async function saveWorkspacePg(sql: Sql, ws: string, s: WorkspaceState): 
     if (unlocks.length) await tx`insert into gem_ready.bid_unlocks ${tx(unlocks)}`;
 
     const vault = s.vaultDocs.map((d, i) => ({
-      workspace_id: ws, id: d.id, position: i, doc_type: txt(d.doc_type), title: txt(d.title),
-      issue_date: txt(d.issue_date), expiry_date: txt(d.expiry_date), data: asJson(tx, d),
+      workspace_id: ws,
+      id: d.id,
+      position: i,
+      doc_type: txt(d.doc_type),
+      title: txt(d.title),
+      issue_date: txt(d.issue_date),
+      expiry_date: txt(d.expiry_date),
+      storage_bucket: txt(d.storage_bucket),
+      storage_path: txt(d.storage_path),
+      mime_type: txt(d.mime),
+      file_size_kb: num(d.file_size_kb),
+      extracted_text: txt(d.extracted_text),
+      data: asJson(tx, d),
     }));
     if (vault.length) await tx`insert into gem_ready.vault_documents ${tx(vault)}`;
 
@@ -430,4 +449,41 @@ export async function loadCatalogPg(sql: Sql): Promise<CatalogData | null> {
     })),
     sources: Object.fromEntries(srcRows.map((s) => [s.key, { t: s.title, u: s.url }])),
   };
+}
+
+export async function listVaultDocsPg(sql: Sql, ws: string): Promise<VaultDocument[]> {
+  const rows = await sql<{ data: VaultDocument }[]>`
+    select data from gem_ready.vault_documents where workspace_id = ${ws} order by position`;
+  return rows.map((r) => r.data);
+}
+
+export async function deleteVaultDocPg(sql: Sql, ws: string, docId: string): Promise<VaultDocument | null> {
+  const [row] = await sql<{ data: VaultDocument }[]>`
+    delete from gem_ready.vault_documents where workspace_id = ${ws} and id = ${docId} returning data`;
+  return row ? row.data : null;
+}
+
+export async function seedVaultDocsPg(
+  sql: Sql,
+  ws: string,
+  fallbackCompany: CompanyProfile,
+  sampleDocs: VaultDocument[]
+): Promise<VaultDocument[]> {
+  const now = new Date().toISOString();
+  const cat = await loadCatalogPg(sql);
+  const docs = cat?.initialVaultDocs?.length ? cat.initialVaultDocs : sampleDocs;
+  const company = cat?.initialCompany ?? fallbackCompany;
+  const existing = await loadWorkspacePg(sql, ws);
+  await saveWorkspacePg(sql, ws, {
+    company: existing?.company ?? company,
+    vaultDocs: docs,
+    uploadedTenders: existing?.uploadedTenders ?? [],
+    generatedTenderIds: existing?.generatedTenderIds ?? {},
+    unlockedTenderIds: existing?.unlockedTenderIds ?? {},
+    proUnlocked: existing?.proUnlocked ?? false,
+    selectedTenderId: existing?.selectedTenderId,
+    orders: existing?.orders ?? [],
+    savedAt: now,
+  });
+  return listVaultDocsPg(sql, ws);
 }

@@ -19,6 +19,8 @@ import {
   ChevronRight,
   SearchX,
   FileText,
+  Database,
+  Trash2,
 } from "lucide-react";
 import type {
   AuditReport,
@@ -41,6 +43,8 @@ import {
   type DocFields,
 } from "@/lib/docExtractor";
 import { looksLikePdf, readPdfPages } from "@/lib/pdfText";
+import { recognizeImageText } from "@/lib/ocrExtractor";
+import { uploadVaultFileToStorage, type SyncMode } from "@/lib/sync";
 import {
   downloadBlob,
   icsEvent,
@@ -54,6 +58,10 @@ interface MasterVaultViewProps {
   onUpdateCompany: (updated: CompanyProfile) => void;
   vaultDocs: VaultDocument[];
   onUpdateVaultDoc: (doc: VaultDocument) => void;
+  onDeleteVaultDoc?: (docId: string) => Promise<void> | void;
+  onSeedSampleVault?: () => Promise<void>;
+  vaultLoading?: boolean;
+  syncMode?: SyncMode;
   tender: TenderSpec;
   report: AuditReport;
   searchQuery: string;
@@ -105,6 +113,8 @@ interface PendingReviewUpload {
   mime: string;
   bytes: Uint8Array;
   readable: boolean;
+  sourceKind: "pdf" | "ocr" | "manual";
+  extractedText: string;
   fields: DocFields | null;
   issueDate: string;
   expiryDate: string;
@@ -127,6 +137,10 @@ export default function MasterVaultView({
   onUpdateCompany,
   vaultDocs,
   onUpdateVaultDoc,
+  onDeleteVaultDoc,
+  onSeedSampleVault,
+  vaultLoading = false,
+  syncMode = "checking",
   tender,
   report,
   searchQuery,
@@ -144,6 +158,7 @@ export default function MasterVaultView({
   const [filter, setFilter] = useState<VaultFilter>("ALL");
   const [draggingOver, setDraggingOver] = useState(false);
   const [savingUpload, setSavingUpload] = useState(false);
+  const [seedingSamples, setSeedingSamples] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Identity turnover deliberate edit state
@@ -205,21 +220,30 @@ export default function MasterVaultView({
     fileInputRef.current?.click();
   };
 
-  /** Reads the real file: PDF text goes through the document reader; photos are kept but not read. */
+  /** Reads the real file: PDFs via pdfjs text layer; license/certificate images via Tesseract OCR. */
   const stageFileForReview = async (file: File, preferredType: DocType | null) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const isPdf = looksLikePdf(bytes);
+    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name);
     const guessFromName = detectDocTypeFromFileName(file.name);
     const base: PendingReviewUpload = {
       stage: "reading",
-      progress: isPdf ? "Opening the PDF…" : "Saving the photo…",
+      progress: isPdf
+        ? "Reading PDF text…"
+        : isImage
+        ? "Running OCR on license image…"
+        : "Opening file…",
       docType: preferredType ?? guessFromName ?? "udyam",
       explicitType: Boolean(preferredType),
       fileName: file.name,
       fileSizeKb: Math.max(1, Math.round(file.size / 1024)),
-      mime: file.type || (isPdf ? "application/pdf" : "application/octet-stream"),
+      mime:
+        file.type ||
+        (isPdf ? "application/pdf" : isImage ? "image/png" : "application/octet-stream"),
       bytes,
       readable: false,
+      sourceKind: "manual",
+      extractedText: "",
       fields: null,
       issueDate: "",
       expiryDate: "",
@@ -239,6 +263,9 @@ export default function MasterVaultView({
     setPendingUpload(base);
 
     let fields: DocFields | null = null;
+    let extractedText = "";
+    let sourceKind: "pdf" | "ocr" | "manual" = "manual";
+
     if (isPdf) {
       try {
         const pages = await readPdfPages(bytes, (done, total) =>
@@ -246,12 +273,29 @@ export default function MasterVaultView({
             p ? { ...p, progress: `Reading page ${done} of ${total}…` } : p
           )
         );
-        fields = extractDocFields(pages.join("\n"));
+        extractedText = pages.join("\n").trim();
+        fields = extractDocFields(extractedText);
+        if (fields.textChars > 40) sourceKind = "pdf";
+      } catch {
+        fields = null;
+      }
+    } else if (isImage) {
+      try {
+        extractedText = await recognizeImageText(file, (pct) =>
+          setPendingUpload((p) =>
+            p ? { ...p, progress: `Extracting text from license image… ${pct}%` } : p
+          )
+        );
+        if (extractedText) {
+          fields = extractDocFields(extractedText);
+          if (fields.textChars > 15) sourceKind = "ocr";
+        }
       } catch {
         fields = null;
       }
     }
-    const readable = Boolean(fields && fields.textChars > 40);
+
+    const readable = Boolean(fields && fields.textChars > (isImage ? 15 : 40));
     const docType =
       preferredType ?? (readable ? fields!.detectedType : null) ?? guessFromName ?? "udyam";
     setPendingUpload({
@@ -260,6 +304,8 @@ export default function MasterVaultView({
       progress: "",
       docType,
       readable,
+      sourceKind,
+      extractedText,
       fields: readable ? fields : null,
       issueDate: fields?.issueDate?.value ?? "",
       expiryDate: fields?.expiryDate?.value ?? "",
@@ -309,7 +355,13 @@ export default function MasterVaultView({
       if (u.buyer) parts.push(`Buyer ${u.buyer}`);
     }
     if (u.expiryDate) parts.push(`valid till ${formatDisplayDate(u.expiryDate)}`);
-    parts.push(u.readable ? "read from the PDF text and checked by you" : "typed by you (file text not readable)");
+    parts.push(
+      u.sourceKind === "ocr"
+        ? "extracted from license image (OCR)"
+        : u.readable
+        ? "extracted from PDF & verified"
+        : "entered manually"
+    );
     return parts.join(" · ");
   };
 
@@ -320,6 +372,8 @@ export default function MasterVaultView({
     try {
       const fileId = newFileId(u.docType);
       await putFile(fileId, { name: u.fileName, mime: u.mime, bytes: u.bytes });
+      const blob = new Blob([new Uint8Array(u.bytes)], { type: u.mime });
+      const uploaded = await uploadVaultFileToStorage(blob, u.fileName, u.docType);
       const existing = vaultDocs.find((d) => d.doc_type === u.docType);
       const nic = u.nicCodes.match(/\d{4}/g) ?? [];
       const turnover = parseFloat(u.turnoverLakhs);
@@ -335,9 +389,13 @@ export default function MasterVaultView({
         }),
         doc_type: u.docType,
         file_name: u.fileName,
-        file_size_kb: u.fileSizeKb,
+        file_size_kb: uploaded?.file_size_kb ?? u.fileSizeKb,
         file_id: fileId,
-        mime: u.mime,
+        mime: uploaded?.mime ?? u.mime,
+        storage_bucket: uploaded?.storage_bucket,
+        storage_path: uploaded?.storage_path,
+        storage_url: uploaded?.storage_url,
+        extracted_text: u.extractedText || existing?.extracted_text,
         issue_date: u.issueDate || todayISO(),
         expiry_date: u.expiryDate || null,
         udin_number: u.udinNumber || null,
@@ -368,7 +426,9 @@ export default function MasterVaultView({
       if (profileChanged) onUpdateCompany(profile);
 
       showToast(
-        `Saved ${DOC_TYPE_LABELS[u.docType]} to Vault${profileChanged ? " and updated your profile" : ""}. The audit has been rechecked.`
+        uploaded
+          ? `Uploaded ${u.fileName} to Supabase Storage (${uploaded.storage_bucket}) & saved to database.`
+          : `Saved ${DOC_TYPE_LABELS[u.docType]} to Vault${profileChanged ? " and updated your profile" : ""}.`
       );
       setPendingUpload(null);
     } catch {
@@ -430,12 +490,16 @@ export default function MasterVaultView({
   };
 
   const handleView = async (doc: VaultDocument) => {
+    if (doc.storage_url) {
+      window.open(doc.storage_url, "_blank", "noopener");
+      return;
+    }
     if (!doc.file_id) {
       setPreviewDoc(doc);
       return;
     }
     const ok = await openStoredFile(doc.file_id);
-    if (!ok) showToast("That file is no longer in this browser's storage. Upload it again.");
+    if (!ok) showToast("That file is not available locally. Upload it again or seed from Supabase Storage.");
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -537,8 +601,12 @@ export default function MasterVaultView({
       });
     }
     pairs.push({
-      label: "File",
-      value: doc.file_id ? doc.file_name : "No file yet (demo record)",
+      label: "Storage",
+      value: doc.storage_bucket
+        ? `${doc.file_name} (${doc.storage_bucket})`
+        : doc.file_id
+        ? doc.file_name
+        : "Database record",
     });
     return pairs;
   };
@@ -844,9 +912,11 @@ export default function MasterVaultView({
                   Check before saving
                 </span>
                 <h2 className="text-sm font-semibold text-[#111312]">
-                  {pendingUpload.readable
-                    ? "These details were read from the PDF text. Correct anything that is wrong."
-                    : "This file has no readable text (photo or scan). Type the details from the document."}
+                  {pendingUpload.sourceKind === "ocr"
+                    ? "Details extracted from your license image via OCR. Review anything that looks off."
+                    : pendingUpload.readable
+                    ? "These details were extracted from the PDF text. Correct anything that is wrong."
+                    : "Could not read text automatically. Type the details from your license/document."}
                 </h2>
                 {pendingUpload.fields?.typeReason && !pendingUpload.explicitType && (
                   <p className="mt-0.5 text-[11px] text-[#5A574F]">
@@ -975,7 +1045,7 @@ export default function MasterVaultView({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-[#5A574F]">
-                The file is saved only in this browser. Nothing is uploaded to a server.
+                Uploaded to Supabase Storage bucket (`gem-vault`) and extracted fields saved to database.
               </span>
               <div className="flex gap-2">
                 <button
@@ -1021,13 +1091,12 @@ export default function MasterVaultView({
               </div>
               <div>
                 <div className="text-sm font-semibold text-[#111312]">
-                  Drop a certificate PDF, or click to choose one
+                  Drop a certificate PDF or license image, or click to choose one
                 </div>
                 <p className="text-xs text-[#5A574F]">
-                  The PDF&apos;s text is read in your browser for type, dates, PAN,
-                  GSTIN, Udyam, UDIN, NIC codes and amounts; you check them before
-                  saving. Photos and scans are saved, but you type their details
-                  (no OCR yet).
+                  PDFs and certificate/license photos (PNG, JPG, WEBP) are read
+                  with built-in OCR to extract type, dates, PAN, GSTIN, Udyam,
+                  UDIN, NIC codes, and amounts, then stored in Supabase Storage.
                 </p>
               </div>
             </button>
@@ -1294,15 +1363,34 @@ export default function MasterVaultView({
 
               {/* Card Actions: View on Every Card + Context-Specific Primary Actions */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EFE8DC]">
-                <button
-                  type="button"
-                  onClick={() => void handleView(doc)}
-                  title={doc.file_id ? "Open the stored file" : "Demo record: no file attached"}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-xs font-semibold text-[#111312] hover:border-[#1B4332] transition"
-                >
-                  <Eye className="h-3.5 w-3.5 text-[#5A574F]" />
-                  {doc.file_id ? "Open file" : "Details"}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleView(doc)}
+                    title={
+                      doc.storage_url
+                        ? `Open stored file from ${doc.storage_bucket ?? "Supabase Storage"}`
+                        : doc.file_id
+                        ? "Open the stored file"
+                        : "Inspect database record"
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-xs font-semibold text-[#111312] hover:border-[#1B4332] transition"
+                  >
+                    <Eye className="h-3.5 w-3.5 text-[#5A574F]" />
+                    {doc.storage_url || doc.file_id ? "Open file" : "Details"}
+                  </button>
+                  {onDeleteVaultDoc && (
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteVaultDoc(doc.id)}
+                      title="Delete record from database"
+                      aria-label={`Delete ${doc.title}`}
+                      className="inline-flex min-h-[36px] w-9 items-center justify-center rounded-full border border-[#E2DACB] bg-[#FAF7F0] text-[#5A574F] hover:border-[#B93829] hover:text-[#B93829] transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {doc.expiry_date &&
@@ -1357,7 +1445,7 @@ export default function MasterVaultView({
                       onClick={() => pickFileFor(doc.doc_type)}
                       className="min-h-[36px] rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#5A574F] hover:text-[#111312] hover:border-[#1B4332] transition"
                     >
-                      {doc.file_id ? "Replace" : "Upload real file"}
+                      {doc.storage_url || doc.file_id ? "Replace" : "Upload file"}
                     </button>
                   )}
                 </div>
@@ -1367,8 +1455,59 @@ export default function MasterVaultView({
         })}
 
         {filteredDocs.length === 0 && (
-          <div className="md:col-span-2 lg:col-span-3 rounded-2xl border border-[#E2DACB] bg-[#FDFBF7] p-8 text-center text-xs text-[#5A574F]">
-            No Vault documents match the current filter.
+          <div className="md:col-span-2 lg:col-span-3 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-8 text-center space-y-3">
+            {vaultLoading ? (
+              <div className="flex items-center justify-center gap-2 text-xs text-[#5A574F]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#1B4332]" />
+                Loading Master Vault documents from Supabase database…
+              </div>
+            ) : vaultDocs.length === 0 ? (
+              <>
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EFE8DC] text-[#1B4332]">
+                  <Database className="h-5 w-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display text-lg font-semibold text-[#111312]">
+                    No documents in database yet
+                  </h3>
+                  <p className="mx-auto max-w-md text-xs text-[#5A574F]">
+                    Master Vault displays only certificates stored in Supabase (`gem_ready.vault_documents` + `gem-vault` Storage bucket). Upload a license image or PDF above, or load the 6 generated sample PDFs into your database.
+                  </p>
+                </div>
+                {onSeedSampleVault && syncMode === "database" && (
+                  <button
+                    type="button"
+                    disabled={seedingSamples}
+                    onClick={async () => {
+                      setSeedingSamples(true);
+                      try {
+                        await onSeedSampleVault();
+                        showToast("Loaded 6 sample PDFs from Supabase Storage (`gem-vault`) into database.");
+                      } finally {
+                        setSeedingSamples(false);
+                      }
+                    }}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1B4332] px-5 py-2 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:opacity-60"
+                  >
+                    {seedingSamples ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Loading from Supabase Storage…
+                      </>
+                    ) : (
+                      <>
+                        <Database className="h-3.5 w-3.5" />
+                        Load 6 Sample PDFs from Storage Bucket into DB
+                      </>
+                    )}
+                  </button>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-[#5A574F]">
+                No Vault documents match the current filter.
+              </p>
+            )}
           </div>
         )}
       </section>

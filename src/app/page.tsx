@@ -48,11 +48,14 @@ import {
 } from "@/lib/storage";
 import {
   deleteRemoteWorkspace,
+  deleteVaultDocInDb,
   fetchAuditRuns,
   fetchCatalog,
+  fetchVaultFromDb,
   fetchWorkspace,
   postAuditRun,
   pushWorkspace,
+  seedVaultInDb,
   workspaceId,
   type SyncMode,
 } from "@/lib/sync";
@@ -84,8 +87,9 @@ export default function GemReadyPage() {
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
   const [company, setCompany] = useState<CompanyProfile>(INITIAL_COMPANY);
-  const [vaultDocs, setVaultDocs] =
-    useState<VaultDocument[]>(INITIAL_VAULT_DOCS);
+  // Strictly populated from the database (Supabase / SQLite); starts empty until loaded.
+  const [vaultDocs, setVaultDocs] = useState<VaultDocument[]>([]);
+  const [vaultLoading, setVaultLoading] = useState<boolean>(true);
   const [highlightedVaultDoc, setHighlightedVaultDoc] =
     useState<DocType | null>(null);
 
@@ -166,7 +170,7 @@ export default function GemReadyPage() {
 
   const applySaved = (saved: Partial<SavedState>, sampleList = catalogTenders) => {
     if (saved.company) setCompany({ ...INITIAL_COMPANY, ...saved.company });
-    setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
+    setVaultDocs(saved.vaultDocs ?? []);
     setUploadedTenders(saved.uploadedTenders ?? []);
     setGeneratedTenderIds(saved.generatedTenderIds ?? {});
     if (saved.unlockedTenderIds) setUnlockedTenderIds(saved.unlockedTenderIds);
@@ -180,11 +184,10 @@ export default function GemReadyPage() {
     }
   };
 
-  // Load saved state + DB catalog once, on the client: browser first, then Supabase if newer
+  // Load saved state + DB catalog + DB Vault strictly from Supabase / SQLite
   useEffect(() => {
     const saved = loadState();
     if (saved) {
-      // An order saved by the first Payment tab (one order, its own key) moves into the order list.
       if (!saved.orders?.length) {
         try {
           const legacy = window.localStorage.getItem("gem-ready:payment-order:v1");
@@ -193,31 +196,35 @@ export default function GemReadyPage() {
           // ignore a broken legacy record
         }
       }
-      applySaved(saved);
+      // Hydrate non-vault workspace state immediately; Vault waits strictly for database extract
+      applySaved({ ...saved, vaultDocs: [] });
     }
     setHydrated(true);
     const localSavedAt = saved?.savedAt ?? "";
 
     fetchCatalog().then((catRes) => {
       const cat = catRes?.catalog;
-      if (!cat) return;
-      const samples = cat.sampleTenders?.length ? cat.sampleTenders : SAMPLE_TENDERS;
-      if (cat.sampleTenders?.length) setCatalogTenders(cat.sampleTenders);
-      if (!saved) {
-        if (cat.initialCompany) setCompany(cat.initialCompany);
-        if (cat.initialVaultDocs?.length) setVaultDocs(cat.initialVaultDocs);
-      }
-      fetchWorkspace().then((r) => {
+      const samples = cat?.sampleTenders?.length ? cat.sampleTenders : SAMPLE_TENDERS;
+      if (cat?.sampleTenders?.length) setCatalogTenders(cat.sampleTenders);
+      if (!saved && cat?.initialCompany) setCompany(cat.initialCompany);
+
+      fetchWorkspace().then(async (r) => {
         if (r.mode !== "database") {
           setSyncMode(r.mode);
+          setVaultLoading(false);
           return;
         }
-        if (r.state && r.state.savedAt > localSavedAt) applySaved(r.state, samples);
-        else if (!r.state && !saved) {
-          if (cat.initialCompany) setCompany(cat.initialCompany);
-          if (cat.initialVaultDocs?.length) setVaultDocs(cat.initialVaultDocs);
+        if (r.state && r.state.savedAt > localSavedAt) {
+          applySaved(r.state, samples);
+        } else if (!r.state && !saved && cat?.initialCompany) {
+          setCompany(cat.initialCompany);
+        }
+        const dbVault = await fetchVaultFromDb();
+        if (dbVault) {
+          setVaultDocs(dbVault.docs);
         }
         setSyncMode("database");
+        setVaultLoading(false);
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -225,7 +232,7 @@ export default function GemReadyPage() {
 
   // Save on every change: to this browser at once, and to the database half a second later
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || vaultLoading) return;
     const savedAt = new Date().toISOString();
     const state = {
       company,
@@ -499,15 +506,34 @@ export default function GemReadyPage() {
     );
   };
 
+  const handleSeedSampleVault = async () => {
+    const docs = await seedVaultInDb();
+    if (docs) {
+      setVaultDocs(docs);
+      setSyncMode("database");
+    }
+  };
+
+  const handleDeleteVaultDoc = async (docId: string) => {
+    if (syncMode === "database") {
+      const docs = await deleteVaultDocInDb(docId);
+      if (docs) {
+        setVaultDocs(docs);
+        return;
+      }
+    }
+    setVaultDocs((prev) => prev.filter((d) => d.id !== docId));
+  };
+
   const handleResetDemo = async () => {
-    if (!window.confirm("Remove your uploads, orders and edits from this browser and the app's database, and restore the demo data?")) return;
+    if (!window.confirm("Remove your uploads, orders and edits from this browser and the app's database?")) return;
     clearState();
     await clearFiles().catch(() => undefined);
     await deleteRemoteWorkspace();
     setOrders([]);
     setAuditRuns([]);
     setCompany(INITIAL_COMPANY);
-    setVaultDocs(INITIAL_VAULT_DOCS);
+    setVaultDocs([]);
     setUploadedTenders([]);
     setGeneratedTenderIds({});
     handleResetLocks();
@@ -1135,6 +1161,10 @@ export default function GemReadyPage() {
             onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             onUpdateVaultDoc={handleUpdateVaultDoc}
+            onDeleteVaultDoc={handleDeleteVaultDoc}
+            onSeedSampleVault={handleSeedSampleVault}
+            vaultLoading={vaultLoading}
+            syncMode={syncMode}
             tender={activeTender}
             report={auditReport}
             searchQuery={searchQuery}

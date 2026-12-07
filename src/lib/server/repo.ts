@@ -147,6 +147,11 @@ const MIGRATIONS: string[] = [
      source_title TEXT NOT NULL,
      source_url TEXT NOT NULL
    );`,
+  `ALTER TABLE vault_documents ADD COLUMN storage_bucket TEXT;
+   ALTER TABLE vault_documents ADD COLUMN storage_path TEXT;
+   ALTER TABLE vault_documents ADD COLUMN mime_type TEXT;
+   ALTER TABLE vault_documents ADD COLUMN file_size_kb INTEGER;
+   ALTER TABLE vault_documents ADD COLUMN extracted_text TEXT;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -253,9 +258,27 @@ export function saveWorkspace(db: DatabaseSync, ws: string, s: WorkspaceState): 
     }
     if (s.proUnlocked) bu.run(ws, "__pro__", "pro_1999", 1999, now);
     const vd = db.prepare(
-      "INSERT INTO vault_documents (workspace_id, id, doc_type, title, issue_date, expiry_date, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      `INSERT INTO vault_documents
+       (workspace_id, id, doc_type, title, issue_date, expiry_date, storage_bucket, storage_path, mime_type, file_size_kb, extracted_text, data, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
-    for (const d of s.vaultDocs) vd.run(ws, v(d.id), v(d.doc_type), v(d.title), v(d.issue_date), v(d.expiry_date), JSON.stringify(d), now);
+    for (const d of s.vaultDocs) {
+      vd.run(
+        ws,
+        v(d.id),
+        v(d.doc_type),
+        v(d.title),
+        v(d.issue_date),
+        v(d.expiry_date),
+        v(d.storage_bucket),
+        v(d.storage_path),
+        v(d.mime),
+        v(d.file_size_kb),
+        v(d.extracted_text),
+        JSON.stringify(d),
+        now
+      );
+    }
     const td = db.prepare(
       "INSERT INTO tenders (workspace_id, id, gem_bid_number, buyer_name, bid_end_date, file_name, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     );
@@ -369,4 +392,36 @@ export function loadCatalog(db: DatabaseSync): CatalogData | null {
     })),
     sources: Object.fromEntries(srcRows.map((s) => [s.key, { t: s.title, u: s.url }])),
   };
+}
+
+export function listVaultDocs(db: DatabaseSync, ws: string): VaultDocument[] {
+  return (db.prepare("SELECT data FROM vault_documents WHERE workspace_id = ? ORDER BY rowid").all(ws) as { data: string }[]).map((r) =>
+    parse<VaultDocument>(r.data)
+  );
+}
+
+export function deleteVaultDoc(db: DatabaseSync, ws: string, docId: string): VaultDocument | null {
+  const row = db.prepare("SELECT data FROM vault_documents WHERE workspace_id = ? AND id = ?").get(ws, docId) as { data: string } | undefined;
+  db.prepare("DELETE FROM vault_documents WHERE workspace_id = ? AND id = ?").run(ws, docId);
+  return row ? parse<VaultDocument>(row.data) : null;
+}
+
+export function seedVaultDocs(db: DatabaseSync, ws: string, fallbackCompany: CompanyProfile, sampleDocs: VaultDocument[]): VaultDocument[] {
+  const now = new Date().toISOString();
+  const cat = loadCatalog(db);
+  const docs = cat?.initialVaultDocs?.length ? cat.initialVaultDocs : sampleDocs;
+  const company = cat?.initialCompany ?? fallbackCompany;
+  const existing = loadWorkspace(db, ws);
+  saveWorkspace(db, ws, {
+    company: existing?.company ?? company,
+    vaultDocs: docs,
+    uploadedTenders: existing?.uploadedTenders ?? [],
+    generatedTenderIds: existing?.generatedTenderIds ?? {},
+    unlockedTenderIds: existing?.unlockedTenderIds ?? {},
+    proUnlocked: existing?.proUnlocked ?? false,
+    selectedTenderId: existing?.selectedTenderId,
+    orders: existing?.orders ?? [],
+    savedAt: now,
+  });
+  return listVaultDocs(db, ws);
 }
