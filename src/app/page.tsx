@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ShieldCheck,
   FolderLock,
@@ -20,7 +21,16 @@ import {
   RotateCcw,
   IndianRupee,
   Database,
+  Users,
+  LogOut,
+  Loader2,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import {
+  ROLE_LABELS,
+  hasPermission,
+  type MembershipSummary,
+} from "@/lib/rbac";
 import {
   INITIAL_COMPANY,
   INITIAL_VAULT_DOCS,
@@ -51,14 +61,18 @@ import {
   deleteVaultDocInDb,
   fetchAuditRuns,
   fetchCatalog,
+  fetchMe,
   fetchVaultFromDb,
   fetchWorkspace,
   postAuditRun,
   pushWorkspace,
   seedVaultInDb,
+  setActiveCompanyId,
   workspaceId,
+  type MePayload,
   type SyncMode,
 } from "@/lib/sync";
+import TeamAccessView from "@/components/TeamAccessView";
 import type { AuditRun } from "@/lib/server/repo";
 import type { PaymentOrder } from "@/lib/paymentGuard";
 import ComplianceMatrix, {
@@ -71,7 +85,7 @@ import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
 import PaymentGuardView from "@/components/PaymentGuardView";
 
-type ActiveTab = "audit" | "vault" | "packet" | "intake" | "payment";
+type ActiveTab = "audit" | "vault" | "packet" | "intake" | "payment" | "team";
 
 const LANG_OPTIONS: { code: Language; label: string }[] = [
   { code: "en", label: "EN" },
@@ -80,7 +94,12 @@ const LANG_OPTIONS: { code: Language; label: string }[] = [
 ];
 
 export default function GemReadyPage() {
-  // Saved data lives in this browser only, so render after it has been read on the client.
+  const router = useRouter();
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<MePayload["user"] | null>(null);
+  const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
+  const [activeMembership, setActiveMembership] = useState<MembershipSummary | null>(null);
+
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
   const [mobilePdfDrawerOpen, setMobilePdfDrawerOpen] = useState(false);
@@ -184,55 +203,99 @@ export default function GemReadyPage() {
     }
   };
 
-  // Load saved state + DB catalog + DB Vault strictly from Supabase / SQLite
-  useEffect(() => {
-    const saved = loadState();
-    if (saved) {
-      if (!saved.orders?.length) {
-        try {
-          const legacy = window.localStorage.getItem("gem-ready:payment-order:v1");
-          if (legacy) saved.orders = [{ ...(JSON.parse(legacy) as PaymentOrder), id: "order-legacy", sample: false }];
-        } catch {
-          // ignore a broken legacy record
-        }
-      }
-      // Hydrate non-vault workspace state immediately; Vault waits strictly for database extract
-      applySaved({ ...saved, vaultDocs: [] });
-    }
-    setHydrated(true);
-    const localSavedAt = saved?.savedAt ?? "";
+  const skipInitialSaveRef = useRef(false);
 
-    fetchCatalog().then((catRes) => {
+  // Verify authenticated Supabase session + active company, then hydrate strictly from database
+  useEffect(() => {
+    let cancelled = false;
+
+    const bootstrap = async () => {
+      const me = await fetchMe();
+      if (cancelled) return;
+
+      if (me.status === "unauthenticated") {
+        setActiveCompanyId(null);
+        router.replace("/login");
+        return;
+      }
+
+      if (me.status !== "ok") {
+        setSyncMode("error");
+        setVaultLoading(false);
+        setAuthChecking(false);
+        return;
+      }
+
+      if (!me.data.activeMembership || me.data.memberships.length === 0) {
+        setActiveCompanyId(null);
+        router.replace("/onboarding");
+        return;
+      }
+
+      setAuthUser(me.data.user);
+      setMemberships(me.data.memberships);
+      setActiveMembership(me.data.activeMembership);
+      setActiveCompanyId(me.data.activeMembership.companyId);
+
+      const [catRes, wsRes] = await Promise.all([fetchCatalog(), fetchWorkspace()]);
+      if (cancelled) return;
+
+      if (wsRes.mode === "unauthorized") {
+        setActiveCompanyId(null);
+        router.replace("/login");
+        return;
+      }
+
       const cat = catRes?.catalog;
       const samples = cat?.sampleTenders?.length ? cat.sampleTenders : SAMPLE_TENDERS;
       if (cat?.sampleTenders?.length) setCatalogTenders(cat.sampleTenders);
-      if (!saved && cat?.initialCompany) setCompany(cat.initialCompany);
 
-      fetchWorkspace().then(async (r) => {
-        if (r.mode !== "database") {
-          setSyncMode(r.mode);
-          setVaultLoading(false);
-          return;
-        }
-        if (r.state && r.state.savedAt > localSavedAt) {
-          applySaved(r.state, samples);
-        } else if (!r.state && !saved && cat?.initialCompany) {
+      if (wsRes.mode === "database") {
+        if (wsRes.state) {
+          applySaved(wsRes.state, samples);
+        } else if (cat?.initialCompany) {
           setCompany(cat.initialCompany);
         }
+
         const dbVault = await fetchVaultFromDb();
+        if (cancelled) return;
         if (dbVault) {
           setVaultDocs(dbVault.docs);
         }
         setSyncMode("database");
-        setVaultLoading(false);
-      });
-    });
+      } else {
+        const saved = loadState();
+        const localMatchesRemote =
+          Boolean(saved?.company?.legal_name) &&
+          saved?.company?.legal_name === me.data.activeMembership.companyName;
+        if (localMatchesRemote && saved) {
+          applySaved({ ...saved, vaultDocs: [] }, samples);
+        } else if (cat?.initialCompany) {
+          setCompany(cat.initialCompany);
+        }
+        setSyncMode(wsRes.mode);
+      }
+
+      skipInitialSaveRef.current = true;
+      setHydrated(true);
+      setVaultLoading(false);
+      setAuthChecking(false);
+    };
+
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Save on every change: to this browser at once, and to the database half a second later
+  // Save on every change: to this browser cache and to the company-scoped database
   useEffect(() => {
-    if (!hydrated || vaultLoading) return;
+    if (authChecking || !activeMembership || !hydrated || vaultLoading) return;
+    if (skipInitialSaveRef.current) {
+      skipInitialSaveRef.current = false;
+      return;
+    }
     const savedAt = new Date().toISOString();
     const state = {
       company,
@@ -249,13 +312,22 @@ export default function GemReadyPage() {
     if (syncMode !== "database") return;
     if (pushTimer.current) clearTimeout(pushTimer.current);
     pushTimer.current = setTimeout(() => {
-      pushWorkspace(state).then((ok) => {
-        if (ok) setLastSyncedAt(savedAt);
-        else setSyncMode("error");
+      pushWorkspace(state).then((res) => {
+        if (res.ok) {
+          setLastSyncedAt(savedAt);
+        } else if (res.status === 401) {
+          setActiveCompanyId(null);
+          router.replace("/login");
+        } else if (res.status !== 403) {
+          setSyncMode("error");
+        }
       });
     }, 500);
   }, [
+    authChecking,
+    activeMembership,
     hydrated,
+    vaultLoading,
     syncMode,
     company,
     vaultDocs,
@@ -265,6 +337,7 @@ export default function GemReadyPage() {
     proUnlocked,
     selectedTenderId,
     orders,
+    router,
   ]);
 
   const [archModalOpen, setArchModalOpen] = useState(false);
@@ -543,6 +616,25 @@ export default function GemReadyPage() {
     setActiveTab("audit");
   };
 
+  const canUnlockBids = hasPermission(activeMembership, "audit:unlock");
+  const canDeleteVault = hasPermission(activeMembership, "vault:delete");
+  const canWriteVault = hasPermission(activeMembership, "vault:write");
+  const canDeleteCompany = hasPermission(activeMembership, "company:delete");
+
+  const handleSignOut = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    setActiveCompanyId(null);
+    router.replace("/login");
+    router.refresh();
+  };
+
+  const handleSwitchCompany = async (companyId: string) => {
+    setActiveCompanyId(companyId);
+    setAccountOpen(false);
+    window.location.reload();
+  };
+
   const vaultAlerts = useMemo(() => {
     const items: {
       id: string;
@@ -615,6 +707,12 @@ export default function GemReadyPage() {
       tooltip: "After you win: payment clocks, interest owed and what to do",
       icon: IndianRupee,
     },
+    {
+      id: "team",
+      label: "Team",
+      tooltip: "Company subroles, member access, and security logs",
+      icon: Users,
+    },
   ];
 
   const switchTab = (tab: ActiveTab) => {
@@ -644,10 +742,40 @@ export default function GemReadyPage() {
     switchTab("packet");
   };
 
-  if (!hydrated) {
+  if (!authChecking && !activeMembership) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAF7F0] text-xs text-[#5A574F]">
-        Loading GeM-Ready…
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF7F0] px-6 text-center">
+        <div className="max-w-sm rounded-2xl border border-[#D8D0C0] bg-[#FDFBF7] p-6 shadow-sm">
+          <p className="font-serif text-xl text-[#1B4332]">Session check interrupted</p>
+          <p className="mt-2 text-xs leading-relaxed text-[#5A574F]">
+            We could not verify your company workspace session. Please retry or sign in again.
+          </p>
+          <div className="mt-4 flex items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-lg border border-[#D8D0C0] bg-white px-3.5 py-2 text-xs font-medium text-[#202422] hover:bg-[#FAF7F0]"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => router.replace("/login")}
+              className="rounded-lg bg-[#1B4332] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#143326]"
+            >
+              Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authChecking || !hydrated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center gap-2 bg-[#FAF7F0] text-xs text-[#5A574F]">
+        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#1B4332]/25 border-t-[#1B4332]" />
+        Verifying session…
       </div>
     );
   }
@@ -928,16 +1056,26 @@ export default function GemReadyPage() {
                 className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1 pl-1.5 pr-3 text-xs font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
               >
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1B4332] text-[10px] font-bold text-[#FAF7F0]">
-                  SL
+                  {(activeMembership?.companyName ?? company.legal_name)
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")
+                    .toUpperCase() || "GR"}
                 </span>
                 <span className="hidden md:inline max-w-[140px] truncate">
                   {company.legal_name.split(" ").slice(0, 2).join(" ")}
                 </span>
+                {activeMembership && (
+                  <span className="hidden xl:inline rounded-full bg-[#EBF5EF] border border-[#B7DFC7] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
+                    {ROLE_LABELS[activeMembership.role]}
+                  </span>
+                )}
                 <ChevronDown className="h-3.5 w-3.5 text-[#5A574F]" />
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 z-50 w-72 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3.5 shadow-xl space-y-3">
+                <div className="absolute right-0 mt-2 z-50 w-76 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3.5 shadow-xl space-y-3">
                   <div className="flex items-start gap-2.5">
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFE8DC] text-[#1B4332] shrink-0">
                       <Building2 className="h-4 w-4" />
@@ -947,13 +1085,35 @@ export default function GemReadyPage() {
                         {company.legal_name}
                       </div>
                       <div className="text-[11px] text-[#5A574F] tabular-nums-ui">
-                        {company.seller_type === "manufacturer"
-                          ? "MSE OEM Manufacturer"
-                          : "Trader / Reseller"}{" "}
-                        · PAN {company.pan}
+                        {authUser?.email ?? ""}
+                      </div>
+                      <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#EBF5EF] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
+                        {activeMembership ? ROLE_LABELS[activeMembership.role] : "Member"} · PAN {company.pan}
                       </div>
                     </div>
                   </div>
+                  {memberships.length > 1 && (
+                    <div className="border-t border-[#EFE8DC] pt-2 space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
+                        Switch Company
+                      </div>
+                      {memberships.map((m) => (
+                        <button
+                          key={m.companyId}
+                          type="button"
+                          onClick={() => void handleSwitchCompany(m.companyId)}
+                          className={`w-full rounded-xl px-2.5 py-1.5 text-left text-xs transition flex items-center justify-between ${
+                            m.companyId === activeMembership?.companyId
+                              ? "bg-[#EBF5EF] font-semibold text-[#1B4332]"
+                              : "hover:bg-[#EFE8DC] text-[#111312]"
+                          }`}
+                        >
+                          <span className="truncate">{m.companyName}</span>
+                          <span className="text-[10px] opacity-75">{ROLE_LABELS[m.role]}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="border-t border-[#EFE8DC] pt-2 space-y-1.5 text-[11px] text-[#5A574F]">
                     <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
                       <Database className="h-3.5 w-3.5 text-[#1B4332]" />
@@ -997,6 +1157,16 @@ export default function GemReadyPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        switchTab("team");
+                        setAccountOpen(false);
+                      }}
+                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+                    >
+                      Team &amp; Subroles
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
                         setArchModalOpen(true);
                         setAccountOpen(false);
                       }}
@@ -1004,23 +1174,35 @@ export default function GemReadyPage() {
                     >
                       How it works
                     </button>
+                    {canDeleteCompany && (
+                      <button
+                        type="button"
+                        onClick={handleResetDemo}
+                        className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset workspace data
+                      </button>
+                    )}
+                    {canUnlockBids && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleResetLocks();
+                          setAccountOpen(false);
+                        }}
+                        className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                      >
+                        Reset Demo Locks
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={handleResetDemo}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                      onClick={() => void handleSignOut()}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Reset to demo data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleResetLocks();
-                        setAccountOpen(false);
-                      }}
-                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
-                    >
-                      Reset Demo Locks
+                      <LogOut className="h-3.5 w-3.5" />
+                      Sign Out
                     </button>
                   </div>
                 </div>
@@ -1161,8 +1343,8 @@ export default function GemReadyPage() {
             onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             onUpdateVaultDoc={handleUpdateVaultDoc}
-            onDeleteVaultDoc={handleDeleteVaultDoc}
-            onSeedSampleVault={handleSeedSampleVault}
+            onDeleteVaultDoc={canDeleteVault ? handleDeleteVaultDoc : undefined}
+            onSeedSampleVault={canWriteVault ? handleSeedSampleVault : undefined}
             vaultLoading={vaultLoading}
             syncMode={syncMode}
             tender={activeTender}
@@ -1275,6 +1457,10 @@ export default function GemReadyPage() {
             }}
           />
         )}
+
+        {activeTab === "team" && activeMembership && (
+          <TeamAccessView membership={activeMembership} />
+        )}
       </main>
 
       {/* Mobile Floating Capsule Dock (hidden when PDF drawer is open) */}
@@ -1283,7 +1469,7 @@ export default function GemReadyPage() {
           aria-label="Mobile Navigation"
           className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
         >
-          <div className="grid grid-cols-5 gap-0.5">
+          <div className="grid grid-cols-6 gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
