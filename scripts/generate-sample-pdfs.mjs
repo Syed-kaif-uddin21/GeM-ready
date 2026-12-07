@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+// Builds the two demo bids in public/samples/. They are made up for the prototype:
+// every page says so in its header and footer. The organisation names are only there
+// to look like a real GeM bid; neither organisation issued these documents.
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 function wrapText(text, maxChars = 88) {
@@ -28,7 +31,7 @@ function drawHeaderFooter(page, font, boldFont, bidNumber, buyerShort, pageNum, 
     height: 28,
     color: isAtc ? rgb(0.49, 0.11, 0.11) : rgb(0.06, 0.12, 0.24),
   });
-  page.drawText("GOVERNMENT e-MARKETPLACE (GeM)  |  " + (isAtc ? "BUYER ADDED ATC" : "BID DOCUMENT"), {
+  page.drawText("SAMPLE FOR DEMO - NOT A REAL GeM BID  |  " + (isAtc ? "BUYER ADDED ATC" : "BID DOCUMENT"), {
     x: 46,
     y: height - 44,
     size: 9,
@@ -50,7 +53,7 @@ function drawHeaderFooter(page, font, boldFont, bidNumber, buyerShort, pageNum, 
     thickness: 0.75,
     color: rgb(0.8, 0.84, 0.89),
   });
-  page.drawText(`${buyerShort}  •  Confidential Tender Document`, {
+  page.drawText(`Made-up sample for the GeM-Ready demo. Not issued by ${buyerShort} or GeM.`, {
     x: 36,
     y: 28,
     size: 8,

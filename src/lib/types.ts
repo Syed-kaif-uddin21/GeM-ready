@@ -30,6 +30,8 @@ export interface CompanyProfile {
   signatory_designation: string;
   registered_address: string;
   phone: string;
+  /** Local content % of the offered goods, used for the Make in India declaration class. */
+  local_content_pct?: number;
 }
 
 export interface VaultDocument {
@@ -47,7 +49,31 @@ export interface VaultDocument {
   extracted_pan?: string;
   extracted_gstin?: string;
   extracted_nic_codes?: string[];
+  /** Average turnover read from a CA certificate, in lakhs. */
+  turnover_lakhs?: number;
+  /** Buyer named on a work order. */
+  buyer_name?: string;
+  /** Udyam: Micro / Small / Medium, and Manufacturing / Services / Trading, as read from the certificate. */
+  enterprise_type?: string;
+  major_activity?: string;
+  /** Key of the real file in this browser's file store (IndexedDB). Absent for demo records. */
+  file_id?: string;
+  mime?: string;
+  verified_on?: string; // YYYY-MM-DD
 }
+
+/** Requirement values that could not be found in an uploaded bid PDF. Rules on them show VERIFY. */
+export type TenderFieldKey =
+  | "bid_end_date"
+  | "bid_validity_days"
+  | "min_turnover_lakhs"
+  | "min_experience_years"
+  | "min_single_work_order_lakhs"
+  | "emd_amount_inr"
+  | "mandatory_declarations"
+  | "packet_sequence";
+
+export type PacketItemSource = "generated" | "vault" | "manual";
 
 export interface TenderClauseRef {
   source_page: number;
@@ -80,10 +106,34 @@ export interface TenderSpec {
   packet_sequence: {
     order: number;
     label: string;
-    source_type: "generated" | "vault";
+    source_type: PacketItemSource;
     doc_type?: DocType;
     declaration_id?: string;
   }[];
+  /** "sample" = hand-made demo tender; "pdf" = read from a PDF by tenderExtractor. */
+  source?: "sample" | "pdf";
+  file_name?: string;
+  /** Key of the uploaded bid PDF in this browser's file store. */
+  pdf_file_id?: string;
+  unknown_fields?: TenderFieldKey[];
+  /** GeM "MSE Exemption for Years of Experience and Turnover: Yes". */
+  mse_exempt_turnover_experience?: boolean;
+  max_packet_mb?: number;
+  extraction_notes?: string[];
+  /** Minimum average turnover asked of the OEM (GeM field "OEM Average Turnover"). */
+  oem_min_turnover_lakhs?: number;
+  /** Performance security after winning: % of order value (0 = not required) and months held. */
+  epbg_pct?: number;
+  epbg_months?: number;
+  mse_purchase_preference?: { l1_plus_pct: number | null; max_qty_pct: number | null; page: number };
+  mii_purchase_preference?: { l1_plus_pct: number | null; max_qty_pct: number | null; page: number };
+  /** GeM's "Document required from seller" list. */
+  docs_required?: string[];
+  bid_type?: string;
+  /** Past orders asked as % of the estimated bid value (one order / two / three), with its page. */
+  past_order_pct?: { single: number; two: number | null; three: number | null; page: number };
+  /** Where the packet order came from: the bid's own list, GeM's document list, or a standard order. */
+  packet_order_source?: "bid" | "gem_list" | "standard";
   clauses: {
     identity_pan_gst: TenderClauseRef;
     udyam_nic: TenderClauseRef;

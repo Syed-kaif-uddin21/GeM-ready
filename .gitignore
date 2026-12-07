@@ -3,5 +3,9 @@ node_modules/
 out/
 dist/
 .env*
+!.env.example
 *.log
 tsconfig.tsbuildinfo
+
+# Local SQLite database (feature/database)
+data/

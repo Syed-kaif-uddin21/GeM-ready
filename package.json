@@ -1,23 +1,29 @@
 {
   "name": "gem-ready",
   "version": "1.0.0",
-  "description": "GeM-Ready: Decoupled MSME GeM Bid & ATC Pre-Flight Compliance Engine Prototype",
+  "description": "GeM-Ready: pre-bid compliance check and bid packet builder for small sellers on GeM (prototype)",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --no-warnings --test \"tests/*.test.mjs\"",
+    "samples": "node scripts/generate-sample-pdfs.mjs",
+    "db:connect": "node --no-warnings scripts/connect-db.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.87.0",
     "next": "^16.5.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
+    "postgres": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

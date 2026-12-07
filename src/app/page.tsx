@@ -17,6 +17,9 @@ import {
   X,
   ChevronDown,
   Lock,
+  RotateCcw,
+  IndianRupee,
+  Database,
 } from "lucide-react";
 import {
   INITIAL_COMPANY,
@@ -34,6 +37,26 @@ import {
   TenderSpec,
   VaultDocument,
 } from "@/lib/types";
+import {
+  clearFiles,
+  clearState,
+  getFile,
+  loadState,
+  putFile,
+  saveState,
+  type SavedState,
+} from "@/lib/storage";
+import {
+  deleteRemoteWorkspace,
+  fetchAuditRuns,
+  fetchWorkspace,
+  postAuditRun,
+  pushWorkspace,
+  workspaceId,
+  type SyncMode,
+} from "@/lib/sync";
+import type { AuditRun } from "@/lib/server/repo";
+import type { PaymentOrder } from "@/lib/paymentGuard";
 import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
@@ -42,8 +65,9 @@ import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
+import PaymentGuardView from "@/components/PaymentGuardView";
 
-type ActiveTab = "audit" | "vault" | "packet" | "intake";
+type ActiveTab = "audit" | "vault" | "packet" | "intake" | "payment";
 
 const LANG_OPTIONS: { code: Language; label: string }[] = [
   { code: "en", label: "EN" },
@@ -52,6 +76,8 @@ const LANG_OPTIONS: { code: Language; label: string }[] = [
 ];
 
 export default function GemReadyPage() {
+  // Saved data lives in this browser only, so render after it has been read on the client.
+  const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
   const [mobilePdfDrawerOpen, setMobilePdfDrawerOpen] = useState(false);
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -65,10 +91,14 @@ export default function GemReadyPage() {
   const [selectedTenderId, setSelectedTenderId] = useState<string>(
     SAMPLE_TENDERS[0].id
   );
+  // Tenders read from PDFs the seller uploaded (New Bid)
   const [uploadedTenders, setUploadedTenders] = useState<TenderSpec[]>([]);
-  const [customPdfsByTender, setCustomPdfsByTender] = useState<
-    Record<string, { bytes: Uint8Array; fileName: string }>
-  >({});
+  // Bytes of the active tender's PDF when it is an upload (kept in IndexedDB)
+  const [activePdf, setActivePdf] = useState<{
+    tenderId: string;
+    bytes: Uint8Array;
+    fileName: string;
+  } | null>(null);
 
   // Per-bid permanent unlock state (persisted in browser localStorage)
   const [unlockedTenderIds, setUnlockedTenderIds] = useState<
@@ -123,6 +153,72 @@ export default function GemReadyPage() {
     Record<string, boolean>
   >({});
 
+  // Orders tracked in the Payment tab
+  const [orders, setOrders] = useState<PaymentOrder[]>([]);
+  // Where records are saved: the app's database, or this browser only
+  const [syncMode, setSyncMode] = useState<SyncMode>("checking");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [auditRuns, setAuditRuns] = useState<AuditRun[]>([]);
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applySaved = (saved: Partial<SavedState>) => {
+    if (saved.company) setCompany({ ...INITIAL_COMPANY, ...saved.company });
+    setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
+    setUploadedTenders(saved.uploadedTenders ?? []);
+    setGeneratedTenderIds(saved.generatedTenderIds ?? {});
+    setOrders(saved.orders ?? []);
+    const all = [...SAMPLE_TENDERS, ...(saved.uploadedTenders ?? [])];
+    if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
+      setSelectedTenderId(saved.selectedTenderId);
+      setTargetPage(1);
+      setActiveRuleId(null);
+    }
+  };
+
+  // Load saved state once, on the client: browser first, then the database if it holds a newer copy
+  useEffect(() => {
+    const saved = loadState();
+    if (saved) {
+      // An order saved by the first Payment tab (one order, its own key) moves into the order list.
+      if (!saved.orders?.length) {
+        try {
+          const legacy = window.localStorage.getItem("gem-ready:payment-order:v1");
+          if (legacy) saved.orders = [{ ...(JSON.parse(legacy) as PaymentOrder), id: "order-legacy", sample: false }];
+        } catch {
+          // ignore a broken legacy record
+        }
+      }
+      applySaved(saved);
+    }
+    setHydrated(true);
+    const localSavedAt = saved?.savedAt ?? "";
+    fetchWorkspace().then((r) => {
+      if (r.mode !== "database") {
+        setSyncMode(r.mode);
+        return;
+      }
+      if (r.state && r.state.savedAt > localSavedAt) applySaved(r.state);
+      setSyncMode("database");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Save on every change: to this browser at once, and to the database half a second later
+  useEffect(() => {
+    if (!hydrated) return;
+    const savedAt = new Date().toISOString();
+    const state = { company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders, savedAt };
+    saveState(state);
+    if (syncMode !== "database") return;
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(() => {
+      pushWorkspace(state).then((ok) => {
+        if (ok) setLastSyncedAt(savedAt);
+        else setSyncMode("error");
+      });
+    }, 500);
+  }, [hydrated, syncMode, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders]);
+
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -170,7 +266,27 @@ export default function GemReadyPage() {
   const isActiveBidUnlocked =
     proUnlocked || Boolean(unlockedTenderIds[activeTender.id]);
 
-  const activeCustomPdf = customPdfsByTender[activeTender.id] ?? null;
+  // Uploaded tender PDFs are stored in IndexedDB; load the bytes for the viewer
+  useEffect(() => {
+    let cancelled = false;
+    const id = activeTender.pdf_file_id;
+    if (!id) {
+      setActivePdf(null);
+      return;
+    }
+    if (activePdf?.tenderId === activeTender.id) return;
+    getFile(id).then((f) => {
+      if (!cancelled && f) {
+        setActivePdf({ tenderId: activeTender.id, bytes: f.bytes, fileName: f.name });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTender.id, activeTender.pdf_file_id, activePdf?.tenderId]);
+
+  const customPdfBytes =
+    activePdf && activePdf.tenderId === activeTender.id ? activePdf.bytes : null;
 
   const auditReport = useMemo(
     () =>
@@ -193,7 +309,7 @@ export default function GemReadyPage() {
           Boolean(generatedTenderIds[t.id])
         );
         const orgShort =
-          t.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
+          t.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ??
           t.buyer_name.split("(")[0].trim();
         const city = t.buyer_location.split(",").pop()?.trim() ?? "";
         return {
@@ -204,6 +320,7 @@ export default function GemReadyPage() {
           days_left: diffDaysISO(REFERENCE_TODAY, t.bid_end_date),
           bid_end_date: t.bid_end_date,
           is_unlocked: proUnlocked || Boolean(unlockedTenderIds[t.id]),
+          from_pdf: t.source === "pdf",
         };
       }),
     [
@@ -236,13 +353,30 @@ export default function GemReadyPage() {
         { page: 41, label: "ATC Override", isAtc: true },
       ];
     }
-    return [
-      { page: 1, label: "Summary" },
-      { page: 5, label: "Turnover" },
-      { page: 11, label: "Statutory" },
-      { page: 18, label: "ATC Sequence", isAtc: true },
-    ];
-  }, [activeTender.id]);
+    if (activeTender.id === "tender-hal-5510384") {
+      return [
+        { page: 1, label: "Summary" },
+        { page: 5, label: "Turnover" },
+        { page: 11, label: "Statutory" },
+        { page: 18, label: "ATC Sequence", isAtc: true },
+      ];
+    }
+    // Tender read from a PDF: bookmark the pages where requirements were found
+    const c = activeTender.clauses;
+    const marks: { page: number; label: string; isAtc?: boolean }[] = [{ page: 1, label: "Summary" }];
+    const add = (ref: typeof c.turnover, label: string) => {
+      if (ref.clause_ref !== "Not found" && !marks.some((m) => m.page === ref.source_page)) {
+        marks.push({ page: ref.source_page, label, isAtc: ref.is_atc_override });
+      }
+    };
+    add(c.turnover, "Turnover");
+    add(c.past_experience, "Experience");
+    add(c.mse_emd_atc, "EMD");
+    add(c.iso_validity, "ISO");
+    add(c.declarations, "Declarations");
+    add(c.packet_order, "Order");
+    return marks.sort((a, b) => a.page - b.page);
+  }, [activeTender]);
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);
@@ -318,8 +452,28 @@ export default function GemReadyPage() {
 
   const handleUpdateVaultDoc = (updated: VaultDocument) => {
     setVaultDocs((prev) =>
-      prev.map((d) => (d.id === updated.id ? updated : d))
+      prev.some((d) => d.id === updated.id)
+        ? prev.map((d) => (d.id === updated.id ? updated : d))
+        : [...prev, updated]
     );
+  };
+
+  const handleResetDemo = async () => {
+    if (!window.confirm("Remove your uploads, orders and edits from this browser and the app's database, and restore the demo data?")) return;
+    clearState();
+    await clearFiles().catch(() => undefined);
+    await deleteRemoteWorkspace();
+    setOrders([]);
+    setAuditRuns([]);
+    setCompany(INITIAL_COMPANY);
+    setVaultDocs(INITIAL_VAULT_DOCS);
+    setUploadedTenders([]);
+    setGeneratedTenderIds({});
+    handleResetLocks();
+    setActivePdf(null);
+    handleSelectTender(SAMPLE_TENDERS[0].id);
+    setAccountOpen(false);
+    setActiveTab("audit");
   };
 
   const vaultAlerts = useMemo(() => {
@@ -388,6 +542,12 @@ export default function GemReadyPage() {
       tooltip: "Assemble ordered technical bid packet",
       icon: PackageCheck,
     },
+    {
+      id: "payment",
+      label: "Payment",
+      tooltip: "After you win: payment clocks, interest owed and what to do",
+      icon: IndianRupee,
+    },
   ];
 
   const switchTab = (tab: ActiveTab) => {
@@ -416,6 +576,14 @@ export default function GemReadyPage() {
     }
     switchTab("packet");
   };
+
+  if (!hydrated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF7F0] text-xs text-[#5A574F]">
+        Loading GeM-Ready…
+      </div>
+    );
+  }
 
   return (
     <div
@@ -567,6 +735,28 @@ export default function GemReadyPage() {
 
           {/* Desktop Right Utilities: Language Switcher + Notifications + Account */}
           <div className="hidden sm:flex items-center gap-2 shrink-0">
+            {/* Where records are saved */}
+            <span
+              title={
+                syncMode === "database"
+                  ? `Saved to the app's SQLite database${lastSyncedAt ? ` (last save ${new Date(lastSyncedAt).toLocaleTimeString("en-IN")})` : ""}. PDFs and certificate files stay in this browser.`
+                  : syncMode === "error"
+                  ? "The database did not accept the last save. Your data is still in this browser."
+                  : syncMode === "checking"
+                  ? "Looking for the app's database"
+                  : "The database is off: everything is saved in this browser only."
+              }
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                syncMode === "database"
+                  ? "border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]"
+                  : syncMode === "error"
+                  ? "border-[#F2CACA] bg-[#FDF2F2] text-[#B93829]"
+                  : "border-[#E2DACB] bg-[#FAF7F0] text-[#5A574F]"
+              }`}
+            >
+              <Database className="h-3.5 w-3.5" />
+              {syncMode === "database" ? "Database" : syncMode === "error" ? "Not saved" : syncMode === "checking" ? "…" : "This browser"}
+            </span>
             {/* Uniform Language Toggle */}
             <div
               className="sand-neo-well inline-flex items-center rounded-full p-0.5"
@@ -666,6 +856,7 @@ export default function GemReadyPage() {
                 onClick={() => {
                   setAccountOpen((o) => !o);
                   setNotifOpen(false);
+                  if (syncMode === "database") fetchAuditRuns().then(setAuditRuns);
                 }}
                 className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1 pl-1.5 pr-3 text-xs font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
               >
@@ -696,6 +887,35 @@ export default function GemReadyPage() {
                       </div>
                     </div>
                   </div>
+                  <div className="border-t border-[#EFE8DC] pt-2 space-y-1.5 text-[11px] text-[#5A574F]">
+                    <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
+                      <Database className="h-3.5 w-3.5 text-[#1B4332]" />
+                      {syncMode === "database" ? "Saved to the app's database" : "Saved in this browser only"}
+                    </div>
+                    <div>
+                      Workspace <span className="tabular-nums-ui">{hydrated ? workspaceId().slice(0, 8) : ""}</span> · {orders.length} order
+                      {orders.length === 1 ? "" : "s"} · {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} read
+                    </div>
+                    {syncMode === "database" && (
+                      <div>
+                        <div className="font-semibold text-[#111312]">Recent audits</div>
+                        {auditRuns.length === 0 ? (
+                          <div>None recorded yet. Each bid you read in New Bid is recorded here.</div>
+                        ) : (
+                          <ul className="mt-0.5 space-y-0.5">
+                            {auditRuns.slice(0, 4).map((r) => (
+                              <li key={r.runAt + r.tenderId} className="flex justify-between gap-2 tabular-nums-ui">
+                                <span className="truncate">{r.gemBidNumber}</span>
+                                <span className="shrink-0">
+                                  {r.passCount} pass · {r.failCount} block · {r.verifyCount} check
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-1">
                     <button
                       type="button"
@@ -715,7 +935,15 @@ export default function GemReadyPage() {
                       }}
                       className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
                     >
-                      System Specification
+                      How it works
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetDemo}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset to demo data
                     </button>
                     <button
                       type="button"
@@ -834,12 +1062,12 @@ export default function GemReadyPage() {
               <div className="hidden lg:block lg:h-full lg:min-h-0 lg:overflow-hidden">
                 <PdfViewerPane
                   pdfUrl={activeTender.pdf_url}
-                  customPdfBytes={activeCustomPdf?.bytes ?? null}
+                  customPdfBytes={customPdfBytes}
                   targetPage={targetPage}
                   onPageChange={setTargetPage}
                   quickBookmarks={quickBookmarks}
                   tenderLabel={
-                    activeCustomPdf?.fileName ?? activeTender.gem_bid_number
+                    activeTender.file_name ?? activeTender.gem_bid_number
                   }
                   isLocked={!isActiveBidUnlocked}
                   onUnlockClick={() => handleUnlockBid("bid_299")}
@@ -888,6 +1116,7 @@ export default function GemReadyPage() {
         {activeTab === "packet" && (
           <PacketBuilderView
             company={company}
+            onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             tender={activeTender}
             report={auditReport}
@@ -919,50 +1148,59 @@ export default function GemReadyPage() {
           />
         )}
 
+        {activeTab === "payment" && (
+          <PaymentGuardView
+            company={company}
+            vaultDocs={vaultDocs}
+            tender={activeTender}
+            tenders={[...SAMPLE_TENDERS, ...uploadedTenders]}
+            orders={orders}
+            onChangeOrders={setOrders}
+            lang={lang}
+          />
+        )}
+
         {activeTab === "intake" && (
           <NewAuditView
+            company={company}
+            vaultDocs={vaultDocs}
             onBackToAudit={() => switchTab("audit")}
-            onAuditComplete={({
-              customPdfBytes,
-              customFileName,
-              presetTenderId,
-            }) => {
-              if (customPdfBytes && customFileName) {
-                const baseTender =
-                  allTenders.find((t) => t.id === presetTenderId) ??
-                  allTenders[0];
-                const customId = `custom-${Date.now()}`;
-                const customTender = {
-                  ...baseTender,
-                  id: customId,
-                  title: customFileName.replace(/\.pdf$/i, ""),
-                  gem_bid_number: `GEM/2026/B/CUSTOM-${String(
-                    uploadedTenders.length + 1
-                  ).padStart(2, "0")}`,
-                };
-                setUploadedTenders((prev) => [customTender, ...prev]);
-                setCustomPdfsByTender((prev) => ({
-                  ...prev,
-                  [customId]: {
-                    bytes: customPdfBytes,
-                    fileName: customFileName,
-                  },
-                }));
-                setSelectedTenderId(customId);
-                setTargetPage(1);
-                setActiveRuleId(null);
-                switchTab("audit");
-              } else {
-                setSelectedTenderId(presetTenderId);
-                switchTab("audit");
-                if (presetTenderId === "tender-bhel-5489210") {
-                  setTargetPage(41);
-                  setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
-                } else {
-                  setTargetPage(1);
-                  setActiveRuleId(null);
-                }
+            onAuditComplete={async ({ tender, pdfBytes }) => {
+              if (tender.pdf_file_id) {
+                await putFile(tender.pdf_file_id, {
+                  name: tender.file_name ?? "bid.pdf",
+                  mime: "application/pdf",
+                  bytes: pdfBytes,
+                });
               }
+              setUploadedTenders((prev) => [
+                ...prev.filter(
+                  (t) => t.gem_bid_number !== tender.gem_bid_number && t.id !== tender.id
+                ),
+                tender,
+              ]);
+              setActivePdf({ tenderId: tender.id, bytes: pdfBytes, fileName: tender.file_name ?? "bid.pdf" });
+              setSelectedTenderId(tender.id);
+              const report = runDeterministicAudit(company, vaultDocs, tender, false);
+              if (syncMode === "database") {
+                // Give the workspace save a moment to land first (the run belongs to the workspace)
+                setTimeout(() => {
+                  postAuditRun({
+                    tenderId: tender.id,
+                    gemBidNumber: tender.gem_bid_number,
+                    verdict: report.overall_verdict,
+                    passCount: report.pass_count,
+                    failCount: report.fail_count,
+                    verifyCount: report.verify_count,
+                    runAt: new Date().toISOString(),
+                  });
+                }, 1200);
+              }
+              const first = report.checks.find((c) => c.status === "FAIL_FATAL") ??
+                report.checks.find((c) => c.status === "VERIFY");
+              setTargetPage(first?.source_page ?? 1);
+              setActiveRuleId(first?.rule_id ?? null);
+              switchTab("audit");
             }}
           />
         )}
@@ -974,7 +1212,7 @@ export default function GemReadyPage() {
           aria-label="Mobile Navigation"
           className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
         >
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-5 gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -984,7 +1222,7 @@ export default function GemReadyPage() {
                   type="button"
                   onClick={() => switchTab(item.id)}
                   aria-current={isActive ? "page" : undefined}
-                  className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[11px] font-semibold transition ${
+                  className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-semibold transition ${
                     isActive
                       ? "bg-[#1B4332] text-[#FAF7F0]"
                       : "text-[#B8B2A6] hover:text-[#FAF7F0]"
@@ -995,7 +1233,7 @@ export default function GemReadyPage() {
                   {item.badge && (
                     <span
                       title={item.badgeTooltip}
-                      className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-[#B93829]"
+                      className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-[#B93829]"
                     />
                   )}
                 </button>
@@ -1015,15 +1253,13 @@ export default function GemReadyPage() {
         >
           <PdfViewerPane
             pdfUrl={activeTender.pdf_url}
-            customPdfBytes={activeCustomPdf?.bytes ?? null}
+            customPdfBytes={customPdfBytes}
             targetPage={targetPage}
             onPageChange={setTargetPage}
             quickBookmarks={quickBookmarks}
             mobileDrawerMode
             onCloseDrawer={closeMobilePdfDrawer}
-            tenderLabel={
-              activeCustomPdf?.fileName ?? activeTender.gem_bid_number
-            }
+            tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
             isLocked={!isActiveBidUnlocked}
             onUnlockClick={() => handleUnlockBid("bid_299")}
             activeHighlight={

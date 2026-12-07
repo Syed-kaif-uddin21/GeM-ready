@@ -38,6 +38,15 @@ export interface TenderSummaryOption {
   days_left: number;
   bid_end_date: string;
   is_unlocked: boolean;
+  from_pdf?: boolean;
+}
+
+/** "Closes in 9d", "Closed 3d ago" or "closing date not found". */
+export function closingLabel(days: number, short = false): string {
+  if (!Number.isFinite(days)) return "closing date not found";
+  if (days < 0) return short ? `Closed ${-days}d ago` : `Bid closed ${-days} days ago`;
+  if (days === 0) return short ? "Closes today" : "Bid closes today";
+  return short ? `Closes in ${days}d` : `Bid closes in ${days} days`;
 }
 
 interface ComplianceMatrixProps {
@@ -160,7 +169,7 @@ export default function ComplianceMatrix({
 
   const daysUntilBidEnd = diffDaysISO(REFERENCE_TODAY, tender.bid_end_date);
   const deadlineTone =
-    daysUntilBidEnd <= 14
+    !Number.isFinite(daysUntilBidEnd) || daysUntilBidEnd <= 14
       ? {
           pill: "border-[#F2CACA] bg-[#FDF2F2] text-[#B93829]",
           dot: "bg-[#B93829]",
@@ -383,7 +392,7 @@ export default function ComplianceMatrix({
   };
 
   const activeBuyerShort =
-    tender.buyer_name.match(/\(([^)]+)\)/)?.[1] ??
+    tender.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ??
     tender.buyer_name.split("(")[0].trim();
 
   return (
@@ -468,8 +477,9 @@ export default function ComplianceMatrix({
                           </span>
                         </div>
                         <div className="mt-0.5 text-[11px] text-[#5A574F] tabular-nums-ui truncate">
-                          {opt.buyer_short} · Closes in {opt.days_left}d (
-                          {formatDisplayDate(opt.bid_end_date)})
+                          {opt.from_pdf ? "From your PDF · " : "Demo sample · "}
+                          {opt.buyer_short} · {closingLabel(opt.days_left, true)}
+                          {opt.bid_end_date ? ` (${formatDisplayDate(opt.bid_end_date)})` : ""}
                         </div>
                       </div>
                       <span
@@ -494,8 +504,8 @@ export default function ComplianceMatrix({
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${deadlineTone.pill}`}
             >
               <Clock className="h-3 w-3 shrink-0" />
-              Bid closes in {daysUntilBidEnd} days (
-              {formatDisplayDate(tender.bid_end_date)})
+              {closingLabel(daysUntilBidEnd)}
+              {tender.bid_end_date ? ` (${formatDisplayDate(tender.bid_end_date)})` : ""}
             </span>
           </div>
         </div>
@@ -511,7 +521,9 @@ export default function ComplianceMatrix({
             <span>
               Est. Value:{" "}
               <strong className="font-semibold text-[#111312]">
-                ₹{tender.estimated_value_lakhs.toFixed(2)}L
+                {tender.estimated_value_lakhs > 0
+                  ? `₹${tender.estimated_value_lakhs.toFixed(2)}L`
+                  : "not stated in bid"}
               </strong>
             </span>
             <span>·</span>
@@ -522,6 +534,21 @@ export default function ComplianceMatrix({
               </strong>
             </span>
           </div>
+          <p className="mt-1.5 text-[11px] leading-snug text-[#5A574F]">
+            {tender.source === "pdf" ? (
+              <>
+                Requirements read from{" "}
+                <strong className="font-semibold text-[#111312]">{tender.file_name}</strong> (
+                {tender.total_pages} pages).{" "}
+                {tender.unknown_fields && tender.unknown_fields.length > 0
+                  ? `${tender.unknown_fields.length} value${tender.unknown_fields.length > 1 ? "s" : ""} could not be read and ${tender.unknown_fields.length > 1 ? "are" : "is"} marked Verify.`
+                  : "Every value links to the page it came from."}
+                {tender.extraction_notes?.map((n) => ` ${n}`)}
+              </>
+            ) : (
+              "Demo sample tender, made up for this prototype. Use New Bid to audit a real bid PDF."
+            )}
+          </p>
         </div>
 
         {/* Overall Readiness Signal & Progress Bar */}

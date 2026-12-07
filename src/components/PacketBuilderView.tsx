@@ -23,12 +23,19 @@ import {
   TenderSpec,
   VaultDocument,
 } from "@/lib/types";
-import { buildBidReadyPacketPdf } from "@/lib/packetBuilder";
+import {
+  buildBidReadyPacketPdf,
+  declarationText,
+  type PacketBuildResult,
+} from "@/lib/packetBuilder";
 import { formatDisplayDate } from "@/lib/rulesEngine";
 import { evaluateVaultDoc } from "@/lib/vaultStatus";
+import { miiClass } from "@/lib/docExtractor";
+import { getFile } from "@/lib/storage";
 
 interface PacketBuilderViewProps {
   company: CompanyProfile;
+  onUpdateCompany: (c: CompanyProfile) => void;
   vaultDocs: VaultDocument[];
   tender: TenderSpec;
   report: AuditReport;
@@ -46,6 +53,7 @@ type DeclKey = "bid_security" | "non_blacklisting" | "mii_declaration";
 
 export default function PacketBuilderView({
   company,
+  onUpdateCompany,
   vaultDocs,
   tender,
   report,
@@ -69,6 +77,7 @@ export default function PacketBuilderView({
     fileName: string;
     sizeKb: string;
     pageCount: number;
+    result: PacketBuildResult;
   } | null>(null);
 
   const objectUrlRef = useRef<string | null>(null);
@@ -104,9 +113,9 @@ export default function PacketBuilderView({
           return {
             ...item,
             vaultDoc: null,
-            status: "blocker" as const,
+            status: "pending" as const,
             statusLabel: "Missing",
-            warningText: "Upload missing document in Vault",
+            warningText: "Not in your Vault yet. Upload it there; until then the packet gets a marked placeholder page.",
           };
         }
         const ev = evaluateVaultDoc(
@@ -133,12 +142,32 @@ export default function PacketBuilderView({
             warningText: ev.riskMessage,
           };
         }
+        if (!vDoc.file_id) {
+          return {
+            ...item,
+            vaultDoc: vDoc,
+            status: "pending" as const,
+            statusLabel: "No file yet",
+            warningText:
+              "Demo record without a real file. Upload the document in Vault to merge it; until then the packet gets a marked placeholder page.",
+          };
+        }
         return {
           ...item,
           vaultDoc: vDoc,
           status: "ready" as const,
           statusLabel: "Ready",
           warningText: null,
+        };
+      }
+
+      if (item.source_type === "manual") {
+        return {
+          ...item,
+          vaultDoc: null,
+          status: "pending" as const,
+          statusLabel: "Attach yourself",
+          warningText: "This item is specific to the bid. The packet gets a marked placeholder page for it.",
         };
       }
 
@@ -181,12 +210,15 @@ export default function PacketBuilderView({
   const totalItems = evaluatedSequence.length;
 
   // Estimate combined packet size in MB from vault doc sizes + generated sheets
-  const totalVaultKb = vaultDocs.reduce((acc, d) => acc + d.file_size_kb, 0);
-  const estimatedMb = Math.min(
-    9.8,
-    Math.max(1.2, Number(((totalVaultKb + 420) / 1024).toFixed(1)))
-  );
-  const sizePct = Math.min(100, (estimatedMb / 10) * 100);
+  const limitMb = tender.max_packet_mb ?? 10;
+  const packetDocTypes = new Set(tender.packet_sequence.map((i) => i.doc_type).filter(Boolean));
+  const totalVaultKb = vaultDocs
+    .filter((d) => d.file_id && packetDocTypes.has(d.doc_type))
+    .reduce((acc, d) => acc + d.file_size_kb, 0);
+  const estimatedMb = downloadReady
+    ? downloadReady.result.sizeMb
+    : (totalVaultKb + 15 * tender.packet_sequence.length) / 1024;
+  const sizePct = Math.min(100, (estimatedMb / limitMb) * 100);
 
   const selectedItem =
     evaluatedSequence.find((i) => i.order === selectedOrder) ??
@@ -214,11 +246,8 @@ export default function PacketBuilderView({
     setAssembling(true);
     setBuildError(null);
     try {
-      const { bytes, fileName, pageCount } = await buildBidReadyPacketPdf(
-        company,
-        vaultDocs,
-        tender
-      );
+      const result = await buildBidReadyPacketPdf(company, vaultDocs, tender, getFile);
+      const { bytes, fileName, pageCount } = result;
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
       }
@@ -232,6 +261,7 @@ export default function PacketBuilderView({
         fileName,
         sizeKb: (bytes.byteLength / 1024).toFixed(1),
         pageCount,
+        result,
       });
       onPacketGenerated();
     } catch (err: any) {
@@ -243,10 +273,12 @@ export default function PacketBuilderView({
   };
 
   const declarationTexts: Record<DeclKey, string> = {
-    bid_security: `We, ${company.legal_name} (PAN: ${company.pan}, GSTIN: ${company.gstin}, Udyam: ${company.udyam_number}), submit this Bid Security Declaration in lieu of EMD (₹${tender.emd_amount_inr.toLocaleString("en-IN")}) for GeM Bid ${tender.gem_bid_number}. We accept 1-year suspension if we withdraw during the ${tender.bid_validity_days}-day validity period.`,
-    non_blacklisting: `We, ${company.legal_name}, solemnly declare that our enterprise (PAN: ${company.pan}) is not blacklisted or debarred by any Central/State PSU, Defence organisation, or GeM portal as of ${formatDisplayDate(tender.bid_end_date)}.`,
-    mii_declaration: `We certify that items offered under ${tender.gem_bid_number} qualify as Class-I Local Content (>50% local value addition) manufactured at our unit (${company.udyam_number}).`,
+    bid_security: declarationText("bid_security", company, tender),
+    non_blacklisting: declarationText("non_blacklisting", company, tender),
+    mii_declaration: declarationText("mii_declaration", company, tender),
   };
+  const localContent = company.local_content_pct ?? 0;
+  const supplierClass = miiClass(localContent);
 
   const blockerPrimary = blockers[0];
 
@@ -294,9 +326,9 @@ export default function PacketBuilderView({
   const disabledReason = !isBidUnlocked
     ? "Unlock this bid audit first to access free packet assembly."
     : hasBlockers
-    ? `Resolve ${blockers.length} audit blocker${blockers.length > 1 ? "s" : ""} before final packet assembly.`
+    ? `Resolve ${blockers.length} audit blocker${blockers.length > 1 ? "s" : ""} before building the packet.`
     : !reviewedDeclarations || !eSignConfirmed
-    ? "Check the declaration review box and confirm digital sign-off above."
+    ? "Tick both boxes above: you reviewed the drafts, and you will sign them yourself."
     : null;
 
   return (
@@ -358,8 +390,11 @@ export default function PacketBuilderView({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
-                Required Document Order · Page{" "}
-                {tender.clauses.packet_order.source_page}
+                {tender.packet_order_source === "standard"
+                  ? "Standard document order · bid sets none"
+                  : tender.packet_order_source === "gem_list"
+                  ? `GeM's document list · Page ${tender.clauses.packet_order.source_page}`
+                  : `Required Document Order · Page ${tender.clauses.packet_order.source_page}`}
               </h2>
               <span className="text-xs tabular-nums-ui font-semibold text-[#111312]">
                 {readyItemCount} of {totalItems} ready
@@ -370,10 +405,10 @@ export default function PacketBuilderView({
             <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] px-3 py-2 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] tabular-nums-ui">
                 <span className="font-medium text-[#5A574F]">
-                  Estimated bundle size (GeM limit 10 MB)
+                  {downloadReady ? "Actual packet size" : "Estimated size of real files"} (limit {limitMb} MB)
                 </span>
-                <span className="font-semibold text-[#111312]">
-                  {estimatedMb.toFixed(1)} MB of 10 MB
+                <span className={`font-semibold ${estimatedMb > limitMb ? "text-[#B93829]" : "text-[#111312]"}`}>
+                  {estimatedMb.toFixed(1)} MB of {limitMb} MB
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2DACB]">
@@ -499,6 +534,8 @@ export default function PacketBuilderView({
               </div>
 
               {/* Plain-English Declaration Filter Tabs */}
+              {/* Only the declarations this bid asks for get a tab */}
+              {tender.packet_sequence.some((p) => p.declaration_id && p.declaration_id !== "cover_index") && (
               <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 sand-neo-well rounded-2xl sm:rounded-full p-1">
                 {[
                   {
@@ -516,7 +553,9 @@ export default function PacketBuilderView({
                     title: "Local Content",
                     code: "Ann-C",
                   },
-                ].map((t) => {
+                ]
+                  .filter((t) => tender.packet_sequence.some((p) => p.declaration_id === t.key))
+                  .map((t) => {
                   const isTabActive =
                     selectedItem.declaration_id === t.key ||
                     (selectedItem.source_type === "vault" &&
@@ -536,13 +575,17 @@ export default function PacketBuilderView({
                       <span className="block text-[11px] font-semibold leading-tight">
                         {t.title}
                       </span>
-                      <span className="block text-[9px] font-medium opacity-75">
-                        {t.code}
-                      </span>
+                      {/* Annexure letters belong to the sample bids; a real bid's PDF may not use them */}
+                      {tender.source !== "pdf" && (
+                        <span className="block text-[9px] font-medium opacity-75">
+                          {t.code}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* Dynamic Preview Body: Either Vault Doc Sheet (items 2-7) OR Declaration/Cover Sheet (items 1, 8-10) */}
@@ -621,7 +664,7 @@ export default function PacketBuilderView({
                 </div>
                 <p className="text-[#111312] leading-relaxed">
                   Generated Page 1 Covering Index listing all {totalItems}{" "}
-                  ATC-ordered sections, entity PAN ({company.pan}), GSTIN (
+                  {tender.packet_order_source === "standard" ? "" : "bid-ordered "}sections, entity PAN ({company.pan}), GSTIN (
                   {company.gstin}), and Udyam ({company.udyam_number}) for{" "}
                   {tender.buyer_name}.
                 </p>
@@ -641,6 +684,41 @@ export default function PacketBuilderView({
                   {declarationTexts[activeDeclKey]}
                 </p>
 
+                {activeDeclKey === "mii_declaration" && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E2DACB] bg-[#EFE8DC]/50 px-3 py-2 text-xs">
+                    <label htmlFor="local-content" className="font-semibold text-[#111312]">
+                      Local content of the goods offered
+                    </label>
+                    <input
+                      id="local-content"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={localContent}
+                      onChange={(e) =>
+                        onUpdateCompany({
+                          ...company,
+                          local_content_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="w-16 rounded-lg border border-[#D7CEBC] bg-white px-2 py-1 text-right tabular-nums-ui"
+                    />
+                    <span>%</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        supplierClass === "Non-local"
+                          ? "bg-[#FDF2F2] text-[#B93829]"
+                          : "bg-[#EBF5EF] text-[#1B4332]"
+                      }`}
+                    >
+                      {supplierClass}
+                    </span>
+                    <span className="text-[11px] text-[#5A574F]">
+                      Class-I at 50% or more, Class-II above 20%, Non-local at 20% or less (Make in India Order 2017, revised 16 Sep 2020).
+                    </span>
+                  </div>
+                )}
+
                 <div className="pt-2.5 border-t border-[#E2DACB] flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-semibold text-[#111312]">
@@ -652,7 +730,7 @@ export default function PacketBuilderView({
                   </div>
 
                   <span className="rounded-full border border-[#E2DACB] bg-[#EAE5DA] px-2.5 py-1 text-[11px] font-medium text-[#4A554E]">
-                    Populated from Vault
+                    Draft from Vault · unsigned
                   </span>
                 </div>
               </div>
@@ -668,9 +746,9 @@ export default function PacketBuilderView({
                   className="mt-0.5 h-4 w-4 rounded border-[#5A574F] accent-[#1B4332]"
                 />
                 <span className="text-[#111312] leading-snug">
-                  I have reviewed the statutory declarations and verified that
-                  PAN ({company.pan}), GSTIN ({company.gstin}), and Udyam match
-                  our tender submission.
+                  I have read the declaration drafts and checked that PAN (
+                  {company.pan}), GSTIN ({company.gstin}) and Udyam are correct
+                  for this bid.
                 </span>
               </label>
 
@@ -679,8 +757,8 @@ export default function PacketBuilderView({
                   <PenLine className="h-3.5 w-3.5 text-[#202422]" />
                   <span>
                     {eSignConfirmed
-                      ? `Digital sign-off confirmed by ${company.signatory_name}`
-                      : "Confirm authorised DSC / Aadhaar e-sign before export"}
+                      ? `${company.signatory_name} will sign before upload`
+                      : "GeM-Ready does not sign. The authorised signatory signs (letterhead or DSC) before uploading on GeM."}
                   </span>
                 </div>
 
@@ -696,10 +774,10 @@ export default function PacketBuilderView({
                   {eSignConfirmed ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      e-Sign Confirmed
+                      I will sign them
                     </>
                   ) : (
-                    "Confirm e-Sign"
+                    "I will sign them myself"
                   )}
                 </button>
               </div>
@@ -722,8 +800,8 @@ export default function PacketBuilderView({
               {hasBlockers
                 ? `${blockers.length} blocker must be cleared first`
                 : reviewedDeclarations && eSignConfirmed
-                ? "Declarations reviewed & digitally signed"
-                : "Review & confirm e-sign above"}
+                ? "Drafts reviewed · you sign before upload"
+                : "Review the drafts above"}
             </span>
           </div>
 
@@ -772,6 +850,19 @@ export default function PacketBuilderView({
                   </div>
                 </div>
               </div>
+
+              {downloadReady.result.overLimit && (
+                <div className="rounded-xl bg-[#FDF2F2] px-3 py-2 text-xs text-[#B93829]">
+                  The packet is {downloadReady.result.sizeMb.toFixed(1)} MB, over the {downloadReady.result.limitMb} MB limit. Compress the largest scans and rebuild.
+                </div>
+              )}
+              {downloadReady.result.missing.length > 0 && (
+                <div className="rounded-xl bg-white/10 px-3 py-2 text-xs text-[#FAF7F0]">
+                  {downloadReady.result.missing.length} section
+                  {downloadReady.result.missing.length > 1 ? "s have" : " has"} a placeholder page instead of a real file:{" "}
+                  {downloadReady.result.missing.join(", ")}. Upload them in Vault and rebuild before you submit.
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2.5">
                 <a

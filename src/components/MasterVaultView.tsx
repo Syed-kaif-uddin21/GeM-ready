@@ -6,7 +6,7 @@ import {
   Camera,
   CheckCircle2,
   FileUp,
-  RefreshCw,
+  Loader2,
   Sparkles,
   AlertTriangle,
   Eye,
@@ -20,20 +20,34 @@ import {
   SearchX,
   FileText,
 } from "lucide-react";
-import {
+import type {
   AuditReport,
   CompanyProfile,
   DocType,
   TenderSpec,
   VaultDocument,
 } from "@/lib/types";
-import { REFERENCE_TODAY } from "@/lib/mockData";
-import { formatDisplayDate } from "@/lib/rulesEngine";
+import { addDaysISO, formatDisplayDate, todayISO } from "@/lib/rulesEngine";
 import {
   evaluateVaultDoc,
   getVaultDocUsedFor,
   summarizeVaultHealth,
 } from "@/lib/vaultStatus";
+import {
+  extractDocFields,
+  gstState,
+  gstinCheckDigitOk,
+  panHolderType,
+  type DocFields,
+} from "@/lib/docExtractor";
+import { looksLikePdf, readPdfPages } from "@/lib/pdfText";
+import {
+  downloadBlob,
+  icsEvent,
+  newFileId,
+  openStoredFile,
+  putFile,
+} from "@/lib/storage";
 
 interface MasterVaultViewProps {
   company: CompanyProfile;
@@ -61,33 +75,51 @@ const DOC_TYPE_LABELS: Record<DocType, string> = {
   work_order: "Past PSU Work Order",
 };
 
-function detectDocTypeFromFileName(fileName: string, fallback: DocType): DocType {
+function detectDocTypeFromFileName(fileName: string): DocType | null {
   const lower = fileName.toLowerCase();
   if (lower.includes("iso") || lower.includes("9001")) return "iso";
   if (lower.includes("udyam") || lower.includes("msme")) return "udyam";
   if (lower.includes("gst")) return "gst";
   if (lower.includes("pan")) return "pan";
-  if (lower.includes("ca") || lower.includes("turnover") || lower.includes("udin"))
-    return "ca_turnover";
-  if (
-    lower.includes("work") ||
-    lower.includes("order") ||
-    lower.includes("crac") ||
-    lower.includes("beml") ||
-    lower.includes("po")
-  )
-    return "work_order";
-  return fallback;
+  if (lower.includes("turnover") || lower.includes("udin")) return "ca_turnover";
+  if (lower.includes("bis")) return "bis";
+  if (/work|order|crac|\bpo\b/.test(lower)) return "work_order";
+  return null;
 }
 
+const norm = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
+const sameName = (a: string, b: string) => {
+  const strip = (t: string) =>
+    norm(t).replace(/(PRIVATELIMITED|PVTLTD|LIMITED|LTD|LLP|MS)$/g, "").replace(/^MS/, "");
+  return strip(a) === strip(b);
+};
+
+/** What the seller checks and edits before a file is saved. Values are strings while editing. */
 interface PendingReviewUpload {
+  stage: "reading" | "review";
+  progress: string;
   docType: DocType;
+  explicitType: boolean;
   fileName: string;
   fileSizeKb: number;
+  mime: string;
+  bytes: Uint8Array;
+  readable: boolean;
+  fields: DocFields | null;
   issueDate: string;
   expiryDate: string;
   udinNumber: string;
-  summary: string;
+  pan: string;
+  gstin: string;
+  udyam: string;
+  nicCodes: string;
+  enterpriseType: string;
+  majorActivity: string;
+  turnoverLakhs: string;
+  orderValueLakhs: string;
+  buyer: string;
+  applyTurnoverToProfile: boolean;
+  applyNicToProfile: boolean;
 }
 
 export default function MasterVaultView({
@@ -106,12 +138,12 @@ export default function MasterVaultView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set by "Replace" / "Upload renewed" buttons so the picked file goes to that card.
+  const targetTypeRef = useRef<DocType | null>(null);
 
   const [filter, setFilter] = useState<VaultFilter>("ALL");
   const [draggingOver, setDraggingOver] = useState(false);
-  const [replaceTargetType, setReplaceTargetType] = useState<DocType>("iso");
-  const [extractingDocId, setExtractingDocId] = useState<string | null>(null);
+  const [savingUpload, setSavingUpload] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Identity turnover deliberate edit state
@@ -131,10 +163,6 @@ export default function MasterVaultView({
   // Document Preview modal
   const [previewDoc, setPreviewDoc] = useState<VaultDocument | null>(null);
 
-  // Context action confirmations (ISO reminder + BEML follow-up)
-  const [isoReminderSet, setIsoReminderSet] = useState(false);
-  const [bemlFollowUpSent, setBemlFollowUpSent] = useState(false);
-
   useEffect(() => {
     setTurnoverDraft(String(company.avg_turnover_lakhs));
   }, [company.avg_turnover_lakhs]);
@@ -142,7 +170,6 @@ export default function MasterVaultView({
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
     };
   }, []);
 
@@ -168,91 +195,247 @@ export default function MasterVaultView({
   );
 
   const caDoc = vaultDocs.find((d) => d.doc_type === "ca_turnover");
-  const turnoverMatchesCa = Math.abs(company.avg_turnover_lakhs - 64.2) < 0.05;
+  const caTurnover = caDoc?.turnover_lakhs;
+  const turnoverMatchesCa =
+    caTurnover !== undefined &&
+    Math.abs(company.avg_turnover_lakhs - caTurnover) < 0.05;
 
-  const handleSimulateRenewal = (doc: VaultDocument) => {
-    setExtractingDocId(doc.id);
-    if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
-    actionTimerRef.current = setTimeout(() => {
-      if (doc.doc_type === "iso") {
-        onUpdateVaultDoc({
-          ...doc,
-          file_name: "ISO_9001_2015_Renewed_2028.pdf",
-          issue_date: "2026-12-01",
-          expiry_date: "2028-03-20",
-          verified_by_user: true,
-          extracted_summary:
-            "Renewed ISO 9001:2015 · Scope: CNC Machining & Hydraulics",
-        });
-        showToast("ISO expiry updated to 20-Mar-2028. Audit recalculated.");
-      } else {
-        onUpdateVaultDoc({
-          ...doc,
-          verified_by_user: true,
-          extracted_summary:
-            "Single Order Value: ₹18.50 Lakhs (BEML Bengaluru) · CRAC confirmed",
-        });
-        showToast(`${doc.title} verified. Audit recalculated.`);
-      }
-      setExtractingDocId(null);
-    }, 550);
+  const pickFileFor = (docType: DocType | null) => {
+    targetTypeRef.current = docType;
+    fileInputRef.current?.click();
   };
 
-  const stageFileForReview = (file: File, preferredType?: DocType) => {
-    const detectedType = detectDocTypeFromFileName(
-      file.name,
-      preferredType ?? replaceTargetType
-    );
-    const existing = vaultDocs.find((d) => d.doc_type === detectedType);
-    const sizeKb = Math.max(120, Math.round(file.size / 1024));
-    setPendingUpload({
-      docType: detectedType,
+  /** Reads the real file: PDF text goes through the document reader; photos are kept but not read. */
+  const stageFileForReview = async (file: File, preferredType: DocType | null) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const isPdf = looksLikePdf(bytes);
+    const guessFromName = detectDocTypeFromFileName(file.name);
+    const base: PendingReviewUpload = {
+      stage: "reading",
+      progress: isPdf ? "Opening the PDF…" : "Saving the photo…",
+      docType: preferredType ?? guessFromName ?? "udyam",
+      explicitType: Boolean(preferredType),
       fileName: file.name,
-      fileSizeKb: sizeKb,
-      issueDate: REFERENCE_TODAY,
-      expiryDate:
-        detectedType === "iso"
-          ? "2028-06-30"
-          : existing?.expiry_date ?? "",
-      udinNumber: existing?.udin_number ?? "",
-      summary:
-        detectedType === "iso"
-          ? "Scope: CNC Precision Machining & Hydraulic Assemblies"
-          : existing?.extracted_summary ?? `Extracted from ${file.name}`,
+      fileSizeKb: Math.max(1, Math.round(file.size / 1024)),
+      mime: file.type || (isPdf ? "application/pdf" : "application/octet-stream"),
+      bytes,
+      readable: false,
+      fields: null,
+      issueDate: "",
+      expiryDate: "",
+      udinNumber: "",
+      pan: "",
+      gstin: "",
+      udyam: "",
+      nicCodes: "",
+      enterpriseType: "",
+      majorActivity: "",
+      turnoverLakhs: "",
+      orderValueLakhs: "",
+      buyer: "",
+      applyTurnoverToProfile: true,
+      applyNicToProfile: true,
+    };
+    setPendingUpload(base);
+
+    let fields: DocFields | null = null;
+    if (isPdf) {
+      try {
+        const pages = await readPdfPages(bytes, (done, total) =>
+          setPendingUpload((p) =>
+            p ? { ...p, progress: `Reading page ${done} of ${total}…` } : p
+          )
+        );
+        fields = extractDocFields(pages.join("\n"));
+      } catch {
+        fields = null;
+      }
+    }
+    const readable = Boolean(fields && fields.textChars > 40);
+    const docType =
+      preferredType ?? (readable ? fields!.detectedType : null) ?? guessFromName ?? "udyam";
+    setPendingUpload({
+      ...base,
+      stage: "review",
+      progress: "",
+      docType,
+      readable,
+      fields: readable ? fields : null,
+      issueDate: fields?.issueDate?.value ?? "",
+      expiryDate: fields?.expiryDate?.value ?? "",
+      udinNumber: fields?.udin?.value ?? "",
+      pan: fields?.pan?.value ?? "",
+      gstin: fields?.gstin?.value ?? "",
+      udyam: fields?.udyam?.value ?? "",
+      nicCodes: fields?.nicCodes?.value.join(", ") ?? "",
+      enterpriseType: fields?.enterpriseType?.value ?? "",
+      majorActivity: fields?.majorActivity?.value ?? "",
+      turnoverLakhs: fields?.turnoverLakhs ? String(fields.turnoverLakhs.value) : "",
+      orderValueLakhs: fields?.orderValueLakhs ? String(fields.orderValueLakhs.value) : "",
+      buyer: fields?.buyer?.value ?? "",
     });
   };
 
   const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    stageFileForReview(file);
+    const target = targetTypeRef.current;
+    targetTypeRef.current = null;
     e.target.value = "";
+    if (file) void stageFileForReview(file, target);
   };
 
   const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDraggingOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) stageFileForReview(file);
+    if (file) void stageFileForReview(file, null);
   };
 
-  const handleSaveReviewedUpload = () => {
-    if (!pendingUpload) return;
-    const target = vaultDocs.find((d) => d.doc_type === pendingUpload.docType);
-    if (!target) return;
+  const buildSummary = (u: PendingReviewUpload): string => {
+    const parts: string[] = [];
+    if (u.docType === "udyam") {
+      if (u.enterpriseType || u.majorActivity)
+        parts.push([u.enterpriseType, u.majorActivity].filter(Boolean).join(" · "));
+      if (u.nicCodes) parts.push(`NIC ${u.nicCodes}`);
+    }
+    if (u.docType === "pan" && u.pan) parts.push(`PAN ${u.pan}`);
+    if (u.docType === "gst" && u.gstin) parts.push(`GSTIN ${u.gstin}`);
+    if (u.docType === "ca_turnover") {
+      if (u.turnoverLakhs) parts.push(`Average turnover ₹${Number(u.turnoverLakhs).toFixed(2)} lakh`);
+      if (u.udinNumber) parts.push(`UDIN ${u.udinNumber}`);
+    }
+    if (u.docType === "work_order") {
+      if (u.orderValueLakhs) parts.push(`Order value ₹${Number(u.orderValueLakhs).toFixed(2)} lakh`);
+      if (u.buyer) parts.push(`Buyer ${u.buyer}`);
+    }
+    if (u.expiryDate) parts.push(`valid till ${formatDisplayDate(u.expiryDate)}`);
+    parts.push(u.readable ? "read from the PDF text and checked by you" : "typed by you (file text not readable)");
+    return parts.join(" · ");
+  };
 
-    onUpdateVaultDoc({
-      ...target,
-      file_name: pendingUpload.fileName,
-      file_size_kb: pendingUpload.fileSizeKb,
-      issue_date: pendingUpload.issueDate || REFERENCE_TODAY,
-      expiry_date: pendingUpload.expiryDate || null,
-      udin_number: pendingUpload.udinNumber || null,
-      verified_by_user: true,
-      extracted_summary: pendingUpload.summary,
-    });
-    showToast(`Saved ${DOC_TYPE_LABELS[pendingUpload.docType]} to Vault.`);
-    setPendingUpload(null);
+  const handleSaveReviewedUpload = async () => {
+    if (!pendingUpload || pendingUpload.stage !== "review") return;
+    const u = pendingUpload;
+    setSavingUpload(true);
+    try {
+      const fileId = newFileId(u.docType);
+      await putFile(fileId, { name: u.fileName, mime: u.mime, bytes: u.bytes });
+      const existing = vaultDocs.find((d) => d.doc_type === u.docType);
+      const nic = u.nicCodes.match(/\d{4}/g) ?? [];
+      const turnover = parseFloat(u.turnoverLakhs);
+      const orderValue = parseFloat(u.orderValueLakhs);
+      const updated: VaultDocument = {
+        ...(existing ?? {
+          id: `doc-${u.docType}-${Date.now().toString(36)}`,
+          doc_type: u.docType,
+          title: DOC_TYPE_LABELS[u.docType],
+          udin_number: null,
+          verified_by_user: true,
+          extracted_summary: "",
+        }),
+        doc_type: u.docType,
+        file_name: u.fileName,
+        file_size_kb: u.fileSizeKb,
+        file_id: fileId,
+        mime: u.mime,
+        issue_date: u.issueDate || todayISO(),
+        expiry_date: u.expiryDate || null,
+        udin_number: u.udinNumber || null,
+        verified_by_user: true,
+        verified_on: todayISO(),
+        extracted_summary: buildSummary(u),
+        extracted_pan: u.pan || existing?.extracted_pan,
+        extracted_gstin: u.gstin || existing?.extracted_gstin,
+        extracted_nic_codes: nic.length ? nic : existing?.extracted_nic_codes,
+        enterprise_type: u.enterpriseType || undefined,
+        major_activity: u.majorActivity || undefined,
+        turnover_lakhs: Number.isFinite(turnover) ? turnover : undefined,
+        work_order_value_lakhs: Number.isFinite(orderValue) ? orderValue : existing?.work_order_value_lakhs,
+        buyer_name: u.buyer || undefined,
+      };
+      onUpdateVaultDoc(updated);
+
+      const profile = { ...company };
+      let profileChanged = false;
+      if (u.docType === "ca_turnover" && u.applyTurnoverToProfile && Number.isFinite(turnover) && Math.abs(turnover - company.avg_turnover_lakhs) >= 0.01) {
+        profile.avg_turnover_lakhs = turnover;
+        profileChanged = true;
+      }
+      if (u.docType === "udyam" && u.applyNicToProfile && nic.length && nic.join(",") !== company.nic_codes.join(",")) {
+        profile.nic_codes = nic;
+        profileChanged = true;
+      }
+      if (profileChanged) onUpdateCompany(profile);
+
+      showToast(
+        `Saved ${DOC_TYPE_LABELS[u.docType]} to Vault${profileChanged ? " and updated your profile" : ""}. The audit has been rechecked.`
+      );
+      setPendingUpload(null);
+    } catch {
+      showToast("Could not save the file in this browser (storage blocked or full).");
+    } finally {
+      setSavingUpload(false);
+    }
+  };
+
+  /** Calendar reminder 30 days before expiry (or tomorrow if that is already past). */
+  const handleReminder = (doc: VaultDocument) => {
+    if (!doc.expiry_date) return;
+    const thirtyBefore = addDaysISO(doc.expiry_date, -30);
+    const date = thirtyBefore > todayISO() ? thirtyBefore : addDaysISO(todayISO(), 1);
+    downloadBlob(
+      icsEvent({
+        date,
+        title: `Renew ${doc.title}`,
+        description: `${doc.title} expires on ${formatDisplayDate(doc.expiry_date)}. Renew it and upload the new certificate in GeM-Ready before your next bid.`,
+      }),
+      `renew-${doc.doc_type}-${date}.ics`,
+      "text/calendar"
+    );
+    showToast(`Calendar reminder for ${formatDisplayDate(date)} downloaded. Open the file to add it to your calendar.`);
+  };
+
+  const followUpText = (doc: VaultDocument) =>
+    [
+      `Subject: Request for CRAC / performance certificate`,
+      ``,
+      `Dear Sir/Madam,`,
+      ``,
+      `We supplied against your order${doc.work_order_value_lakhs ? ` worth Rs ${doc.work_order_value_lakhs.toFixed(2)} lakh` : ""}${doc.file_name ? ` (our file: ${doc.file_name})` : ""}.`,
+      `Please issue the Consignee Receipt and Acceptance Certificate (CRAC) or a performance certificate for this order. We need it as proof of past supply in upcoming tenders.`,
+      ``,
+      `Regards,`,
+      company.signatory_name,
+      company.legal_name,
+    ].join("\n");
+
+  const handleFollowUp = async (doc: VaultDocument) => {
+    const text = followUpText(doc);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`Follow-up email copied. Paste it into an email to ${doc.buyer_name ?? "the buyer"}; nothing is sent from here.`);
+    } catch {
+      downloadBlob(text, "crac-follow-up.txt", "text/plain");
+      showToast("Follow-up email downloaded as a text file; nothing is sent from here.");
+    }
+  };
+
+  const handleConfirm = (doc: VaultDocument) => {
+    onUpdateVaultDoc({ ...doc, verified_by_user: true, verified_on: todayISO() });
+    showToast(
+      doc.doc_type === "work_order"
+        ? `You confirmed you hold the CRAC for ${doc.title}. The audit has been rechecked.`
+        : `${doc.title} confirmed. The audit has been rechecked.`
+    );
+  };
+
+  const handleView = async (doc: VaultDocument) => {
+    if (!doc.file_id) {
+      setPreviewDoc(doc);
+      return;
+    }
+    const ok = await openStoredFile(doc.file_id);
+    if (!ok) showToast("That file is no longer in this browser's storage. Upload it again.");
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -266,6 +449,8 @@ export default function MasterVaultView({
     ),
     usedFor: getVaultDocUsedFor(doc.doc_type),
   }));
+
+  const blockerDocs = evaluatedDocs.filter((e) => e.evalResult.status === "blocker");
 
   const filteredDocs = evaluatedDocs.filter(({ doc, evalResult, usedFor }) => {
     if (filter === "ATTENTION" && !evalResult.needsAttention) return false;
@@ -301,47 +486,90 @@ export default function MasterVaultView({
       ? "bg-[#D97706]"
       : "bg-[#1B4332]";
 
+  const notRead = "Not read";
+
   const getStructuredExtractedPairs = (doc: VaultDocument) => {
     const pairs: { label: string; value: string; nowrap?: boolean }[] = [];
     if (doc.doc_type === "udyam") {
-      pairs.push({ label: "Registration", value: company.udyam_number, nowrap: true });
+      pairs.push({ label: "Registration", value: company.udyam_number });
       pairs.push({ label: "NIC Codes", value: (doc.extracted_nic_codes ?? company.nic_codes).join(", ") });
-      pairs.push({ label: "Category", value: "Manufacturing MSE" });
+      pairs.push({
+        label: "Category",
+        value: [doc.enterprise_type, doc.major_activity].filter(Boolean).join(" · ") || notRead,
+      });
     } else if (doc.doc_type === "pan") {
-      pairs.push({ label: "PAN", value: doc.extracted_pan ?? company.pan, nowrap: true });
-      pairs.push({ label: "Entity", value: "Private Limited" });
+      const pan = doc.extracted_pan ?? company.pan;
+      pairs.push({ label: "PAN", value: pan, nowrap: true });
+      pairs.push({ label: "Holder type", value: panHolderType(pan) ?? "Unknown 4th letter" });
     } else if (doc.doc_type === "gst") {
-      pairs.push({ label: "GSTIN", value: doc.extracted_gstin ?? company.gstin, nowrap: true });
-      pairs.push({ label: "Registration", value: "Active · Karnataka" });
+      const gstin = doc.extracted_gstin ?? company.gstin;
+      pairs.push({ label: "GSTIN", value: gstin, nowrap: true });
+      pairs.push({ label: "State", value: gstState(gstin) ?? "Unknown code" });
+      pairs.push({ label: "Check digit", value: gstinCheckDigitOk(gstin) ? "Valid" : "Invalid: check for a typo" });
     } else if (doc.doc_type === "ca_turnover") {
-      pairs.push({ label: "3-FY Avg", value: "₹64.20 Lakhs", nowrap: true });
+      pairs.push({
+        label: "3-FY Avg",
+        value: doc.turnover_lakhs !== undefined ? `₹${doc.turnover_lakhs.toFixed(2)} Lakhs` : notRead,
+        nowrap: true,
+      });
       pairs.push({ label: "ICAI UDIN", value: doc.udin_number ?? "Missing", nowrap: true });
       pairs.push({
         label: "Valid through",
         value: doc.expiry_date ? formatDisplayDate(doc.expiry_date) : "—",
         nowrap: true,
       });
-    } else if (doc.doc_type === "iso") {
+    } else if (doc.doc_type === "iso" || doc.doc_type === "bis") {
       pairs.push({
         label: "Valid through",
         value: doc.expiry_date ? formatDisplayDate(doc.expiry_date) : "—",
         nowrap: true,
       });
-      pairs.push({ label: "Scope", value: "CNC Machining & Hydraulics" });
     } else if (doc.doc_type === "work_order") {
       pairs.push({
         label: "Order Value",
-        value: `₹${(doc.work_order_value_lakhs ?? 18.5).toFixed(2)} Lakhs`,
+        value: doc.work_order_value_lakhs !== undefined ? `₹${doc.work_order_value_lakhs.toFixed(2)} Lakhs` : notRead,
         nowrap: true,
       });
-      pairs.push({ label: "Buyer", value: "BEML Bengaluru" });
+      pairs.push({ label: "Buyer", value: doc.buyer_name ?? notRead });
       pairs.push({
         label: "CRAC Proof",
         value: doc.verified_by_user ? "Confirmed" : "Pending sign-off",
       });
     }
+    pairs.push({
+      label: "File",
+      value: doc.file_id ? doc.file_name : "No file yet (demo record)",
+    });
     return pairs;
   };
+
+  /** Review-screen row: label, the value being edited, what was found in the text. */
+  const foundNote = (found: { snippet: string } | undefined) =>
+    !pendingUpload?.readable
+      ? "Type it from the document"
+      : found
+      ? `Found: “${found.snippet}”`
+      : "Not found in the text: type it";
+
+  const reviewWarnings: string[] = [];
+  if (pendingUpload?.stage === "review") {
+    const u = pendingUpload;
+    const f = u.fields;
+    if (u.explicitType && f?.detectedType && f.detectedType !== u.docType)
+      reviewWarnings.push(`This looks like a ${DOC_TYPE_LABELS[f.detectedType]} (${f.typeReason}). Change the type if needed.`);
+    if (u.pan && norm(u.pan) !== norm(company.pan))
+      reviewWarnings.push(`PAN on this file (${u.pan}) differs from your profile PAN (${company.pan}).`);
+    if (u.gstin && norm(u.gstin) !== norm(company.gstin))
+      reviewWarnings.push(`GSTIN on this file (${u.gstin}) differs from your profile GSTIN (${company.gstin}).`);
+    if (u.gstin && !gstinCheckDigitOk(u.gstin))
+      reviewWarnings.push(`GSTIN ${u.gstin} fails the check-digit test: there is probably a typo.`);
+    if (u.udyam && norm(u.udyam) !== norm(company.udyam_number))
+      reviewWarnings.push(`Udyam number on this file (${u.udyam}) differs from your profile (${company.udyam_number}).`);
+    if (f?.entityName && !sameName(f.entityName.value, company.legal_name))
+      reviewWarnings.push(`Name on this file: “${f.entityName.value}”. Your profile: “${company.legal_name}”. Check it is your document.`);
+    if (u.expiryDate && u.expiryDate <= todayISO())
+      reviewWarnings.push(`This certificate expired on ${formatDisplayDate(u.expiryDate)}.`);
+  }
 
   return (
     <div className="space-y-5">
@@ -570,18 +798,20 @@ export default function MasterVaultView({
                 </strong>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                    turnoverMatchesCa && caDoc
+                    turnoverMatchesCa
                       ? "bg-[#EBF5EF] text-[#1B4332]"
                       : "bg-[#FEF6E7] text-[#B45309]"
                   }`}
                 >
-                  {turnoverMatchesCa && caDoc ? (
+                  {turnoverMatchesCa ? (
                     <>
                       <Check className="h-3 w-3" />
-                      Source: CA Turnover Certificate matches
+                      Matches your CA turnover certificate
                     </>
+                  ) : caTurnover !== undefined ? (
+                    `Differs from CA certificate (₹${caTurnover.toFixed(2)} Lakhs)`
                   ) : (
-                    "Manual override (differs from CA cert)"
+                    "Not checked: no turnover read from a CA certificate yet"
                   )}
                 </span>
                 <button
@@ -600,34 +830,52 @@ export default function MasterVaultView({
 
       {/* Single Unified Drop Zone with Auto-Detection + Extraction Review Step */}
       <section className="rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-4 sm:p-5">
-        {pendingUpload ? (
+        {pendingUpload && pendingUpload.stage === "reading" ? (
+          <div className="flex items-center gap-3 text-xs text-[#2C2E2B]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#1B4332]" />
+            <span className="font-semibold">{pendingUpload.fileName}</span>
+            <span className="text-[#5A574F]">{pendingUpload.progress}</span>
+          </div>
+        ) : pendingUpload ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE8DC] pb-3">
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#1B4332]">
-                  Extraction Review
+                  Check before saving
                 </span>
                 <h2 className="text-sm font-semibold text-[#111312]">
-                  Verify extracted fields before saving to Vault
+                  {pendingUpload.readable
+                    ? "These details were read from the PDF text. Correct anything that is wrong."
+                    : "This file has no readable text (photo or scan). Type the details from the document."}
                 </h2>
+                {pendingUpload.fields?.typeReason && !pendingUpload.explicitType && (
+                  <p className="mt-0.5 text-[11px] text-[#5A574F]">
+                    Type guessed from the text: {pendingUpload.fields.typeReason}.
+                  </p>
+                )}
               </div>
               <span className="text-xs text-[#5A574F] tabular-nums-ui">
                 {pendingUpload.fileName} · {pendingUpload.fileSizeKb} KB
               </span>
             </div>
 
+            {reviewWarnings.length > 0 && (
+              <ul className="space-y-1 rounded-xl border border-[#F0D19B] bg-[#FEF6E7] px-3 py-2 text-[11px] text-[#8A4B0B]">
+                {reviewWarnings.map((w) => (
+                  <li key={w} className="flex gap-1.5">
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                    <span>{w}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums-ui">
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] mb-1">
-                  Detected Type
-                </label>
+              <ReviewField label="Document type" note={pendingUpload.explicitType ? "Chosen from the card you clicked" : pendingUpload.fields?.detectedType ? "Guessed from the text" : "Pick the type"}>
                 <select
                   value={pendingUpload.docType}
                   onChange={(e) =>
-                    setPendingUpload({
-                      ...pendingUpload,
-                      docType: e.target.value as DocType,
-                    })
+                    setPendingUpload({ ...pendingUpload, docType: e.target.value as DocType })
                   }
                   className="w-full rounded-xl border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-2 text-xs font-medium text-[#111312]"
                 >
@@ -637,59 +885,116 @@ export default function MasterVaultView({
                     </option>
                   ))}
                 </select>
-              </div>
+              </ReviewField>
 
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] mb-1">
-                  Issue Date
-                </label>
+              <ReviewField label="Issue date" note={foundNote(pendingUpload.fields?.issueDate)}>
                 <input
                   type="date"
                   value={pendingUpload.issueDate}
-                  onChange={(e) =>
-                    setPendingUpload({
-                      ...pendingUpload,
-                      issueDate: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-2 text-xs font-medium text-[#111312]"
+                  onChange={(e) => setPendingUpload({ ...pendingUpload, issueDate: e.target.value })}
+                  className="review-input"
                 />
-              </div>
+              </ReviewField>
 
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] mb-1">
-                  Expiry Date (if applicable)
-                </label>
+              <ReviewField label="Expiry date (if any)" note={foundNote(pendingUpload.fields?.expiryDate)}>
                 <input
                   type="date"
                   value={pendingUpload.expiryDate}
-                  onChange={(e) =>
-                    setPendingUpload({
-                      ...pendingUpload,
-                      expiryDate: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-2 text-xs font-medium text-[#111312]"
+                  onChange={(e) => setPendingUpload({ ...pendingUpload, expiryDate: e.target.value })}
+                  className="review-input"
                 />
-              </div>
+              </ReviewField>
+
+              {pendingUpload.docType === "pan" && (
+                <ReviewField label="PAN" note={foundNote(pendingUpload.fields?.pan)}>
+                  <input value={pendingUpload.pan} onChange={(e) => setPendingUpload({ ...pendingUpload, pan: e.target.value.toUpperCase() })} className="review-input" />
+                  {pendingUpload.pan && <span className="text-[11px] text-[#5A574F]">Holder type: {panHolderType(pendingUpload.pan) ?? "unknown 4th letter"}</span>}
+                </ReviewField>
+              )}
+
+              {pendingUpload.docType === "gst" && (
+                <ReviewField label="GSTIN" note={foundNote(pendingUpload.fields?.gstin)}>
+                  <input value={pendingUpload.gstin} onChange={(e) => setPendingUpload({ ...pendingUpload, gstin: e.target.value.toUpperCase() })} className="review-input" />
+                  {pendingUpload.gstin.length === 15 && (
+                    <span className="text-[11px] text-[#5A574F]">
+                      {gstState(pendingUpload.gstin) ?? "Unknown state code"} · check digit{" "}
+                      {gstinCheckDigitOk(pendingUpload.gstin) ? "valid" : "INVALID"}
+                    </span>
+                  )}
+                </ReviewField>
+              )}
+
+              {pendingUpload.docType === "udyam" && (
+                <>
+                  <ReviewField label="Udyam number" note={foundNote(pendingUpload.fields?.udyam)}>
+                    <input value={pendingUpload.udyam} onChange={(e) => setPendingUpload({ ...pendingUpload, udyam: e.target.value.toUpperCase() })} className="review-input" />
+                  </ReviewField>
+                  <ReviewField label="NIC codes (4-digit)" note={foundNote(pendingUpload.fields?.nicCodes)}>
+                    <input value={pendingUpload.nicCodes} onChange={(e) => setPendingUpload({ ...pendingUpload, nicCodes: e.target.value })} className="review-input" />
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#5A574F]">
+                      <input type="checkbox" checked={pendingUpload.applyNicToProfile} onChange={(e) => setPendingUpload({ ...pendingUpload, applyNicToProfile: e.target.checked })} />
+                      Use these NIC codes in my profile
+                    </label>
+                  </ReviewField>
+                  <ReviewField label="Enterprise type · activity" note={foundNote(pendingUpload.fields?.enterpriseType ?? pendingUpload.fields?.majorActivity)}>
+                    <div className="flex gap-2">
+                      <input placeholder="Micro / Small" value={pendingUpload.enterpriseType} onChange={(e) => setPendingUpload({ ...pendingUpload, enterpriseType: e.target.value })} className="review-input" />
+                      <input placeholder="Manufacturing" value={pendingUpload.majorActivity} onChange={(e) => setPendingUpload({ ...pendingUpload, majorActivity: e.target.value })} className="review-input" />
+                    </div>
+                  </ReviewField>
+                </>
+              )}
+
+              {pendingUpload.docType === "ca_turnover" && (
+                <>
+                  <ReviewField label="Average turnover (₹ lakh)" note={foundNote(pendingUpload.fields?.turnoverLakhs)}>
+                    <input inputMode="decimal" value={pendingUpload.turnoverLakhs} onChange={(e) => setPendingUpload({ ...pendingUpload, turnoverLakhs: e.target.value })} className="review-input" />
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#5A574F]">
+                      <input type="checkbox" checked={pendingUpload.applyTurnoverToProfile} onChange={(e) => setPendingUpload({ ...pendingUpload, applyTurnoverToProfile: e.target.checked })} />
+                      Use this as my profile turnover
+                    </label>
+                  </ReviewField>
+                  <ReviewField label="ICAI UDIN (18 characters)" note={foundNote(pendingUpload.fields?.udin)}>
+                    <input value={pendingUpload.udinNumber} onChange={(e) => setPendingUpload({ ...pendingUpload, udinNumber: e.target.value.toUpperCase() })} className="review-input" />
+                    <span className="text-[11px] text-[#5A574F]">Check it yourself on udin.icai.org: this app does not contact ICAI.</span>
+                  </ReviewField>
+                </>
+              )}
+
+              {pendingUpload.docType === "work_order" && (
+                <>
+                  <ReviewField label="Order value (₹ lakh)" note={foundNote(pendingUpload.fields?.orderValueLakhs)}>
+                    <input inputMode="decimal" value={pendingUpload.orderValueLakhs} onChange={(e) => setPendingUpload({ ...pendingUpload, orderValueLakhs: e.target.value })} className="review-input" />
+                  </ReviewField>
+                  <ReviewField label="Buyer" note={foundNote(pendingUpload.fields?.buyer)}>
+                    <input value={pendingUpload.buyer} onChange={(e) => setPendingUpload({ ...pendingUpload, buyer: e.target.value })} className="review-input" />
+                  </ReviewField>
+                </>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingUpload(null)}
-                className="min-h-[38px] rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-4 py-1.5 text-xs font-semibold text-[#5A574F] hover:text-[#111312]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveReviewedUpload}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Save to Vault
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[#5A574F]">
+                The file is saved only in this browser. Nothing is uploaded to a server.
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingUpload(null)}
+                  className="min-h-[38px] rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-4 py-1.5 text-xs font-semibold text-[#5A574F] hover:text-[#111312]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingUpload}
+                  onClick={() => void handleSaveReviewedUpload()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:opacity-60"
+                >
+                  {savingUpload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                  Save to Vault
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -708,7 +1013,7 @@ export default function MasterVaultView({
           >
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => pickFileFor(null)}
               className="flex items-center gap-3 text-left flex-1 w-full"
             >
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EFE8DC] text-[#1B4332] shrink-0">
@@ -716,18 +1021,23 @@ export default function MasterVaultView({
               </div>
               <div>
                 <div className="text-sm font-semibold text-[#111312]">
-                  Drop any certificate (PDF or image) to auto-detect &amp; review
+                  Drop a certificate PDF, or click to choose one
                 </div>
                 <p className="text-xs text-[#5A574F]">
-                  Type, dates, UDIN, PAN, and GSTIN are detected automatically
-                  before saving.
+                  The PDF&apos;s text is read in your browser for type, dates, PAN,
+                  GSTIN, Udyam, UDIN, NIC codes and amounts; you check them before
+                  saving. Photos and scans are saved, but you type their details
+                  (no OCR yet).
                 </p>
               </div>
             </button>
 
             <button
               type="button"
-              onClick={() => cameraInputRef.current?.click()}
+              onClick={() => {
+                targetTypeRef.current = null;
+                cameraInputRef.current?.click();
+              }}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-2 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition md:hidden shrink-0"
             >
               <Camera className="h-3.5 w-3.5" />
@@ -762,10 +1072,12 @@ export default function MasterVaultView({
             </span>
           </div>
 
-          {health.worstStatus === "blocker" && (
+          {blockerDocs.length > 0 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B93829]">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              ISO 9001 expires before {tender.gem_bid_number} cert cutoff
+              {blockerDocs.length === 1
+                ? `${blockerDocs[0].doc.title}: ${blockerDocs[0].evalResult.label.toLowerCase()} for ${tender.gem_bid_number}`
+                : `${blockerDocs.length} documents block ${tender.gem_bid_number}`}
             </span>
           )}
         </div>
@@ -831,7 +1143,6 @@ export default function MasterVaultView({
       {/* Vault Documents Grid (One Status Per Card, Neutral Card Borders) */}
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredDocs.map(({ doc, evalResult, usedFor }) => {
-          const isExtracting = extractingDocId === doc.id;
           const isTargetHighlighted = highlightedDocType === doc.doc_type;
           const isEditingThis = editingDocId === doc.id;
           const extractedPairs = getStructuredExtractedPairs(doc);
@@ -949,7 +1260,7 @@ export default function MasterVaultView({
                           </dt>
                           <dd
                             className={`font-semibold text-[#111312] ${
-                              pair.nowrap ? "whitespace-nowrap" : "truncate"
+                              pair.nowrap ? "whitespace-nowrap" : "break-words"
                             }`}
                           >
                             {pair.value}
@@ -985,89 +1296,68 @@ export default function MasterVaultView({
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EFE8DC]">
                 <button
                   type="button"
-                  onClick={() => setPreviewDoc(doc)}
+                  onClick={() => void handleView(doc)}
+                  title={doc.file_id ? "Open the stored file" : "Demo record: no file attached"}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-xs font-semibold text-[#111312] hover:border-[#1B4332] transition"
                 >
                   <Eye className="h-3.5 w-3.5 text-[#5A574F]" />
-                  View
+                  {doc.file_id ? "Open file" : "Details"}
                 </button>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {evalResult.status === "blocker" && doc.doc_type === "iso" && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsoReminderSet(true);
-                          showToast(
-                            "Renewal reminder set for 20-Feb-2027 (30d before expiry)."
-                          );
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#111312] hover:border-[#1B4332] transition"
-                      >
-                        <BellRing className="h-3 w-3 text-[#B45309]" />
-                        {isoReminderSet ? "Reminder set" : "Renew reminder"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isExtracting}
-                        onClick={() => handleSimulateRenewal(doc)}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#1B4332] px-3 py-1 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:opacity-60"
-                      >
-                        {isExtracting ? (
-                          <RefreshCw className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-3 w-3" />
-                        )}
-                        Update Renewed ISO
-                      </button>
-                    </>
-                  )}
-
-                  {evalResult.status === "pending" &&
-                    doc.doc_type === "work_order" && (
+                  {doc.expiry_date &&
+                    (evalResult.status === "blocker" || evalResult.status === "expiring") && (
                       <>
                         <button
                           type="button"
-                          onClick={() => {
-                            setBemlFollowUpSent(true);
-                            showToast(
-                              "Follow-up draft prepared for BEML Bengaluru Stores."
-                            );
-                          }}
+                          onClick={() => handleReminder(doc)}
+                          title="Downloads a calendar file with a reminder 30 days before expiry"
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#111312] hover:border-[#1B4332] transition"
                         >
-                          <Mail className="h-3 w-3 text-[#B45309]" />
-                          {bemlFollowUpSent
-                            ? "Follow-up logged"
-                            : "Follow up with BEML"}
+                          <BellRing className="h-3 w-3 text-[#B45309]" />
+                          Add renewal reminder
                         </button>
                         <button
                           type="button"
-                          disabled={isExtracting}
-                          onClick={() => handleSimulateRenewal(doc)}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#1B4332] px-3 py-1 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:opacity-60"
+                          onClick={() => pickFileFor(doc.doc_type)}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#1B4332] px-3 py-1 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
                         >
-                          {isExtracting ? (
-                            <RefreshCw className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="h-3 w-3" />
-                          )}
-                          Confirm CRAC
+                          <FileUp className="h-3 w-3" />
+                          Upload renewed
                         </button>
                       </>
                     )}
 
+                  {evalResult.status === "pending" && doc.doc_type === "work_order" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleFollowUp(doc)}
+                      title="Copies a CRAC request email for you to send yourself"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#111312] hover:border-[#1B4332] transition"
+                    >
+                      <Mail className="h-3 w-3 text-[#B45309]" />
+                      Copy CRAC request email
+                    </button>
+                  )}
+
+                  {evalResult.status === "pending" && (
+                    <button
+                      type="button"
+                      onClick={() => handleConfirm(doc)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#1B4332] px-3 py-1 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      {doc.doc_type === "work_order" ? "I have the CRAC" : "Confirm details"}
+                    </button>
+                  )}
+
                   {!evalResult.needsAttention && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setReplaceTargetType(doc.doc_type);
-                        fileInputRef.current?.click();
-                      }}
+                      onClick={() => pickFileFor(doc.doc_type)}
                       className="min-h-[36px] rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#5A574F] hover:text-[#111312] hover:border-[#1B4332] transition"
                     >
-                      Replace
+                      {doc.file_id ? "Replace" : "Upload real file"}
                     </button>
                   )}
                 </div>
@@ -1141,22 +1431,29 @@ export default function MasterVaultView({
 
               <div className="rounded-xl border border-[#E2DACB] bg-[#EFE8DC]/50 p-3.5 text-[#2C2E2B] leading-relaxed">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] mb-1">
-                  Extracted Metadata Summary
+                  Recorded details
                 </div>
                 {previewDoc.extracted_summary}
               </div>
+
+              {!previewDoc.file_id && (
+                <p className="rounded-xl bg-[#FEF6E7] px-3 py-2 text-[11px] text-[#8A4B0B]">
+                  Demo record: there is no real file behind it, so the bid packet gets a
+                  marked placeholder page here. Upload the real document to replace it.
+                </p>
+              )}
 
               <div className="flex items-center justify-between pt-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setReplaceTargetType(previewDoc.doc_type);
+                    const t = previewDoc.doc_type;
                     setPreviewDoc(null);
-                    fileInputRef.current?.click();
+                    pickFileFor(t);
                   }}
                   className="rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-4 py-2 text-xs font-semibold text-[#111312] hover:border-[#1B4332]"
                 >
-                  Replace File
+                  {previewDoc.file_id ? "Replace file" : "Upload real file"}
                 </button>
                 <button
                   type="button"
@@ -1170,6 +1467,26 @@ export default function MasterVaultView({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function ReviewField({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  note: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
+        {label}
+      </span>
+      {children}
+      <span className="text-[10px] leading-snug text-[#8C877C] break-words">{note}</span>
     </div>
   );
 }

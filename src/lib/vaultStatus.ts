@@ -106,7 +106,9 @@ export function evaluateVaultDoc(
       dotCls: "bg-[#D97706]",
       accentLeftCls: "border-l-[3px] border-l-[#D97706]",
       riskMessage:
-        "Attachment requires owner sign-off to confirm CRAC completion.",
+        doc.doc_type === "work_order"
+          ? "Confirm you hold the CRAC (or performance certificate) for this order before using it as past-performance proof."
+          : "Check the details read from this file and confirm them.",
       daysLeft,
     };
   }
