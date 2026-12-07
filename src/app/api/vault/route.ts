@@ -1,33 +1,44 @@
 /*
- * /api/vault: reads and removes Vault documents strictly from Postgres / SQLite.
- * Nothing is returned unless it actually exists in the database.
+ * /api/vault: company-scoped Vault CRUD enforced via authenticated RBAC session.
  */
-import { failed, json, open } from "../_shared";
+import { openAuthed } from "@/lib/server/authContext";
+import { recordSecurityLogPg } from "@/lib/server/authRepo";
 import { deleteVaultObject } from "@/lib/server/supabaseStorage";
+import { failed, json } from "../_shared";
 
 export async function GET(req: Request) {
-  const o = await open(req);
-  if (o instanceof Response) return o;
+  const ctx = await openAuthed(req, "vault:read");
+  if (ctx instanceof Response) return ctx;
   try {
-    const docs = await o.store.listVault(o.ws);
-    return json({ docs, engine: o.store.engine, count: docs.length });
+    const docs = await ctx.store.listVault(ctx.ws);
+    return json({ docs, engine: ctx.store.engine, count: docs.length });
   } catch (e) {
     return failed("vault_load_failed", e);
   }
 }
 
 export async function DELETE(req: Request) {
-  const o = await open(req);
-  if (o instanceof Response) return o;
+  const ctx = await openAuthed(req, "vault:delete");
+  if (ctx instanceof Response) return ctx;
   const { searchParams } = new URL(req.url);
   const docId = searchParams.get("id");
   if (!docId) return json({ error: "missing_id" }, 400);
   try {
-    const removed = await o.store.deleteVaultDoc(o.ws, docId);
-    if (removed?.storage_path && removed.storage_path.startsWith("workspaces/")) {
-      await deleteVaultObject(removed.storage_path);
+    const removed = await ctx.store.deleteVaultDoc(ctx.ws, docId);
+    const companyPrefix = `companies/${ctx.companyId}/`;
+    if (removed?.storage_path && removed.storage_path.startsWith(companyPrefix)) {
+      await deleteVaultObject(removed.storage_path, ctx.accessToken);
     }
-    const docs = await o.store.listVault(o.ws);
+    await recordSecurityLogPg(ctx.sql, {
+      companyId: ctx.companyId,
+      actorUserId: ctx.userId,
+      action: "vault.doc_deleted",
+      targetType: "vault_document",
+      targetId: docId,
+      metadata: { title: removed?.title ?? null },
+      ipHash: ctx.ipHash,
+    }).catch(() => {});
+    const docs = await ctx.store.listVault(ctx.ws);
     return json({ ok: true, docs });
   } catch (e) {
     return failed("vault_delete_failed", e);

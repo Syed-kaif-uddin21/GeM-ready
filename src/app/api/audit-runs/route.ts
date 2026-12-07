@@ -1,26 +1,26 @@
-/* /api/audit-runs: a history of every audit run (GET lists the latest 50, POST records one). */
+/* /api/audit-runs: authenticated company audit run history. */
 import type { AuditRun } from "@/lib/server/repo";
-import { failed, json, open, readJson } from "../_shared";
+import { openAuthed } from "@/lib/server/authContext";
+import { failed, json, readJson } from "../_shared";
 
 export async function GET(req: Request) {
-  const o = await open(req);
-  if (o instanceof Response) return o;
+  const ctx = await openAuthed(req, "audit:read");
+  if (ctx instanceof Response) return ctx;
   try {
-    return json({ runs: await o.store.listAuditRuns(o.ws) });
+    return json({ runs: await ctx.store.listAuditRuns(ctx.ws) });
   } catch (e) {
     return failed("database_error", e);
   }
 }
 
 export async function POST(req: Request) {
-  const o = await open(req);
-  if (o instanceof Response) return o;
+  const ctx = await openAuthed(req, "audit:run");
+  if (ctx instanceof Response) return ctx;
   const b = (await readJson(req)) as AuditRun | Response;
   if (b instanceof Response) return b;
   if (!b || typeof b.tenderId !== "string" || typeof b.verdict !== "string") return json({ error: "bad_run" }, 400);
-  // The workspace row must exist first (the app saves the workspace before recording runs).
   try {
-    await o.store.recordAuditRun(o.ws, {
+    await ctx.store.recordAuditRun(ctx.ws, {
       tenderId: b.tenderId,
       gemBidNumber: String(b.gemBidNumber ?? ""),
       verdict: b.verdict,

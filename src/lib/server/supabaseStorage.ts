@@ -1,20 +1,27 @@
 /*
- * Server-side helper for reading and writing Master Vault documents in the
- * Supabase Storage bucket ("gem-vault"), falling back to local disk only if
- * Supabase Storage env vars are absent.
+ * Server-side helper for reading and writing Master Vault documents in the private
+ * Supabase Storage bucket ("gem-vault"). Uses SUPABASE_SECRET_KEY / SERVICE_ROLE when set,
+ * or the verified caller's authenticated Supabase JWT (required by storage.objects RLS).
+ * Never uses the anon key for company files.
  */
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const VAULT_BUCKET = "gem-vault";
 
-function supabaseConfig(): { url: string; key: string } | null {
+function supabaseStorageHeaders(userAccessToken?: string | null): { url: string; apiKey: string; bearer: string } | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-  if (!url || !key) return null;
-  return { url: url.replace(/\/$/, ""), key };
+  const publishable = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  const secretKey =
+    process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url) return null;
+  if (secretKey) {
+    return { url: url.replace(/\/$/, ""), apiKey: secretKey, bearer: secretKey };
+  }
+  if (publishable && userAccessToken) {
+    return { url: url.replace(/\/$/, ""), apiKey: publishable, bearer: userAccessToken };
+  }
+  return null;
 }
 
 export function sanitizeStorageSegment(name: string): string {
@@ -41,18 +48,19 @@ function localFallbackPath(objectPath: string): string {
 export async function uploadVaultObject(
   objectPath: string,
   bytes: Uint8Array,
-  contentType: string
+  contentType: string,
+  userAccessToken?: string | null
 ): Promise<{ bucket: string; path: string; storageBackend: "supabase" | "local" }> {
   if (!isSafeStoragePath(objectPath)) {
     throw new Error("Invalid storage path");
   }
-  const cfg = supabaseConfig();
+  const cfg = supabaseStorageHeaders(userAccessToken);
   if (cfg) {
     const res = await fetch(`${cfg.url}/storage/v1/object/${VAULT_BUCKET}/${objectPath}`, {
       method: "POST",
       headers: {
-        apikey: cfg.key,
-        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.apiKey,
+        Authorization: `Bearer ${cfg.bearer}`,
         "content-type": contentType || "application/octet-stream",
         "x-upsert": "true",
       },
@@ -65,6 +73,10 @@ export async function uploadVaultObject(
     return { bucket: VAULT_BUCKET, path: objectPath, storageBackend: "supabase" };
   }
 
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Authenticated storage token or SUPABASE_SECRET_KEY required.");
+  }
+
   const filePath = localFallbackPath(objectPath);
   mkdirSync(join(filePath, ".."), { recursive: true });
   writeFileSync(filePath, Buffer.from(bytes));
@@ -72,15 +84,16 @@ export async function uploadVaultObject(
 }
 
 export async function downloadVaultObject(
-  objectPath: string
+  objectPath: string,
+  userAccessToken?: string | null
 ): Promise<{ bytes: Uint8Array; contentType: string } | null> {
   if (!isSafeStoragePath(objectPath)) return null;
-  const cfg = supabaseConfig();
+  const cfg = supabaseStorageHeaders(userAccessToken);
   if (cfg) {
     const res = await fetch(`${cfg.url}/storage/v1/object/${VAULT_BUCKET}/${objectPath}`, {
       headers: {
-        apikey: cfg.key,
-        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.apiKey,
+        Authorization: `Bearer ${cfg.bearer}`,
       },
       cache: "no-store",
     });
@@ -108,15 +121,15 @@ export async function downloadVaultObject(
   return { bytes: new Uint8Array(readFileSync(filePath)), contentType: mime };
 }
 
-export async function deleteVaultObject(objectPath: string): Promise<void> {
+export async function deleteVaultObject(objectPath: string, userAccessToken?: string | null): Promise<void> {
   if (!isSafeStoragePath(objectPath)) return;
-  const cfg = supabaseConfig();
+  const cfg = supabaseStorageHeaders(userAccessToken);
   if (cfg) {
     await fetch(`${cfg.url}/storage/v1/object/${VAULT_BUCKET}/${objectPath}`, {
       method: "DELETE",
       headers: {
-        apikey: cfg.key,
-        Authorization: `Bearer ${cfg.key}`,
+        apikey: cfg.apiKey,
+        Authorization: `Bearer ${cfg.bearer}`,
       },
     }).catch(() => {});
     return;
