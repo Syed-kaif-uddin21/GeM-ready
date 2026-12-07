@@ -16,6 +16,7 @@ import {
   Building2,
   X,
   ChevronDown,
+  Lock,
 } from "lucide-react";
 import {
   INITIAL_COMPANY,
@@ -30,6 +31,7 @@ import {
   CompanyProfile,
   DocType,
   Language,
+  TenderSpec,
   VaultDocument,
 } from "@/lib/types";
 import ComplianceMatrix, {
@@ -63,10 +65,51 @@ export default function GemReadyPage() {
   const [selectedTenderId, setSelectedTenderId] = useState<string>(
     SAMPLE_TENDERS[0].id
   );
-  const [customPdfByTender, setCustomPdfByTender] = useState<{
-    bytes: Uint8Array;
-    fileName: string;
-  } | null>(null);
+  const [uploadedTenders, setUploadedTenders] = useState<TenderSpec[]>([]);
+  const [customPdfsByTender, setCustomPdfsByTender] = useState<
+    Record<string, { bytes: Uint8Array; fileName: string }>
+  >({});
+
+  // Per-bid permanent unlock state (persisted in browser localStorage)
+  const [unlockedTenderIds, setUnlockedTenderIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [proUnlocked, setProUnlocked] = useState<boolean>(false);
+  const [unlocksLoaded, setUnlocksLoaded] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("gem-ready:unlocks:v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          unlockedTenderIds?: Record<string, boolean>;
+          proUnlocked?: boolean;
+        };
+        if (parsed.unlockedTenderIds) {
+          setUnlockedTenderIds(parsed.unlockedTenderIds);
+        }
+        if (typeof parsed.proUnlocked === "boolean") {
+          setProUnlocked(parsed.proUnlocked);
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    } finally {
+      setUnlocksLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!unlocksLoaded) return;
+    try {
+      window.localStorage.setItem(
+        "gem-ready:unlocks:v1",
+        JSON.stringify({ unlockedTenderIds, proUnlocked })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [unlockedTenderIds, proUnlocked, unlocksLoaded]);
 
   const [lang, setLang] = useState<Language>("en");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -113,12 +156,21 @@ export default function GemReadyPage() {
     };
   }, [notifOpen, accountOpen]);
 
+  const allTenders = useMemo(
+    () => [...SAMPLE_TENDERS, ...uploadedTenders],
+    [uploadedTenders]
+  );
+
   const activeTender = useMemo(
     () =>
-      SAMPLE_TENDERS.find((t) => t.id === selectedTenderId) ??
-      SAMPLE_TENDERS[0],
-    [selectedTenderId]
+      allTenders.find((t) => t.id === selectedTenderId) ?? SAMPLE_TENDERS[0],
+    [allTenders, selectedTenderId]
   );
+
+  const isActiveBidUnlocked =
+    proUnlocked || Boolean(unlockedTenderIds[activeTender.id]);
+
+  const activeCustomPdf = customPdfsByTender[activeTender.id] ?? null;
 
   const auditReport = useMemo(
     () =>
@@ -133,7 +185,7 @@ export default function GemReadyPage() {
 
   const tenderOptions: TenderSummaryOption[] = useMemo(
     () =>
-      SAMPLE_TENDERS.map((t) => {
+      allTenders.map((t) => {
         const res = runDeterministicAudit(
           company,
           vaultDocs,
@@ -151,9 +203,17 @@ export default function GemReadyPage() {
           verdict: res.overall_verdict,
           days_left: diffDaysISO(REFERENCE_TODAY, t.bid_end_date),
           bid_end_date: t.bid_end_date,
+          is_unlocked: proUnlocked || Boolean(unlockedTenderIds[t.id]),
         };
       }),
-    [company, vaultDocs, generatedTenderIds]
+    [
+      allTenders,
+      company,
+      vaultDocs,
+      generatedTenderIds,
+      proUnlocked,
+      unlockedTenderIds,
+    ]
   );
 
   const activeCheck = useMemo(
@@ -186,13 +246,34 @@ export default function GemReadyPage() {
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);
-    setCustomPdfByTender(null);
     if (id === "tender-bhel-5489210") {
       setTargetPage(41);
       setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
     } else {
       setTargetPage(1);
       setActiveRuleId(null);
+    }
+  };
+
+  const handleUnlockBid = (tier: "bid_299" | "pro_1999") => {
+    if (tier === "pro_1999") {
+      setProUnlocked(true);
+    } else {
+      setUnlockedTenderIds((prev) => ({
+        ...prev,
+        [activeTender.id]: true,
+      }));
+    }
+  };
+
+  const handleResetLocks = () => {
+    setUnlockedTenderIds({});
+    setProUnlocked(false);
+    setGeneratedTenderIds({});
+    try {
+      window.localStorage.removeItem("gem-ready:unlocks:v1");
+    } catch {
+      // Ignore storage errors
     }
   };
 
@@ -321,6 +402,10 @@ export default function GemReadyPage() {
   );
 
   const handleMobilePrimaryAction = () => {
+    if (!isActiveBidUnlocked) {
+      handleUnlockBid("bid_299");
+      return;
+    }
     if (firstBlocker) {
       if (firstBlocker.fix_action) {
         handleQuickFix(firstBlocker.fix_action);
@@ -632,6 +717,16 @@ export default function GemReadyPage() {
                     >
                       System Specification
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleResetLocks();
+                        setAccountOpen(false);
+                      }}
+                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                    >
+                      Reset Demo Locks
+                    </button>
                   </div>
                 </div>
               )}
@@ -652,7 +747,9 @@ export default function GemReadyPage() {
             <div className="sticky top-0 z-20 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0]/95 backdrop-blur-xs border-b border-[#E2DACB] space-y-2 lg:hidden">
               <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-2.5 text-[#111312] shadow-2xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  {auditReport.overall_verdict === "GO" ? (
+                  {!isActiveBidUnlocked ? (
+                    <Lock className="h-4 w-4 text-[#1B4332] shrink-0" />
+                  ) : auditReport.overall_verdict === "GO" ? (
                     <CheckCircle2 className="h-4 w-4 text-[#1B4332] shrink-0" />
                   ) : auditReport.overall_verdict === "NO_GO" ? (
                     <AlertTriangle className="h-4 w-4 text-[#B93829] shrink-0" />
@@ -660,7 +757,15 @@ export default function GemReadyPage() {
                     <AlertCircle className="h-4 w-4 text-[#D97706] shrink-0" />
                   )}
                   <span className="text-xs tabular-nums-ui font-semibold truncate">
-                    {auditReport.overall_verdict === "NO_GO"
+                    {!isActiveBidUnlocked
+                      ? `Audit locked · ${
+                          auditReport.fail_count > 0
+                            ? `${auditReport.fail_count} blocker${
+                                auditReport.fail_count > 1 ? "s" : ""
+                              }`
+                            : `${auditReport.checks.length} checks`
+                        }`
+                      : auditReport.overall_verdict === "NO_GO"
                       ? `NO-GO · ${auditReport.fail_count} blocker${auditReport.fail_count > 1 ? "s" : ""}`
                       : auditReport.overall_verdict === "CONDITIONAL"
                       ? `CONDITIONAL · ${auditReport.verify_count} pending`
@@ -672,14 +777,18 @@ export default function GemReadyPage() {
                   type="button"
                   onClick={handleMobilePrimaryAction}
                   className={`rounded-full px-3 py-1.5 text-[11px] font-semibold shrink-0 transition ${
-                    auditReport.fail_count > 0
+                    !isActiveBidUnlocked
+                      ? "bg-[#1B4332] text-[#FAF7F0] hover:bg-[#143325]"
+                      : auditReport.fail_count > 0
                       ? "bg-[#B93829] text-white"
                       : "bg-[#1B4332] text-[#FAF7F0]"
                   }`}
                 >
-                  {auditReport.fail_count > 0
+                  {!isActiveBidUnlocked
+                    ? "Unlock · ₹299"
+                    : auditReport.fail_count > 0
                     ? `Resolve ${auditReport.fail_count} blocker`
-                    : "Assemble Packet"}
+                    : "Assemble Free Packet"}
                 </button>
               </div>
 
@@ -697,7 +806,7 @@ export default function GemReadyPage() {
                   onClick={openMobilePdfDrawer}
                   className="rounded-lg py-2 text-xs tabular-nums-ui font-semibold text-[#5A574F] hover:text-[#111312] transition"
                 >
-                  Source PDF (p.{targetPage})
+                  Source PDF {isActiveBidUnlocked ? `(p.${targetPage})` : "(Locked)"}
                 </button>
               </div>
             </div>
@@ -717,16 +826,23 @@ export default function GemReadyPage() {
                   onJumpToClause={handleJumpToClause}
                   onQuickFix={handleQuickFix}
                   onOpenPacketBuilder={() => switchTab("packet")}
+                  isUnlocked={isActiveBidUnlocked}
+                  onUnlockBid={handleUnlockBid}
                 />
               </div>
 
               <div className="hidden lg:block lg:h-full lg:min-h-0 lg:overflow-hidden">
                 <PdfViewerPane
                   pdfUrl={activeTender.pdf_url}
-                  customPdfBytes={customPdfByTender?.bytes ?? null}
+                  customPdfBytes={activeCustomPdf?.bytes ?? null}
                   targetPage={targetPage}
                   onPageChange={setTargetPage}
                   quickBookmarks={quickBookmarks}
+                  tenderLabel={
+                    activeCustomPdf?.fileName ?? activeTender.gem_bid_number
+                  }
+                  isLocked={!isActiveBidUnlocked}
+                  onUnlockClick={() => handleUnlockBid("bid_299")}
                   activeHighlight={
                     activeCheck
                       ? {
@@ -775,6 +891,7 @@ export default function GemReadyPage() {
             vaultDocs={vaultDocs}
             tender={activeTender}
             report={auditReport}
+            isBidUnlocked={isActiveBidUnlocked}
             paidAndGenerated={Boolean(generatedTenderIds[activeTender.id])}
             onPacketGenerated={() =>
               setGeneratedTenderIds((prev) => ({
@@ -783,6 +900,7 @@ export default function GemReadyPage() {
               }))
             }
             onBackToAudit={() => switchTab("audit")}
+            onGoToUnlockAudit={() => switchTab("audit")}
             onGoToVault={() => switchTab("vault")}
             onJumpToVaultDoc={(docType) => {
               setHighlightedVaultDoc(docType);
@@ -809,17 +927,34 @@ export default function GemReadyPage() {
               customFileName,
               presetTenderId,
             }) => {
-              setSelectedTenderId(presetTenderId);
-              switchTab("audit");
               if (customPdfBytes && customFileName) {
-                setCustomPdfByTender({
-                  bytes: customPdfBytes,
-                  fileName: customFileName,
-                });
+                const baseTender =
+                  allTenders.find((t) => t.id === presetTenderId) ??
+                  allTenders[0];
+                const customId = `custom-${Date.now()}`;
+                const customTender = {
+                  ...baseTender,
+                  id: customId,
+                  title: customFileName.replace(/\.pdf$/i, ""),
+                  gem_bid_number: `GEM/2026/B/CUSTOM-${String(
+                    uploadedTenders.length + 1
+                  ).padStart(2, "0")}`,
+                };
+                setUploadedTenders((prev) => [customTender, ...prev]);
+                setCustomPdfsByTender((prev) => ({
+                  ...prev,
+                  [customId]: {
+                    bytes: customPdfBytes,
+                    fileName: customFileName,
+                  },
+                }));
+                setSelectedTenderId(customId);
                 setTargetPage(1);
                 setActiveRuleId(null);
+                switchTab("audit");
               } else {
-                setCustomPdfByTender(null);
+                setSelectedTenderId(presetTenderId);
+                switchTab("audit");
                 if (presetTenderId === "tender-bhel-5489210") {
                   setTargetPage(41);
                   setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
@@ -880,15 +1015,17 @@ export default function GemReadyPage() {
         >
           <PdfViewerPane
             pdfUrl={activeTender.pdf_url}
-            customPdfBytes={customPdfByTender?.bytes ?? null}
+            customPdfBytes={activeCustomPdf?.bytes ?? null}
             targetPage={targetPage}
             onPageChange={setTargetPage}
             quickBookmarks={quickBookmarks}
             mobileDrawerMode
             onCloseDrawer={closeMobilePdfDrawer}
             tenderLabel={
-              customPdfByTender?.fileName ?? activeTender.gem_bid_number
+              activeCustomPdf?.fileName ?? activeTender.gem_bid_number
             }
+            isLocked={!isActiveBidUnlocked}
+            onUnlockClick={() => handleUnlockBid("bid_299")}
             activeHighlight={
               activeCheck
                 ? {

@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Download,
   Loader2,
-  IndianRupee,
   ShieldCheck,
   AlertTriangle,
   ArrowRight,
@@ -14,6 +13,8 @@ import {
   ChevronRight,
   FileCheck2,
   PenLine,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import {
   AuditReport,
@@ -31,9 +32,11 @@ interface PacketBuilderViewProps {
   vaultDocs: VaultDocument[];
   tender: TenderSpec;
   report: AuditReport;
+  isBidUnlocked: boolean;
   paidAndGenerated: boolean;
   onPacketGenerated: () => void;
   onBackToAudit: () => void;
+  onGoToUnlockAudit: () => void;
   onGoToVault: () => void;
   onJumpToVaultDoc: (docType: DocType) => void;
   onJumpToAuditRule: (ruleId: string) => void;
@@ -46,21 +49,19 @@ export default function PacketBuilderView({
   vaultDocs,
   tender,
   report,
+  isBidUnlocked,
   paidAndGenerated,
   onPacketGenerated,
   onBackToAudit,
+  onGoToUnlockAudit,
   onGoToVault,
   onJumpToVaultDoc,
   onJumpToAuditRule,
 }: PacketBuilderViewProps) {
   const [selectedOrder, setSelectedOrder] = useState<number>(8);
-  const [paymentTier, setPaymentTier] = useState<"packet_699" | "pro_1999">(
-    "packet_699"
-  );
   const [reviewedDeclarations, setReviewedDeclarations] = useState(false);
   const [eSignConfirmed, setESignConfirmed] = useState(false);
 
-  const [processingPayment, setProcessingPayment] = useState(false);
   const [assembling, setAssembling] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [downloadReady, setDownloadReady] = useState<{
@@ -71,7 +72,6 @@ export default function PacketBuilderView({
   } | null>(null);
 
   const objectUrlRef = useRef<string | null>(null);
-  const paymentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setDownloadReady(null);
@@ -86,9 +86,6 @@ export default function PacketBuilderView({
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
-      }
-      if (paymentTimerRef.current) {
-        clearTimeout(paymentTimerRef.current);
       }
     };
   }, []);
@@ -210,9 +207,10 @@ export default function PacketBuilderView({
   const blockers = report.checks.filter((c) => c.status === "FAIL_FATAL");
   const hasBlockers = blockers.length > 0;
   const canBuildPacket =
-    !hasBlockers && reviewedDeclarations && eSignConfirmed;
+    isBidUnlocked && !hasBlockers && reviewedDeclarations && eSignConfirmed;
 
   const generatePacketNow = async () => {
+    if (!canBuildPacket) return;
     setAssembling(true);
     setBuildError(null);
     try {
@@ -242,20 +240,6 @@ export default function PacketBuilderView({
     } finally {
       setAssembling(false);
     }
-  };
-
-  const handlePayAndAssemble = async () => {
-    if (!canBuildPacket) return;
-    if (paidAndGenerated) {
-      await generatePacketNow();
-      return;
-    }
-    setProcessingPayment(true);
-    if (paymentTimerRef.current) clearTimeout(paymentTimerRef.current);
-    paymentTimerRef.current = setTimeout(async () => {
-      setProcessingPayment(false);
-      await generatePacketNow();
-    }, 750);
   };
 
   const declarationTexts: Record<DeclKey, string> = {
@@ -307,8 +291,10 @@ export default function PacketBuilderView({
     },
   ];
 
-  const disabledReason = hasBlockers
-    ? `Resolve ${blockers.length} audit blocker${blockers.length > 1 ? "s" : ""} before payment and final assembly.`
+  const disabledReason = !isBidUnlocked
+    ? "Unlock this bid audit first to access free packet assembly."
+    : hasBlockers
+    ? `Resolve ${blockers.length} audit blocker${blockers.length > 1 ? "s" : ""} before final packet assembly.`
     : !reviewedDeclarations || !eSignConfirmed
     ? "Check the declaration review box and confirm digital sign-off above."
     : null;
@@ -741,8 +727,38 @@ export default function PacketBuilderView({
             </span>
           </div>
 
-          {/* Checkout or Download Ready Card (Deep Coffee Brown #202422 + Forest Green CTA) */}
-          {downloadReady ? (
+          {/* Included Free Assembly (when unlocked) or Unlock Gate Card */}
+          {!isBidUnlocked ? (
+            <div className="rounded-2xl bg-[#202422] p-5 text-[#FAF7F0] space-y-4 shadow-md border border-[#2E3330]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold flex items-center gap-1.5 text-[#FAF7F0]">
+                  <Lock className="h-3.5 w-3.5 text-[#D4CBB9]" />
+                  Bid Audit Locked
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#EFE8DC]">
+                  Unlock Required
+                </span>
+              </div>
+
+              <p className="text-xs leading-relaxed text-[#D4CBB9]">
+                Unlock{" "}
+                <strong className="font-semibold text-[#FAF7F0]">
+                  {tender.gem_bid_number}
+                </strong>{" "}
+                once on the Audit screen (₹299) to inspect all compliance
+                clauses, resolve blockers, and build this PDF packet for free.
+              </p>
+
+              <button
+                type="button"
+                onClick={onGoToUnlockAudit}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-[#95D5B2]/45 bg-[#1B4332] px-5 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition shadow-sm"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                Go to Audit &amp; Unlock · ₹299
+              </button>
+            </div>
+          ) : downloadReady ? (
             <div className="rounded-2xl border border-[#1B4332] bg-[#1B4332] p-5 text-[#FAF7F0] space-y-4 shadow-md">
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="h-5 w-5 text-[#B7DFC7] shrink-0 mt-0.5" />
@@ -779,63 +795,22 @@ export default function PacketBuilderView({
             <div className="rounded-2xl bg-[#202422] p-5 text-[#FAF7F0] space-y-4 shadow-md border border-[#2E3330]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold flex items-center gap-1.5 text-[#FAF7F0]">
-                  <IndianRupee className="h-3.5 w-3.5 text-[#D4CBB9]" />
-                  Packet Assembly Fee
+                  <Unlock className="h-3.5 w-3.5 text-[#95D5B2]" />
+                  Packet Assembly · Included
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#EFE8DC]">
-                  PDF Export · Included
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#95D5B2]/35 bg-[#1B4332] px-2.5 py-0.5 text-[11px] font-semibold text-[#FAF7F0]">
+                  ₹0 · Free with Bid Unlock
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 tabular-nums-ui">
-                <button
-                  type="button"
-                  onClick={() => setPaymentTier("packet_699")}
-                  className={`rounded-xl border p-3.5 text-left transition ${
-                    paymentTier === "packet_699"
-                      ? "border-[#FAF7F0] bg-[#1B4332] text-[#FAF7F0] ring-1 ring-[#FAF7F0]/40"
-                      : "border-white/15 bg-white/5 text-[#D4CBB9] hover:bg-white/10"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold">
-                      ₹699 · Single Bid Packet
-                    </span>
-                    {paymentTier === "packet_699" && (
-                      <span className="rounded-full bg-[#1B4332] px-2 py-0.5 text-[10px] font-semibold text-[#FAF7F0]">
-                        Selected
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 text-[11px] opacity-85">
-                    3 signed annexures + ordered PDF
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentTier("pro_1999")}
-                  className={`rounded-xl border p-3.5 text-left transition ${
-                    paymentTier === "pro_1999"
-                      ? "border-[#FAF7F0] bg-[#1B4332] text-[#FAF7F0] ring-1 ring-[#FAF7F0]/40"
-                      : "border-white/15 bg-white/5 text-[#D4CBB9] hover:bg-white/10"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold">
-                      ₹1,999 / mo · MSME Pro
-                    </span>
-                    {paymentTier === "pro_1999" && (
-                      <span className="rounded-full bg-[#1B4332] px-2 py-0.5 text-[10px] font-semibold text-[#FAF7F0]">
-                        Selected
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 text-[11px] opacity-85">
-                    Pays off after 3 packets per month
-                  </div>
-                </button>
-              </div>
+              <p className="text-xs leading-relaxed text-[#D4CBB9]">
+                <strong className="font-semibold text-[#FAF7F0]">
+                  {tender.gem_bid_number}
+                </strong>{" "}
+                is permanently unlocked for your account. Review declarations
+                above and build your ordered PDF packet as many times as needed
+                at no extra charge.
+              </p>
 
               {buildError && (
                 <div className="rounded-xl border border-[#F2CACA] bg-[#FDF2F2] px-3 py-2 text-xs text-[#B93829]">
@@ -846,21 +821,16 @@ export default function PacketBuilderView({
               <div className="space-y-2">
                 <button
                   type="button"
-                  disabled={!canBuildPacket || processingPayment || assembling}
-                  onClick={handlePayAndAssemble}
-                  title={disabledReason ?? "Proceed to UPI payment and build PDF"}
+                  disabled={!canBuildPacket || assembling}
+                  onClick={generatePacketNow}
+                  title={disabledReason ?? "Assemble and download free PDF packet"}
                   className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border px-5 py-3 text-xs font-semibold transition ${
                     canBuildPacket
                       ? "border-[#95D5B2]/45 bg-[#1B4332] text-[#FAF7F0] hover:bg-[#2D6A4F] shadow-sm"
                       : "border-white/15 bg-[#2C302E] text-[#9E9A90] cursor-not-allowed"
                   }`}
                 >
-                  {processingPayment ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin text-[#B7DFC7]" />
-                      Confirming UPI payment...
-                    </>
-                  ) : assembling ? (
+                  {assembling ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin text-[#B7DFC7]" />
                       Building PDF packet...
@@ -868,12 +838,12 @@ export default function PacketBuilderView({
                   ) : paidAndGenerated ? (
                     <>
                       <FileText className="h-4 w-4 text-[#B7DFC7]" />
-                      Rebuild PDF Packet
+                      Rebuild Free PDF Packet
                     </>
                   ) : (
                     <>
-                      Pay {paymentTier === "packet_699" ? "₹699" : "₹1,999"}{" "}
-                      (UPI) &amp; Build Packet
+                      <Download className="h-4 w-4 text-[#B7DFC7]" />
+                      Build &amp; Download Free Packet
                     </>
                   )}
                 </button>
