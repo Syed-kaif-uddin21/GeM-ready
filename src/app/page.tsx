@@ -594,7 +594,7 @@ export default function GemReadyPage() {
       {/* Desktop Floating Refined Charcoal-Graphite Left Rail */}
       <aside
         aria-label="Primary Navigation"
-        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-40 w-[72px] flex-col items-center justify-between rounded-[26px] bg-[#202422] py-4 text-[#FAF7F0] shadow-[0_14px_32px_-12px_rgba(17,19,18,0.35)] border border-white/10"
+        className="hidden lg:flex fixed left-4 top-4 bottom-4 z-50 w-[72px] flex-col items-center justify-between rounded-[26px] bg-[#202422] py-4 text-[#FAF7F0] shadow-[0_14px_32px_-12px_rgba(17,19,18,0.35)] border border-white/10"
       >
         <div className="flex flex-col items-center gap-4 w-full px-2">
           <button
