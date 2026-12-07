@@ -253,6 +253,9 @@ const PG_MIGRATIONS: string[][] = [
      returns trigger language plpgsql as $$
      declare remaining integer;
      begin
+       if tg_op = 'DELETE' and not exists (select 1 from gem_ready.companies where id = old.company_id) then
+         return old;
+       end if;
        if (tg_op = 'DELETE' and old.role = 'owner' and old.status = 'active')
           or (tg_op = 'UPDATE' and old.role = 'owner' and old.status = 'active' and (new.role <> 'owner' or new.status <> 'active')) then
          select count(*) into remaining from gem_ready.company_memberships
