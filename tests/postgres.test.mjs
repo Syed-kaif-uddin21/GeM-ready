@@ -16,6 +16,8 @@ const state = (over = {}) => ({
   vaultDocs: INITIAL_VAULT_DOCS,
   uploadedTenders: [SAMPLE_TENDERS[0]],
   generatedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  unlockedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  proUnlocked: false,
   selectedTenderId: SAMPLE_TENDERS[0].id,
   orders: [{ ...sampleOrder(new Date(2026, 11, 6)), id: "o1", sample: false }],
   savedAt: "2026-12-06T10:00:00.000Z",
@@ -38,11 +40,24 @@ after(async () => {
   await pg?.close();
 });
 
-test("pg: migrations make schema version 1 in gem_ready, and running them again changes nothing", async () => {
+test("pg: migrations create gem_ready schema tables with RLS, and running them again changes nothing", async () => {
   assert.equal(await P.migratePg(sql), P.PG_SCHEMA_VERSION);
   assert.equal(await P.migratePg(sql), P.PG_SCHEMA_VERSION);
   const tables = (await sql`select table_name from information_schema.tables where table_schema = 'gem_ready' order by 1`).map((r) => r.table_name);
-  assert.deepEqual(tables, ["audit_runs", "company_profiles", "meta", "payment_orders", "tenders", "vault_documents", "workspaces"]);
+  assert.deepEqual(tables, [
+    "audit_runs",
+    "bid_unlocks",
+    "company_profiles",
+    "meta",
+    "payment_orders",
+    "rbi_bank_rates",
+    "reference_tenders",
+    "regulatory_sources",
+    "seed_defaults",
+    "tenders",
+    "vault_documents",
+    "workspaces",
+  ]);
   const noRls = await sql`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
                           where n.nspname = 'gem_ready' and c.relkind = 'r' and relname <> 'meta' and not c.relrowsecurity`;
   assert.deepEqual([...noRls], [], "row level security is on for every data table");
@@ -58,9 +73,12 @@ test("pg: save then load gives back the same workspace, in the same order", asyn
   assert.deepEqual(back.uploadedTenders.map((t) => t.id), [SAMPLE_TENDERS[0].id]);
   assert.deepEqual(back.orders, JSON.parse(JSON.stringify(s.orders)));
   assert.deepEqual(back.generatedTenderIds, s.generatedTenderIds);
+  assert.deepEqual(back.unlockedTenderIds, s.unlockedTenderIds);
+  assert.equal(back.proUnlocked, s.proUnlocked);
   assert.equal(back.selectedTenderId, s.selectedTenderId);
   assert.equal(back.savedAt, s.savedAt);
   assert.equal((await P.countsPg(sql)).vault_documents, INITIAL_VAULT_DOCS.length);
+  assert.equal((await P.countsPg(sql)).bid_unlocks, 1);
   const kinds = await sql`select distinct jsonb_typeof(data) as k from gem_ready.payment_orders
                           union select distinct jsonb_typeof(data) from gem_ready.company_profiles`;
   assert.deepEqual(kinds.map((r) => r.k), ["object"], "records are stored as JSON objects, not as quoted strings");

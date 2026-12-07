@@ -3,7 +3,7 @@
  * If the database is off or unreachable, the app keeps working from browser storage alone.
  * The workspace id is a random UUID kept in this browser: it is not a login.
  */
-import type { WorkspaceState, AuditRun } from "./server/repo";
+import type { WorkspaceState, AuditRun, CatalogData } from "./server/repo";
 
 export type SyncMode = "checking" | "database" | "browser" | "error";
 
@@ -66,5 +66,15 @@ export async function fetchAuditRuns(): Promise<AuditRun[]> {
     return ((await res.json()) as { runs: AuditRun[] }).runs;
   } catch {
     return [];
+  }
+}
+
+export async function fetchCatalog(): Promise<{ source: "database" | "fallback"; catalog: CatalogData } | null> {
+  try {
+    const res = await fetch("/api/catalog", { cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()) as { source: "database" | "fallback"; catalog: CatalogData };
+  } catch {
+    return null;
   }
 }

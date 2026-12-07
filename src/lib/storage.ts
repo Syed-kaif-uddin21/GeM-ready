@@ -14,6 +14,8 @@ export interface SavedState {
   vaultDocs: VaultDocument[];
   uploadedTenders: TenderSpec[];
   generatedTenderIds: Record<string, boolean>;
+  unlockedTenderIds?: Record<string, boolean>;
+  proUnlocked?: boolean;
   selectedTenderId?: string;
   /** Orders tracked in the Payment tab. */
   orders?: PaymentOrder[];

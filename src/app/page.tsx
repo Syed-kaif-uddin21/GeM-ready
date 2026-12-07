@@ -49,6 +49,7 @@ import {
 import {
   deleteRemoteWorkspace,
   fetchAuditRuns,
+  fetchCatalog,
   fetchWorkspace,
   postAuditRun,
   pushWorkspace,
@@ -88,6 +89,8 @@ export default function GemReadyPage() {
   const [highlightedVaultDoc, setHighlightedVaultDoc] =
     useState<DocType | null>(null);
 
+  const [catalogTenders, setCatalogTenders] =
+    useState<TenderSpec[]>(SAMPLE_TENDERS);
   const [selectedTenderId, setSelectedTenderId] = useState<string>(
     SAMPLE_TENDERS[0].id
   );
@@ -161,13 +164,15 @@ export default function GemReadyPage() {
   const [auditRuns, setAuditRuns] = useState<AuditRun[]>([]);
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const applySaved = (saved: Partial<SavedState>) => {
+  const applySaved = (saved: Partial<SavedState>, sampleList = catalogTenders) => {
     if (saved.company) setCompany({ ...INITIAL_COMPANY, ...saved.company });
     setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
     setUploadedTenders(saved.uploadedTenders ?? []);
     setGeneratedTenderIds(saved.generatedTenderIds ?? {});
+    if (saved.unlockedTenderIds) setUnlockedTenderIds(saved.unlockedTenderIds);
+    if (typeof saved.proUnlocked === "boolean") setProUnlocked(saved.proUnlocked);
     setOrders(saved.orders ?? []);
-    const all = [...SAMPLE_TENDERS, ...(saved.uploadedTenders ?? [])];
+    const all = [...sampleList, ...(saved.uploadedTenders ?? [])];
     if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
       setSelectedTenderId(saved.selectedTenderId);
       setTargetPage(1);
@@ -175,7 +180,7 @@ export default function GemReadyPage() {
     }
   };
 
-  // Load saved state once, on the client: browser first, then the database if it holds a newer copy
+  // Load saved state + DB catalog once, on the client: browser first, then Supabase if newer
   useEffect(() => {
     const saved = loadState();
     if (saved) {
@@ -192,13 +197,28 @@ export default function GemReadyPage() {
     }
     setHydrated(true);
     const localSavedAt = saved?.savedAt ?? "";
-    fetchWorkspace().then((r) => {
-      if (r.mode !== "database") {
-        setSyncMode(r.mode);
-        return;
+
+    fetchCatalog().then((catRes) => {
+      const cat = catRes?.catalog;
+      if (!cat) return;
+      const samples = cat.sampleTenders?.length ? cat.sampleTenders : SAMPLE_TENDERS;
+      if (cat.sampleTenders?.length) setCatalogTenders(cat.sampleTenders);
+      if (!saved) {
+        if (cat.initialCompany) setCompany(cat.initialCompany);
+        if (cat.initialVaultDocs?.length) setVaultDocs(cat.initialVaultDocs);
       }
-      if (r.state && r.state.savedAt > localSavedAt) applySaved(r.state);
-      setSyncMode("database");
+      fetchWorkspace().then((r) => {
+        if (r.mode !== "database") {
+          setSyncMode(r.mode);
+          return;
+        }
+        if (r.state && r.state.savedAt > localSavedAt) applySaved(r.state, samples);
+        else if (!r.state && !saved) {
+          if (cat.initialCompany) setCompany(cat.initialCompany);
+          if (cat.initialVaultDocs?.length) setVaultDocs(cat.initialVaultDocs);
+        }
+        setSyncMode("database");
+      });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -207,7 +227,17 @@ export default function GemReadyPage() {
   useEffect(() => {
     if (!hydrated) return;
     const savedAt = new Date().toISOString();
-    const state = { company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders, savedAt };
+    const state = {
+      company,
+      vaultDocs,
+      uploadedTenders,
+      generatedTenderIds,
+      unlockedTenderIds,
+      proUnlocked,
+      selectedTenderId,
+      orders,
+      savedAt,
+    };
     saveState(state);
     if (syncMode !== "database") return;
     if (pushTimer.current) clearTimeout(pushTimer.current);
@@ -217,7 +247,18 @@ export default function GemReadyPage() {
         else setSyncMode("error");
       });
     }, 500);
-  }, [hydrated, syncMode, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders]);
+  }, [
+    hydrated,
+    syncMode,
+    company,
+    vaultDocs,
+    uploadedTenders,
+    generatedTenderIds,
+    unlockedTenderIds,
+    proUnlocked,
+    selectedTenderId,
+    orders,
+  ]);
 
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -253,14 +294,14 @@ export default function GemReadyPage() {
   }, [notifOpen, accountOpen]);
 
   const allTenders = useMemo(
-    () => [...SAMPLE_TENDERS, ...uploadedTenders],
-    [uploadedTenders]
+    () => [...catalogTenders, ...uploadedTenders],
+    [catalogTenders, uploadedTenders]
   );
 
   const activeTender = useMemo(
     () =>
-      allTenders.find((t) => t.id === selectedTenderId) ?? SAMPLE_TENDERS[0],
-    [allTenders, selectedTenderId]
+      allTenders.find((t) => t.id === selectedTenderId) ?? catalogTenders[0] ?? SAMPLE_TENDERS[0],
+    [allTenders, selectedTenderId, catalogTenders]
   );
 
   const isActiveBidUnlocked =

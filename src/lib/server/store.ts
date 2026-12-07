@@ -24,6 +24,7 @@ export interface Store {
   listAuditRuns(ws: string): Promise<R.AuditRun[]>;
   attention(ws: string, todayISO: string): Promise<{ expiring: unknown[]; unpaid: unknown[] }>;
   counts(): Promise<ReturnType<typeof R.counts>>;
+  catalog(): Promise<R.CatalogData | null>;
   close(): Promise<void>;
 }
 
@@ -41,6 +42,7 @@ function sqliteStore(): Store {
     listAuditRuns: async (ws) => R.listAuditRuns(db, ws),
     attention: async (ws, today) => R.attention(db, ws, today),
     counts: async () => R.counts(db),
+    catalog: async () => R.loadCatalog(db),
     close: async () => {},
   };
 }
@@ -64,6 +66,7 @@ async function postgresStore(url: string): Promise<Store> {
       listAuditRuns: (ws) => P.listAuditRunsPg(sql, ws),
       attention: (ws, today) => P.attentionPg(sql, ws, today),
       counts: () => P.countsPg(sql),
+      catalog: () => P.loadCatalogPg(sql),
       close: () => sql.end({ timeout: 5 }),
     };
   } catch (e) {

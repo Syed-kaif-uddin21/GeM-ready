@@ -13,10 +13,20 @@ export interface WorkspaceState {
   vaultDocs: VaultDocument[];
   uploadedTenders: TenderSpec[];
   generatedTenderIds: Record<string, boolean>;
+  unlockedTenderIds?: Record<string, boolean>;
+  proUnlocked?: boolean;
   selectedTenderId?: string;
   orders: PaymentOrder[];
   /** ISO time of the client's last change; the newer copy wins when the app loads. */
   savedAt: string;
+}
+
+export interface CatalogData {
+  initialCompany: CompanyProfile | null;
+  initialVaultDocs: VaultDocument[] | null;
+  sampleTenders: TenderSpec[];
+  bankRates: { from: string; rate: number; src: { t: string; u: string } }[];
+  sources: Record<string, { t: string; u: string }>;
 }
 
 export interface AuditRun {
@@ -99,6 +109,44 @@ const MIGRATIONS: string[] = [
      run_at TEXT NOT NULL
    );
    CREATE INDEX audit_runs_ws ON audit_runs(workspace_id, run_at);`,
+  `ALTER TABLE workspaces ADD COLUMN unlocked_tender_ids TEXT NOT NULL DEFAULT '{}';
+   ALTER TABLE workspaces ADD COLUMN pro_unlocked INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE IF NOT EXISTS bid_unlocks (
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+     tender_id TEXT NOT NULL,
+     tier TEXT NOT NULL,
+     amount_inr INTEGER NOT NULL,
+     unlocked_at TEXT NOT NULL,
+     PRIMARY KEY (workspace_id, tender_id)
+   );
+   CREATE TABLE IF NOT EXISTS reference_tenders (
+     id TEXT PRIMARY KEY,
+     position INTEGER NOT NULL,
+     gem_bid_number TEXT NOT NULL,
+     buyer_name TEXT NOT NULL,
+     bid_end_date TEXT NOT NULL,
+     pdf_url TEXT NOT NULL,
+     data TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS seed_defaults (
+     key TEXT PRIMARY KEY,
+     category TEXT NOT NULL,
+     data TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS regulatory_sources (
+     key TEXT PRIMARY KEY,
+     title TEXT NOT NULL,
+     url TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS rbi_bank_rates (
+     effective_from TEXT PRIMARY KEY,
+     rate_pct REAL NOT NULL,
+     source_key TEXT,
+     source_title TEXT NOT NULL,
+     source_url TEXT NOT NULL
+   );`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -131,7 +179,13 @@ const parse = <T,>(s: string): T => JSON.parse(s) as T;
 
 export function loadWorkspace(db: DatabaseSync, ws: string): WorkspaceState | null {
   const w = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(ws) as
-    | { selected_tender_id: string | null; generated_tender_ids: string; saved_at: string }
+    | {
+        selected_tender_id: string | null;
+        generated_tender_ids: string;
+        unlocked_tender_ids?: string;
+        pro_unlocked?: number;
+        saved_at: string;
+      }
     | undefined;
   if (!w) return null;
   const company = db.prepare("SELECT data FROM company_profiles WHERE workspace_id = ?").get(ws) as { data: string } | undefined;
@@ -143,6 +197,8 @@ export function loadWorkspace(db: DatabaseSync, ws: string): WorkspaceState | nu
     uploadedTenders: rows("SELECT data FROM tenders WHERE workspace_id = ? ORDER BY rowid"),
     orders: rows("SELECT data FROM payment_orders WHERE workspace_id = ? ORDER BY rowid"),
     generatedTenderIds: parse<Record<string, boolean>>(w.generated_tender_ids),
+    unlockedTenderIds: w.unlocked_tender_ids ? parse<Record<string, boolean>>(w.unlocked_tender_ids) : {},
+    proUnlocked: Boolean(w.pro_unlocked),
     selectedTenderId: w.selected_tender_id ?? undefined,
     savedAt: w.saved_at,
   };
@@ -164,11 +220,21 @@ export function saveWorkspace(db: DatabaseSync, ws: string, s: WorkspaceState): 
   db.exec("BEGIN");
   try {
     db.prepare(
-      `INSERT INTO workspaces (id, selected_tender_id, generated_tender_ids, saved_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO workspaces (id, selected_tender_id, generated_tender_ids, unlocked_tender_ids, pro_unlocked, saved_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET selected_tender_id = excluded.selected_tender_id,
-         generated_tender_ids = excluded.generated_tender_ids, saved_at = excluded.saved_at, updated_at = excluded.updated_at`
-    ).run(ws, v(s.selectedTenderId), JSON.stringify(s.generatedTenderIds ?? {}), v(s.savedAt), now, now);
+         generated_tender_ids = excluded.generated_tender_ids, unlocked_tender_ids = excluded.unlocked_tender_ids,
+         pro_unlocked = excluded.pro_unlocked, saved_at = excluded.saved_at, updated_at = excluded.updated_at`
+    ).run(
+      ws,
+      v(s.selectedTenderId),
+      JSON.stringify(s.generatedTenderIds ?? {}),
+      JSON.stringify(s.unlockedTenderIds ?? {}),
+      s.proUnlocked ? 1 : 0,
+      v(s.savedAt),
+      now,
+      now
+    );
 
     const c = s.company;
     db.prepare(
@@ -178,7 +244,14 @@ export function saveWorkspace(db: DatabaseSync, ws: string, s: WorkspaceState): 
          udyam_number = excluded.udyam_number, seller_type = excluded.seller_type, data = excluded.data, updated_at = excluded.updated_at`
     ).run(ws, v(c.legal_name), v(c.pan), v(c.gstin), v(c.udyam_number), v(c.seller_type), JSON.stringify(c), now);
 
-    for (const t of ["vault_documents", "tenders", "payment_orders"]) db.prepare(`DELETE FROM ${t} WHERE workspace_id = ?`).run(ws);
+    for (const t of ["vault_documents", "tenders", "payment_orders", "bid_unlocks"]) db.prepare(`DELETE FROM ${t} WHERE workspace_id = ?`).run(ws);
+    const bu = db.prepare(
+      "INSERT INTO bid_unlocks (workspace_id, tender_id, tier, amount_inr, unlocked_at) VALUES (?, ?, ?, ?, ?)"
+    );
+    for (const [tid, unlocked] of Object.entries(s.unlockedTenderIds ?? {})) {
+      if (unlocked) bu.run(ws, tid, "bid_299", 299, now);
+    }
+    if (s.proUnlocked) bu.run(ws, "__pro__", "pro_1999", 1999, now);
     const vd = db.prepare(
       "INSERT INTO vault_documents (workspace_id, id, doc_type, title, issue_date, expiry_date, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     );
@@ -263,7 +336,37 @@ export function counts(db: DatabaseSync) {
     workspaces: n("workspaces"),
     vault_documents: n("vault_documents"),
     tenders: n("tenders"),
+    bid_unlocks: n("bid_unlocks"),
     payment_orders: n("payment_orders"),
     audit_runs: n("audit_runs"),
+  };
+}
+
+export function loadCatalog(db: DatabaseSync): CatalogData | null {
+  const refTenders = (
+    db.prepare("SELECT data FROM reference_tenders ORDER BY position").all() as { data: string }[]
+  ).map((r) => parse<TenderSpec>(r.data));
+  const defaults = db.prepare("SELECT key, data FROM seed_defaults").all() as { key: string; data: string }[];
+  const srcRows = db.prepare("SELECT key, title, url FROM regulatory_sources").all() as {
+    key: string;
+    title: string;
+    url: string;
+  }[];
+  const rateRows = db
+    .prepare("SELECT effective_from, rate_pct, source_title, source_url FROM rbi_bank_rates ORDER BY effective_from")
+    .all() as { effective_from: string; rate_pct: number; source_title: string; source_url: string }[];
+
+  if (!refTenders.length && !defaults.length) return null;
+  const defMap = Object.fromEntries(defaults.map((d) => [d.key, parse<unknown>(d.data)]));
+  return {
+    initialCompany: (defMap.initial_company as CompanyProfile | undefined) ?? null,
+    initialVaultDocs: (defMap.initial_vault_docs as VaultDocument[] | undefined) ?? null,
+    sampleTenders: refTenders,
+    bankRates: rateRows.map((r) => ({
+      from: r.effective_from,
+      rate: r.rate_pct,
+      src: { t: r.source_title, u: r.source_url },
+    })),
+    sources: Object.fromEntries(srcRows.map((s) => [s.key, { t: s.title, u: s.url }])),
   };
 }
