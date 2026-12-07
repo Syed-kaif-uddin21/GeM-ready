@@ -152,6 +152,65 @@ const MIGRATIONS: string[] = [
    ALTER TABLE vault_documents ADD COLUMN mime_type TEXT;
    ALTER TABLE vault_documents ADD COLUMN file_size_kb INTEGER;
    ALTER TABLE vault_documents ADD COLUMN extracted_text TEXT;`,
+  `CREATE TABLE IF NOT EXISTS user_profiles (
+     user_id TEXT PRIMARY KEY,
+     email TEXT NOT NULL,
+     full_name TEXT,
+     avatar_url TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS companies (
+     id TEXT PRIMARY KEY,
+     legal_name TEXT NOT NULL,
+     pan TEXT NOT NULL,
+     gstin TEXT NOT NULL,
+     udyam_number TEXT,
+     seller_type TEXT NOT NULL,
+     created_by TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS company_memberships (
+     id TEXT PRIMARY KEY,
+     company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+     user_id TEXT NOT NULL,
+     role TEXT NOT NULL,
+     job_title TEXT,
+     custom_permissions TEXT NOT NULL DEFAULT '{}',
+     status TEXT NOT NULL DEFAULT 'active',
+     invited_by TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     UNIQUE(company_id, user_id)
+   );
+   CREATE TABLE IF NOT EXISTS company_invitations (
+     id TEXT PRIMARY KEY,
+     company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+     invitee_email TEXT NOT NULL,
+     role TEXT NOT NULL,
+     job_title TEXT,
+     custom_permissions TEXT NOT NULL DEFAULT '{}',
+     token_hash TEXT NOT NULL UNIQUE,
+     invited_by TEXT NOT NULL,
+     expires_at TEXT NOT NULL,
+     accepted_at TEXT,
+     revoked_at TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS security_audit_logs (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     company_id TEXT,
+     actor_user_id TEXT,
+     action TEXT NOT NULL,
+     target_type TEXT,
+     target_id TEXT,
+     metadata TEXT NOT NULL DEFAULT '{}',
+     ip_hash TEXT,
+     created_at TEXT NOT NULL
+   );
+   ALTER TABLE workspaces ADD COLUMN company_id TEXT;
+   ALTER TABLE workspaces ADD COLUMN created_by TEXT;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -15,6 +15,7 @@ import type { PaymentOrder } from "../paymentGuard";
 import type { AuditRun, CatalogData, WorkspaceState } from "./repo";
 
 const TABLES = [
+  "meta",
   "workspaces",
   "company_profiles",
   "vault_documents",
@@ -26,6 +27,11 @@ const TABLES = [
   "seed_defaults",
   "regulatory_sources",
   "rbi_bank_rates",
+  "user_profiles",
+  "companies",
+  "company_memberships",
+  "company_invitations",
+  "security_audit_logs",
 ];
 
 /* Each entry upgrades the schema by one version. Never edit a shipped entry; add a new one. */
@@ -153,7 +159,9 @@ const PG_MIGRATIONS: string[][] = [
        source_title text not null,
        source_url text not null
      )`,
-    ...TABLES.map((t) => `alter table gem_ready.${t} enable row level security`),
+    ...["bid_unlocks", "reference_tenders", "seed_defaults", "regulatory_sources", "rbi_bank_rates"].map(
+      (t) => `alter table gem_ready.${t} enable row level security`
+    ),
     `do $$
      declare r text;
      begin
@@ -172,6 +180,103 @@ const PG_MIGRATIONS: string[][] = [
        add column if not exists mime_type text,
        add column if not exists file_size_kb integer,
        add column if not exists extracted_text text`,
+  ],
+  [
+    `create table if not exists gem_ready.user_profiles (
+       user_id uuid primary key,
+       email text not null,
+       full_name text,
+       avatar_url text,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now()
+     )`,
+    `create table if not exists gem_ready.companies (
+       id uuid primary key default gen_random_uuid(),
+       legal_name text not null,
+       pan text not null,
+       gstin text not null,
+       udyam_number text,
+       seller_type text not null check (seller_type in ('manufacturer', 'reseller')),
+       created_by uuid,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now()
+     )`,
+    `create table if not exists gem_ready.company_memberships (
+       id uuid primary key default gen_random_uuid(),
+       company_id uuid not null references gem_ready.companies(id) on delete cascade,
+       user_id uuid not null,
+       role text not null check (role in ('owner', 'admin', 'compliance_officer', 'finance_guard', 'viewer')),
+       job_title text,
+       custom_permissions jsonb not null default '{}',
+       status text not null default 'active' check (status in ('active', 'suspended')),
+       invited_by uuid,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now(),
+       unique (company_id, user_id)
+     )`,
+    `create index if not exists company_memberships_user_idx on gem_ready.company_memberships (user_id, status)`,
+    `create table if not exists gem_ready.company_invitations (
+       id uuid primary key default gen_random_uuid(),
+       company_id uuid not null references gem_ready.companies(id) on delete cascade,
+       invitee_email text not null,
+       role text not null check (role in ('admin', 'compliance_officer', 'finance_guard', 'viewer')),
+       job_title text,
+       custom_permissions jsonb not null default '{}',
+       token_hash text not null unique,
+       invited_by uuid not null,
+       expires_at timestamptz not null,
+       accepted_at timestamptz,
+       revoked_at timestamptz,
+       created_at timestamptz not null default now()
+     )`,
+    `create index if not exists company_invitations_email_idx on gem_ready.company_invitations (lower(invitee_email))`,
+    `create table if not exists gem_ready.security_audit_logs (
+       id bigint generated always as identity primary key,
+       company_id uuid references gem_ready.companies(id) on delete set null,
+       actor_user_id uuid,
+       action text not null,
+       target_type text,
+       target_id text,
+       metadata jsonb not null default '{}',
+       ip_hash text,
+       created_at timestamptz not null default now()
+     )`,
+    `create index if not exists security_audit_logs_company_idx on gem_ready.security_audit_logs (company_id, created_at desc)`,
+    `alter table gem_ready.workspaces
+       add column if not exists company_id uuid references gem_ready.companies(id) on delete cascade,
+       add column if not exists created_by uuid`,
+    `create index if not exists workspaces_company_idx on gem_ready.workspaces (company_id)`,
+    `create or replace function gem_ready.try_uuid(p text)
+     returns uuid language plpgsql immutable as $$
+     begin return p::uuid; exception when invalid_text_representation then return null; end; $$`,
+    `create or replace function gem_ready.guard_last_owner()
+     returns trigger language plpgsql as $$
+     declare remaining integer;
+     begin
+       if (tg_op = 'DELETE' and old.role = 'owner' and old.status = 'active')
+          or (tg_op = 'UPDATE' and old.role = 'owner' and old.status = 'active' and (new.role <> 'owner' or new.status <> 'active')) then
+         select count(*) into remaining from gem_ready.company_memberships
+         where company_id = old.company_id and user_id <> old.user_id and role = 'owner' and status = 'active';
+         if remaining = 0 then
+           raise exception 'cannot remove or demote the last active company owner';
+         end if;
+       end if;
+       return coalesce(new, old);
+     end; $$`,
+    `drop trigger if exists trg_guard_last_owner on gem_ready.company_memberships`,
+    `create trigger trg_guard_last_owner before update or delete on gem_ready.company_memberships
+       for each row execute function gem_ready.guard_last_owner()`,
+    ...TABLES.map((t) => `alter table gem_ready.${t} enable row level security`),
+    `do $$
+     declare r text;
+     begin
+       foreach r in array array['anon', 'authenticated'] loop
+         if exists (select 1 from pg_roles where rolname = r) then
+           execute format('revoke all on all tables in schema gem_ready from %I', r);
+           execute format('revoke usage on schema gem_ready from %I', r);
+         end if;
+       end loop;
+     end $$`,
   ],
 ];
 
