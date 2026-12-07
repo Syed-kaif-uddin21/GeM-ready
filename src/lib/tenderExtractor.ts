@@ -14,6 +14,7 @@ import type {
   TenderFieldKey,
   TenderSpec,
 } from "./types";
+import { reviewAtc } from "./atcReview.ts";
 
 export interface Hit<T> {
   value: T;
@@ -748,6 +749,8 @@ export function buildTenderSpec(
     bid_type: ex.bidType?.value,
     packet_order_source: ex.packetSequence ? "bid" : ex.docsRequired ? "gem_list" : "standard",
     past_order_pct: ex.pastOrderPct ? { ...ex.pastOrderPct.value, page: ex.pastOrderPct.page } : undefined,
+    bid_date: ex.bidDate?.value,
+    atc_review: ex.readable ? reviewAtc(pages) ?? undefined : undefined,
   };
 }
 

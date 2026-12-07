@@ -7,6 +7,7 @@ import type {
   VaultDocument,
 } from "./types";
 import { gstinCheckDigitOk } from "./docExtractor.ts";
+import { representationDeadline } from "./atcReview.ts";
 
 /** Today in India (IST), as YYYY-MM-DD. */
 export function todayISO(now: Date = new Date()): string {
@@ -572,6 +573,47 @@ export function runDeterministicAudit(
         }
       : {}),
   });
+
+  // RULE 10: Buyer's ATC against the banned-clause list in the bid's own Disclaimer (atcReview.ts).
+  // Only for bids read from a PDF that carries GeM's list; a flag is VERIFY, never a fail.
+  const atc = tender.atc_review;
+  if (atc) {
+    const flags = atc.flags;
+    const first = flags[0];
+    const deadline = representationDeadline(tender.bid_date, atc.representation?.days);
+    const days = atc.representation?.days ?? null;
+    const when = {
+      en: deadline
+        ? ` within ${days} days of the bid date (until ${formatDisplayDate(deadline)})`
+        : atc.representation
+        ? "; this bid gives no time limit, so raise it early"
+        : "",
+      kn: deadline ? ` ${formatDisplayDate(deadline)} ರೊಳಗೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${days} ದಿನ)` : "",
+      hi: deadline ? ` ${formatDisplayDate(deadline)} तक (बिड की तारीख से ${days} दिन)` : "",
+    };
+    const list = flags.map((f) => `${f.label.toLowerCase()} (p.${f.page}, item ${f.rule.n})`).join("; ");
+    checks.push({
+      rule_id: "RULE_ATC_BANNED_CLAUSES",
+      category: "Buyer ATC",
+      title: "Buyer Clauses vs GeM's Banned List",
+      status: flags.length ? "VERIFY" : "PASS",
+      source_page: first ? first.page : atc.disclaimerPage,
+      clause_ref: first ? `Buyer ATC; Disclaimer item ${first.rule.n} (p.${first.rule.page})` : `Disclaimer (p.${atc.disclaimerPage})`,
+      is_atc_override: true,
+      quote: first ? first.quote : atc.banned.map((b) => `${b.n}. ${b.text}`).join(" ").slice(0, 300),
+      deterministic_formula: "any(buyer ATC clause matches a kind of clause banned in this bid's own Disclaimer list)",
+      evaluated_values: `${flags.length} possible match${flags.length === 1 ? "" : "es"} against ${atc.banned.length} banned items (p.${atc.disclaimerPage})`,
+      explanation_en: flags.length
+        ? `${flags.length} buyer clause${flags.length === 1 ? "" : "s"} may fall under GeM's own banned list in this bid's Disclaimer (p.${atc.disclaimerPage}): ${list}. GeM says such clauses can make the bid null and void. You can ask the buyer to change them through the Representation window in your GeM seller dashboard${when.en}. The buyer must reply before opening bids. GeM-Ready drafts the text; you decide whether to send it.`
+        : `None of the buyer's clauses matched the kinds of clause GeM bans in this bid's Disclaimer (${atc.banned.length} items, p.${atc.disclaimerPage}). GeM-Ready checks wording only, so read the ATC yourself.`,
+      explanation_kn: flags.length
+        ? `ಖರೀದಿದಾರರ ${flags.length} ಷರತ್ತು(ಗಳು) ಈ ಬಿಡ್‌ನ Disclaimer (ಪುಟ ${atc.disclaimerPage}) ನಲ್ಲಿ GeM ನಿಷೇಧಿಸಿರುವ ಪಟ್ಟಿಗೆ ಸೇರಬಹುದು. ನಿಮ್ಮ GeM ಸೆಲ್ಲರ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ನ Representation window ಮೂಲಕ${when.kn} ಖರೀದಿದಾರರಿಗೆ ಬದಲಾವಣೆ ಕೇಳಬಹುದು. ಬಿಡ್ ತೆರೆಯುವ ಮೊದಲು ಅವರು ಉತ್ತರಿಸಬೇಕು. ಕಳುಹಿಸುವುದು ನಿಮ್ಮ ನಿರ್ಧಾರ.`
+        : `ಖರೀದಿದಾರರ ಯಾವುದೇ ಷರತ್ತು ಈ ಬಿಡ್‌ನ Disclaimer (ಪುಟ ${atc.disclaimerPage}) ನಲ್ಲಿ GeM ನಿಷೇಧಿಸಿರುವ ಪಟ್ಟಿಗೆ ಹೊಂದಿಕೆಯಾಗಲಿಲ್ಲ. ATC ಯನ್ನು ನೀವೇ ಓದಿ.`,
+      explanation_hi: flags.length
+        ? `खरीदार की ${flags.length} शर्त(ें) इस बिड के Disclaimer (पेज ${atc.disclaimerPage}) में GeM की प्रतिबंधित सूची में आ सकती हैं। अपने GeM सेलर डैशबोर्ड की Representation window से${when.hi} खरीदार से बदलाव माँग सकते हैं। बिड खोलने से पहले खरीदार को जवाब देना होगा। भेजना आपका निर्णय है।`
+        : `खरीदार की कोई भी शर्त इस बिड के Disclaimer (पेज ${atc.disclaimerPage}) में GeM की प्रतिबंधित सूची से मेल नहीं खाई। ATC स्वयं पढ़ें।`,
+    });
+  }
 
   const pass_count = checks.filter((c) => c.status === "PASS").length;
   const fail_count = checks.filter((c) => c.status === "FAIL_FATAL").length;

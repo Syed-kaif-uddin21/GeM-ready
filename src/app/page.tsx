@@ -950,6 +950,7 @@ export default function GemReadyPage() {
                   onJumpToClause={handleJumpToClause}
                   onQuickFix={handleQuickFix}
                   onOpenPacketBuilder={() => switchTab("packet")}
+                  company={company}
                 />
               </div>
 

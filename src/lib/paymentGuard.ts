@@ -627,11 +627,25 @@ export function afterWin(t: TenderSpec, orderValueInr?: number): AfterWinItem[] 
   };
   pref("MSE", t.mse_purchase_preference, "an MSE manufacturer and");
   pref("Make in India", t.mii_purchase_preference, "a Class-I local supplier and");
-  out.push({
-    label: "Getting paid",
-    value: "10 days from CRAC",
-    why: "GeM's terms: the buyer pays within 10 days of CRAC and bill upload. After you deliver, GeM-Ready counts both the GeM clock and the MSMED clock for you.",
-  });
+  const term = t.atc_review?.paymentTerm;
+  if (term) {
+    // The buyer wrote its own payment term into the ATC, which GeM's GTC allows ("unless otherwise specified in STC / ATC").
+    out.push({
+      label: "Getting paid",
+      value: `${term.days} days, set by the buyer's ATC (p.${term.page})`,
+      why: `The ATC says: "${term.quote}" GeM's usual 10 days from CRAC gives way to this.${
+        term.days > 45
+          ? " For a micro or small enterprise that qualifies (Udyam dated before the order), the MSMED Act caps a written term at 45 days from acceptance, so interest at 3 x the RBI Bank Rate can run from day 46 whatever the ATC says (s.15 and s.16)."
+          : ""
+      } After you deliver, GeM-Ready counts both clocks for you.`,
+    });
+  } else {
+    out.push({
+      label: "Getting paid",
+      value: "10 days from CRAC",
+      why: "GeM's terms: the buyer pays within 10 days of CRAC and bill upload. After you deliver, GeM-Ready counts both the GeM clock and the MSMED clock for you.",
+    });
+  }
   return out;
 }
 
@@ -650,7 +664,8 @@ export function newOrder(today: Date, from?: TenderSpec): PaymentOrder {
     deliveredOn: iso,
     cracOn: iso,
     invoiceOn: iso,
-    agreedDays: "",
+    // A payment term in the buyer's ATC is the term agreed in writing (the MSMED clock caps it at 45 days).
+    agreedDays: from?.atc_review?.paymentTerm?.days ?? "",
     buyer: "dept",
     buyerName: from && from.source === "pdf" ? from.buyer_name : "",
     big: false,

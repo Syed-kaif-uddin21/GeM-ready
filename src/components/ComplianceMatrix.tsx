@@ -20,12 +20,14 @@ import {
 import {
   AuditCheckResult,
   AuditReport,
+  CompanyProfile,
   Language,
   OverallVerdict,
   TenderSpec,
 } from "@/lib/types";
 import { REFERENCE_TODAY } from "@/lib/mockData";
 import { diffDaysISO, formatDisplayDate } from "@/lib/rulesEngine";
+import { representationDeadline, representationDraft } from "@/lib/atcReview";
 
 export interface TenderSummaryOption {
   id: string;
@@ -57,6 +59,8 @@ interface ComplianceMatrixProps {
   onJumpToClause: (check: AuditCheckResult) => void;
   onQuickFix: (action: NonNullable<AuditCheckResult["fix_action"]>) => void;
   onOpenPacketBuilder: () => void;
+  /** The seller, to sign a representation draft. */
+  company?: CompanyProfile;
 }
 
 const SEVERITY_ORDER: Record<AuditCheckResult["status"], number> = {
@@ -77,7 +81,24 @@ export default function ComplianceMatrix({
   onJumpToClause,
   onQuickFix,
   onOpenPacketBuilder,
+  company,
 }: ComplianceMatrixProps) {
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const representationText = tender.atc_review?.flags.length
+    ? representationDraft({
+        review: tender.atc_review,
+        bidNumber: tender.gem_bid_number,
+        title: tender.title,
+        sellerName: company?.legal_name,
+        signatory: company?.signatory_name,
+        designation: company?.signatory_designation,
+      })
+    : "";
+  useEffect(() => {
+    setDraftOpen(false);
+    setCopied(false);
+  }, [tender.id]);
   const [filter, setFilter] = useState<"ALL" | "FAIL_FATAL" | "VERIFY" | "PASS">(
     "ALL"
   );
@@ -358,6 +379,75 @@ export default function ComplianceMatrix({
                 {check.evaluated_values}
               </span>
             </div>
+          </div>
+        )}
+
+        {/* Buyer clauses that may break GeM's banned list: each one, and a representation to send yourself */}
+        {check.rule_id === "RULE_ATC_BANNED_CLAUSES" && tender.atc_review && tender.atc_review.flags.length > 0 && (
+          <div className="mt-2.5 space-y-2" onClick={(e) => e.stopPropagation()}>
+            <ul className="space-y-1.5">
+              {tender.atc_review.flags.map((f) => (
+                <li key={f.kind} className="rounded-xl border border-[#E8D5B0] bg-[#FEF9EF] px-3 py-2 text-xs leading-relaxed">
+                  <div className="font-semibold text-[#111312]">{f.label}</div>
+                  <div className="mt-0.5 text-[#2C2E2B]">
+                    Buyer, p.{f.page}: &ldquo;{f.quote}&rdquo;
+                  </div>
+                  <div className="mt-0.5 text-[#5A574F]">
+                    GeM&apos;s Disclaimer item {f.rule.n}, p.{f.rule.page}: &ldquo;{f.rule.text}&rdquo;
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {(() => {
+              const rep = tender.atc_review.representation;
+              const deadline = representationDeadline(tender.bid_date, rep?.days);
+              const left = deadline ? diffDaysISO(REFERENCE_TODAY, deadline) : NaN;
+              const bidLeft = diffDaysISO(REFERENCE_TODAY, tender.bid_end_date);
+              const text = !rep
+                ? "This bid does not say how to raise a representation. Check the bid on GeM."
+                : deadline
+                ? left < 0
+                  ? `The window for representations closed on ${formatDisplayDate(deadline)} (${rep.days} days from the bid date).`
+                  : `Representation window: open until ${formatDisplayDate(deadline)}, ${left === 0 ? "today is the last day" : `${left} day${left === 1 ? "" : "s"} left`}.`
+                : Number.isFinite(bidLeft) && bidLeft < 0
+                ? "The bid has closed, so a representation can no longer change it."
+                : "This bid gives no time limit for representations. Raise one early, well before the bid end date.";
+              return (
+                <p className={`text-xs font-medium ${left >= 0 ? "text-[#1B4332]" : "text-[#5A574F]"}`}>
+                  {text} <span className="font-normal text-[#5A574F]">(p.{rep?.page ?? tender.atc_review.disclaimerPage})</span>
+                </p>
+              );
+            })()}
+            <button
+              type="button"
+              onClick={() => setDraftOpen((v) => !v)}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3.5 py-1.5 text-xs font-semibold text-[#1B4332] hover:bg-[#1B4332] hover:text-[#FAF7F0] hover:border-[#1B4332] transition"
+            >
+              {draftOpen ? "Hide the draft representation" : "Draft a representation to the buyer"}
+            </button>
+            {draftOpen && (
+              <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-3 space-y-2">
+                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#1F2421]">{representationText}</pre>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(representationText).then(
+                        () => setCopied(true),
+                        () => setCopied(false)
+                      );
+                    }}
+                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-[#1B4332] px-3 py-1 text-xs font-semibold text-[#FAF7F0]"
+                  >
+                    {copied ? <Check className="h-3.5 w-3.5" /> : null}
+                    {copied ? "Copied" : "Copy text"}
+                  </button>
+                  <span className="text-[11px] text-[#5A574F]">
+                    Read and edit it, then paste it into the bid&apos;s Representation window on GeM yourself. GeM-Ready never sends it.
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </article>
