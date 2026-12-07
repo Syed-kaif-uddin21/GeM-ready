@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
+  Lock,
 } from "lucide-react";
 import { RuleStatus } from "@/lib/types";
 
@@ -33,6 +34,8 @@ interface PdfViewerPaneProps {
   mobileDrawerMode?: boolean;
   onCloseDrawer?: () => void;
   tenderLabel?: string;
+  isLocked?: boolean;
+  onUnlockClick?: () => void;
 }
 
 export default function PdfViewerPane({
@@ -45,6 +48,8 @@ export default function PdfViewerPane({
   mobileDrawerMode = false,
   onCloseDrawer,
   tenderLabel,
+  isLocked = false,
+  onUnlockClick,
 }: PdfViewerPaneProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
@@ -364,7 +369,11 @@ export default function PdfViewerPane({
 
       {/* Key Clause Bookmarks */}
       {quickBookmarks.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2">
+        <div
+          className={`flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2 ${
+            isLocked ? "opacity-50 pointer-events-none select-none" : ""
+          }`}
+        >
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] shrink-0 mr-1">
             Clauses:
           </span>
@@ -374,6 +383,7 @@ export default function PdfViewerPane({
               <button
                 key={bm.page + bm.label}
                 type="button"
+                disabled={isLocked}
                 onClick={() => onPageChange(bm.page)}
                 className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] tabular-nums-ui font-semibold transition ${
                   active
@@ -392,8 +402,8 @@ export default function PdfViewerPane({
         </div>
       )}
 
-      {/* Semantic Linked Clause Highlight Banner */}
-      {highlightMatchesCurrentPage && activeHighlight && (
+      {/* Semantic Linked Clause Highlight Banner (hidden when locked) */}
+      {!isLocked && highlightMatchesCurrentPage && activeHighlight && (
         <div className="px-3 pt-3">
           <div
             className={`rounded-xl border border-l-[3px] ${semanticAccent.cardBorder} ${semanticAccent.borderLeft} ${semanticAccent.bg} px-3.5 py-2.5 text-xs shadow-2xs`}
@@ -437,19 +447,50 @@ export default function PdfViewerPane({
         ) : (
           <div
             className={`relative mx-auto w-fit rounded-lg shadow-[0_10px_28px_-10px_rgba(17,19,18,0.18)] bg-white transition-all duration-300 ${
-              highlightMatchesCurrentPage
+              !isLocked && highlightMatchesCurrentPage
                 ? `ring-3 ${semanticAccent.ring} ring-offset-2 ring-offset-[#E8E0D2]`
-                : pulseJump
+                : !isLocked && pulseJump
                 ? "ring-3 ring-[#D97706]/55 ring-offset-2 ring-offset-[#E8E0D2]"
                 : "ring-1 ring-[#D7CEBC]"
             }`}
           >
-            <canvas ref={canvasRef} className="block rounded-lg" />
-            {renderingPage && (
+            <canvas
+              ref={canvasRef}
+              className={`block rounded-lg transition ${
+                isLocked ? "blur-[7px] select-none pointer-events-none opacity-75" : ""
+              }`}
+            />
+            {renderingPage && !isLocked && (
               <div className="absolute right-2.5 top-2.5 rounded-full border border-[#D7CEBC] bg-[#FDFBF7]/95 px-2.5 py-1 text-[10px] font-medium text-[#1E2220] shadow-xs">
                 Loading page...
               </div>
             )}
+          </div>
+        )}
+
+        {isLocked && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#EFE8DC]/45 backdrop-blur-[2px] p-4">
+            <div className="max-w-xs rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-5 text-center shadow-xl space-y-2.5">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#EFE8DC] text-[#1B4332]">
+                <Lock className="h-4 w-4" />
+              </div>
+              <div className="font-display text-base font-semibold text-[#111312]">
+                Source Pages Locked
+              </div>
+              <p className="text-xs leading-relaxed text-[#5A574F]">
+                Unlock this bid audit to inspect extracted clause pages and
+                linked ATC highlights.
+              </p>
+              {onUnlockClick && (
+                <button
+                  type="button"
+                  onClick={onUnlockClick}
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
+                >
+                  Unlock Bid Audit · ₹299
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

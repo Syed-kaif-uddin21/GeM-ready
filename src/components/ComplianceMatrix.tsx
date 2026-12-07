@@ -16,6 +16,9 @@ import {
   ChevronsUpDown,
   Check,
   SearchX,
+  Lock,
+  Loader2,
+  Unlock,
 } from "lucide-react";
 import {
   AuditCheckResult,
@@ -34,6 +37,7 @@ export interface TenderSummaryOption {
   verdict: OverallVerdict;
   days_left: number;
   bid_end_date: string;
+  is_unlocked: boolean;
 }
 
 interface ComplianceMatrixProps {
@@ -48,6 +52,8 @@ interface ComplianceMatrixProps {
   onJumpToClause: (check: AuditCheckResult) => void;
   onQuickFix: (action: NonNullable<AuditCheckResult["fix_action"]>) => void;
   onOpenPacketBuilder: () => void;
+  isUnlocked: boolean;
+  onUnlockBid: (tier: "bid_299" | "pro_1999") => void;
 }
 
 const SEVERITY_ORDER: Record<AuditCheckResult["status"], number> = {
@@ -68,6 +74,8 @@ export default function ComplianceMatrix({
   onJumpToClause,
   onQuickFix,
   onOpenPacketBuilder,
+  isUnlocked,
+  onUnlockBid,
 }: ComplianceMatrixProps) {
   const [filter, setFilter] = useState<"ALL" | "FAIL_FATAL" | "VERIFY" | "PASS">(
     "ALL"
@@ -75,8 +83,27 @@ export default function ComplianceMatrix({
   const [passedExpanded, setPassedExpanded] = useState(false);
   const [expandedWhy, setExpandedWhy] = useState<Record<string, boolean>>({});
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [unlockTier, setUnlockTier] = useState<"bid_299" | "pro_1999">("bid_299");
+  const [unlocking, setUnlocking] = useState(false);
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+    };
+  }, []);
+
+  const handlePayToUnlock = () => {
+    if (unlocking) return;
+    setUnlocking(true);
+    if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+    unlockTimerRef.current = setTimeout(() => {
+      setUnlocking(false);
+      onUnlockBid(unlockTier);
+    }, 650);
+  };
 
   useEffect(() => {
     if (!switcherOpen) return;
@@ -420,6 +447,25 @@ export default function ComplianceMatrix({
                             <Check className="h-3.5 w-3.5 text-[#1B4332] shrink-0" />
                           )}
                           <span className="truncate">{opt.gem_bid_number}</span>
+                          <span
+                            className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                              opt.is_unlocked
+                                ? "bg-[#EBF5EF] text-[#1B4332]"
+                                : "bg-[#EFE8DC] text-[#5A574F]"
+                            }`}
+                          >
+                            {opt.is_unlocked ? (
+                              <>
+                                <Unlock className="h-2.5 w-2.5" />
+                                Unlocked
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="h-2.5 w-2.5" />
+                                ₹299
+                              </>
+                            )}
+                          </span>
                         </div>
                         <div className="mt-0.5 text-[11px] text-[#5A574F] tabular-nums-ui truncate">
                           {opt.buyer_short} · Closes in {opt.days_left}d (
@@ -530,13 +576,19 @@ export default function ComplianceMatrix({
         </div>
       </div>
 
-      {/* Scrollable Checklist Area with Sticky Filter Toolbar */}
+      {/* Scrollable Checklist Area with Sticky Filter Toolbar (or Paywall Blur Overlay when locked) */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar"
+        className={`relative flex-1 min-h-0 custom-scrollbar ${
+          isUnlocked ? "overflow-y-auto" : "overflow-hidden"
+        }`}
       >
         {/* Sticky Filter Toolbar */}
-        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] bg-[#FAF7F0]/95 px-4 py-2.5 backdrop-blur-xs">
+        <div
+          className={`sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] bg-[#FAF7F0]/95 px-4 py-2.5 backdrop-blur-xs ${
+            !isUnlocked ? "blur-[4px] select-none pointer-events-none opacity-65" : ""
+          }`}
+        >
           <div
             className="sand-neo-well inline-flex flex-wrap items-center gap-1 rounded-2xl p-1"
             role="group"
@@ -567,6 +619,7 @@ export default function ComplianceMatrix({
               <button
                 key={tab.key}
                 type="button"
+                disabled={!isUnlocked}
                 onClick={() => setFilter(tab.key as typeof filter)}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs tabular-nums-ui font-semibold transition ${
                   filter === tab.key
@@ -598,7 +651,14 @@ export default function ComplianceMatrix({
         </div>
 
         {/* Severity-Sorted Cards + Collapsed Passed Accordion */}
-        <div className="p-3 sm:p-4 space-y-3">
+        <div
+          aria-hidden={!isUnlocked}
+          className={`p-3 sm:p-4 space-y-3 transition ${
+            !isUnlocked
+              ? "blur-[6px] select-none pointer-events-none opacity-65"
+              : ""
+          }`}
+        >
           {primaryChecks.map((check) => renderCheckCard(check))}
 
           {collapsedPassedChecks.length > 0 && (
@@ -642,20 +702,161 @@ export default function ComplianceMatrix({
             </div>
           )}
         </div>
+
+        {/* Centered Paywall Overlay When Bid Is Locked */}
+        {!isUnlocked && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#FAF7F0]/55 backdrop-blur-[2px] p-3 sm:p-5 overflow-y-auto">
+            <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] shadow-2xl">
+              <div className="flex items-center justify-between gap-2 bg-[#202422] px-4 py-3 text-[#FAF7F0]">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <Lock className="h-3.5 w-3.5 text-[#95D5B2]" />
+                  <span>Bid Audit Ready · Unlock Required</span>
+                </div>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] tabular-nums-ui font-medium text-[#D4CBB9]">
+                  {tender.gem_bid_number}
+                </span>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-4">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#111312]">
+                    Unlock Full Audit &amp; Free Packet
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#5A574F] tabular-nums-ui">
+                    Detected{" "}
+                    <strong className="font-semibold text-[#B93829]">
+                      {report.fail_count} blocker
+                      {report.fail_count === 1 ? "" : "s"}
+                    </strong>{" "}
+                    and{" "}
+                    <strong className="font-semibold text-[#B45309]">
+                      {report.verify_count} pending
+                    </strong>{" "}
+                    across {tender.total_pages} pages. Unlock this bid once to
+                    inspect every clause, fix Vault documents, and assemble your
+                    packet for free.
+                  </p>
+                </div>
+
+                <ul className="space-y-1.5 text-xs text-[#2C2E2B]">
+                  {[
+                    "Full rule findings & EN / ಕನ್ನಡ / हिंदी guidance",
+                    "Linked source page jumps & ATC override highlights",
+                    "Permanent bid unlock + free PDF packet assembly",
+                  ].map((line) => (
+                    <li key={line} className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#1B4332] shrink-0" />
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="grid grid-cols-2 gap-2 tabular-nums-ui">
+                  <button
+                    type="button"
+                    onClick={() => setUnlockTier("bid_299")}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      unlockTier === "bid_299"
+                        ? "border-[#1B4332] bg-[#EBF5EF] ring-1 ring-[#1B4332]/30"
+                        : "border-[#E2DACB] bg-[#FAF7F0] hover:border-[#5A574F]"
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-[#111312]">
+                      ₹299 · This Bid
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-[#5A574F]">
+                      Unlocked forever + Free packet
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setUnlockTier("pro_1999")}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      unlockTier === "pro_1999"
+                        ? "border-[#1B4332] bg-[#EBF5EF] ring-1 ring-[#1B4332]/30"
+                        : "border-[#E2DACB] bg-[#FAF7F0] hover:border-[#5A574F]"
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-[#111312]">
+                      ₹1,999 / mo · Pro
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-[#5A574F]">
+                      All bids &amp; packets unlocked
+                    </div>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={unlocking}
+                  onClick={handlePayToUnlock}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#1B4332] px-5 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition shadow-sm disabled:opacity-65"
+                >
+                  {unlocking ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-[#95D5B2]" />
+                      Confirming UPI payment...
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="h-3.5 w-3.5 text-[#95D5B2]" />
+                      Pay {unlockTier === "bid_299" ? "₹299" : "₹1,999"} (UPI)
+                      &amp; Unlock Bid
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Sticky Bottom Action Bar */}
       <div className="border-t border-[#E2DACB] bg-[#FDFBF7] px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs tabular-nums-ui font-semibold text-[#111312]">
-            <span
-              className={`h-2 w-2 rounded-full shrink-0 ${verdictMeta.dot}`}
-            />
-            <span>{verdictMeta.label}</span>
+            {!isUnlocked ? (
+              <>
+                <Lock className="h-3.5 w-3.5 text-[#5A574F] shrink-0" />
+                <span>
+                  Audit locked · {report.fail_count} blocker
+                  {report.fail_count === 1 ? "" : "s"} detected
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`h-2 w-2 rounded-full shrink-0 ${verdictMeta.dot}`}
+                />
+                <span>{verdictMeta.label}</span>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {report.fail_count > 0 ? (
+            {!isUnlocked ? (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  title="Unlock bid audit first"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#EFE8DC] px-3.5 py-1.5 text-xs font-semibold text-[#8C877C] cursor-not-allowed"
+                >
+                  <PackageCheck className="h-3.5 w-3.5" />
+                  Assemble Packet
+                </button>
+                <button
+                  type="button"
+                  disabled={unlocking}
+                  onClick={handlePayToUnlock}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition shadow-2xs disabled:opacity-65"
+                >
+                  <Unlock className="h-3.5 w-3.5" />
+                  Unlock Audit · {unlockTier === "bid_299" ? "₹299" : "₹1,999"}
+                </button>
+              </>
+            ) : report.fail_count > 0 ? (
               <>
                 <button
                   type="button"
@@ -683,7 +884,7 @@ export default function ComplianceMatrix({
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition shadow-2xs"
               >
                 <PackageCheck className="h-3.5 w-3.5" />
-                Assemble Packet
+                Assemble Free Packet
               </button>
             )}
           </div>

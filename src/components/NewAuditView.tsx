@@ -124,8 +124,8 @@ export default function NewAuditView({
           New Tender Audit
         </h1>
         <p className="mx-auto max-w-lg text-xs sm:text-sm text-[#5A574F]">
-          Uploaded tender PDFs open directly in the document viewer alongside
-          compliance checks.
+          Audit runs across all pages. Unlock once per bid to inspect findings
+          and build your packet for free.
         </p>
       </div>
 
