@@ -750,7 +750,14 @@ export function buildTenderSpec(
     packet_order_source: ex.packetSequence ? "bid" : ex.docsRequired ? "gem_list" : "standard",
     past_order_pct: ex.pastOrderPct ? { ...ex.pastOrderPct.value, page: ex.pastOrderPct.page } : undefined,
     bid_date: ex.bidDate?.value,
-    atc_review: ex.readable ? reviewAtc(pages) ?? undefined : undefined,
+    atc_review: ex.readable
+      ? reviewAtc(pages, {
+          turnoverLakhs: ex.minTurnoverLakhs,
+          oemTurnoverLakhs: ex.oemTurnoverLakhs,
+          experienceYears: ex.minExperienceYears,
+          mseExemption: ex.mseExemption,
+        }) ?? undefined
+      : undefined,
   };
 }
 

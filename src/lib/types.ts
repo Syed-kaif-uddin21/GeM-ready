@@ -186,6 +186,21 @@ export interface AtcReview {
   representation: { days: number | null; quote: string; page: number } | null;
   /** A payment term the buyer wrote into the ATC (for example "60 days credit after acceptance"). */
   paymentTerm?: { days: number; page: number; quote: string };
+  /** Where the buyer's ATC says something different from the bid's own fields (Bid Details). */
+  conflicts?: AtcConflict[];
+  /** The Disclaimer item that bans ATC clauses contradicting the bid details, if this bid lists one. */
+  contravention?: AtcBannedItem;
+}
+
+export type AtcConflictKind = "turnover" | "oem_turnover" | "experience" | "mse_exemption";
+
+/** A bid field and a buyer ATC clause that disagree, e.g. OEM turnover ₹100 lakh vs ₹100 crore. */
+export interface AtcConflict {
+  kind: AtcConflictKind;
+  label: string;
+  bidField: { label: string; value: string; page: number };
+  atc: { value: string; page: number; quote: string };
+  note: string;
 }
 
 export interface AuditCheckResult {

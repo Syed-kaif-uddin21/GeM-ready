@@ -458,6 +458,18 @@ export default function NewAuditView({
                     : `none of ${result.spec.atc_review.banned.length} banned kinds found (p.${result.spec.atc_review.disclaimerPage})`}
                 </span>
               </li>
+              {result.spec.atc_review && (
+                <li className="py-2 text-xs">
+                  <span className="font-semibold text-[#111312]">Bid details vs buyer&apos;s ATC</span>
+                  <span className="ml-2 text-[#5A574F]">
+                    {result.spec.atc_review.conflicts?.length
+                      ? `${result.spec.atc_review.conflicts.length} mismatch${result.spec.atc_review.conflicts.length === 1 ? "" : "es"}: ${result.spec.atc_review.conflicts
+                          .map((c) => `${c.label}: ${c.bidField.value} vs ${c.atc.value} (p.${c.atc.page})`)
+                          .join("; ")}`
+                      : "no turnover, experience or MSE-exemption clause differs from the bid fields"}
+                  </span>
+                </li>
+              )}
               {result.spec.atc_review?.paymentTerm && (
                 <li className="py-2 text-xs">
                   <span className="font-semibold text-[#111312]">Payment term in the buyer&apos;s ATC</span>

@@ -85,7 +85,9 @@ export default function ComplianceMatrix({
 }: ComplianceMatrixProps) {
   const [draftOpen, setDraftOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const representationText = tender.atc_review?.flags.length
+  const atcFlags = tender.atc_review?.flags ?? [];
+  const atcConflicts = tender.atc_review?.conflicts ?? [];
+  const representationText = tender.atc_review && (atcFlags.length || atcConflicts.length)
     ? representationDraft({
         review: tender.atc_review,
         bidNumber: tender.gem_bid_number,
@@ -382,11 +384,35 @@ export default function ComplianceMatrix({
           </div>
         )}
 
-        {/* Buyer clauses that may break GeM's banned list: each one, and a representation to send yourself */}
-        {check.rule_id === "RULE_ATC_BANNED_CLAUSES" && tender.atc_review && tender.atc_review.flags.length > 0 && (
+        {/* Buyer clauses that may break GeM's banned list, or that differ from the bid details: each one,
+            and one representation (on the first card that has items) for the seller to send themselves */}
+        {tender.atc_review &&
+          ((check.rule_id === "RULE_ATC_BANNED_CLAUSES" && atcFlags.length > 0) ||
+            (check.rule_id === "RULE_ATC_FIELD_CONFLICTS" && atcConflicts.length > 0)) && (
           <div className="mt-2.5 space-y-2" onClick={(e) => e.stopPropagation()}>
+            {check.rule_id === "RULE_ATC_FIELD_CONFLICTS" && (
+              <ul className="space-y-1.5">
+                {atcConflicts.map((c) => (
+                  <li key={c.kind} className="rounded-xl border border-[#E8D5B0] bg-[#FEF9EF] px-3 py-2 text-xs leading-relaxed">
+                    <div className="font-semibold text-[#111312]">{c.label}</div>
+                    <div className="mt-0.5 text-[#2C2E2B]">
+                      Bid details, p.{c.bidField.page}: {c.bidField.label}: <span className="font-semibold">{c.bidField.value}</span>
+                    </div>
+                    <div className="mt-0.5 text-[#2C2E2B]">
+                      Buyer&apos;s ATC, p.{c.atc.page}: &ldquo;{c.atc.quote}&rdquo;
+                    </div>
+                    <div className="mt-0.5 text-[#5A574F]">{c.note}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {check.rule_id === "RULE_ATC_FIELD_CONFLICTS" && atcFlags.length > 0 ? (
+              <p className="text-xs text-[#5A574F]">The draft representation on the banned-list card covers these too.</p>
+            ) : (
+            <>
+            {check.rule_id === "RULE_ATC_BANNED_CLAUSES" && (
             <ul className="space-y-1.5">
-              {tender.atc_review.flags.map((f) => (
+              {atcFlags.map((f) => (
                 <li key={f.kind} className="rounded-xl border border-[#E8D5B0] bg-[#FEF9EF] px-3 py-2 text-xs leading-relaxed">
                   <div className="font-semibold text-[#111312]">{f.label}</div>
                   <div className="mt-0.5 text-[#2C2E2B]">
@@ -398,6 +424,7 @@ export default function ComplianceMatrix({
                 </li>
               ))}
             </ul>
+            )}
             {(() => {
               const rep = tender.atc_review.representation;
               const deadline = representationDeadline(tender.bid_date, rep?.days);
@@ -447,6 +474,8 @@ export default function ComplianceMatrix({
                   </span>
                 </div>
               </div>
+            )}
+            </>
             )}
           </div>
         )}

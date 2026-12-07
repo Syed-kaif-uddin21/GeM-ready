@@ -10,9 +10,30 @@
  * A flag means "may break GeM's rules", never "is illegal": the seller reads both and decides.
  * The seller raises any representation themselves, in the bid's Representation window on GeM.
  *
+ * It also compares the ATC with the bid's own fields (Bid Details): a turnover, OEM turnover or
+ * experience figure that differs, or an MSE exemption the ATC takes back. Real cases: a bid said
+ * OEM turnover ₹100 lakh while its ATC said ₹100 crore; a micro enterprise relying on "MSE
+ * relaxation: Yes" was disqualified under the tender's own turnover clause (Canwork Amenities v.
+ * Union of India, Rajasthan HC, 16 Sep 2026).
+ *
  * Plain pattern matching, no AI. Self-contained (type-only imports) so `node --test` can run it.
  */
-import type { AtcBannedItem, AtcFlag, AtcFlagKind, AtcReview } from "./types";
+import type { AtcBannedItem, AtcConflict, AtcFlag, AtcFlagKind, AtcReview } from "./types";
+
+/** A value read from the bid's own fields, with where it was found (1-based page, index on that page). */
+export interface FieldValue<T> {
+  value: T;
+  page: number;
+  index?: number;
+}
+
+/** The bid fields the ATC is compared with. Values in lakh rupees and years, as GeM prints them. */
+export interface BidFields {
+  turnoverLakhs?: FieldValue<number>;
+  oemTurnoverLakhs?: FieldValue<number>;
+  experienceYears?: FieldValue<number>;
+  mseExemption?: FieldValue<boolean>;
+}
 
 interface Concept {
   kind: AtcFlagKind;
@@ -106,11 +127,28 @@ function clauseAround(text: string, start: number, end: number): string {
     if (/[.;]\s$/.test(prev) || /\s\d{1,2}\.\s$/.test(prev) || /\n$/.test(prev)) break;
     a--;
   }
-  let b = end;
-  const ceil = Math.min(text.length, end + 220);
-  // Stop at the clause's full stop, but not at the one in "No. 1674225B", "Rs. 500" or "M/s. ABC".
-  while (b < ceil && !(text[b] === ";" || (text[b] === "." && !/\b(?:no|nos|rs|m\/s|viz|sl|dt|dated)$/i.test(text.slice(Math.max(0, b - 6), b))))) b++;
+  const b = sentenceEnd(text, end, 220);
   return tidy(text.slice(a, Math.min(text.length, b + 1))).replace(/^\d{1,2}\.\s*/, "");
+}
+
+/**
+ * Index of the full stop or semicolon that ends the sentence, but not the dot in "No. 1674225B",
+ * "Rs. 500", "M/s. ABC" or "1.5 times".
+ */
+function sentenceEnd(text: string, from: number, max = 260): number {
+  const ceil = Math.min(text.length, from + max);
+  let b = from;
+  while (
+    b < ceil &&
+    !(
+      text[b] === ";" ||
+      (text[b] === "." &&
+        !/\b(?:no|nos|rs|m\/s|viz|sl|dt|dated)$/i.test(text.slice(Math.max(0, b - 6), b)) &&
+        !(/\d/.test(text[b - 1] ?? "") && /\d/.test(text[b + 1] ?? "")))
+    )
+  )
+    b++;
+  return b;
 }
 
 /** Text of pages [from, to) joined with spaces, and where each page starts in it. */
@@ -192,11 +230,166 @@ function buyerStart(flat: string[]): { page: number; index: number } | null {
   return null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Bid fields vs the buyer's ATC                                        */
+/* ------------------------------------------------------------------ */
+
+type Region = { page: number; text: string; offset: number }[];
+
+const UNIT_AMOUNT = /(?:(?:rs\.?|inr|₹)\s*)?(\d+(?:,\d+)*(?:\.\d+)?)\s*(crores?|cr\b\.?|lakhs?|lacs?|lakh\s*\(\s*s\s*\))/i;
+const RUPEE_AMOUNT = /(?:rs\.?|inr|₹)\s*(\d{1,3}(?:,\d{2,3})+|\d{6,})(?:\.\d+)?(?!\s*(?:crore|cr\b|lakh|lac))/i;
+
+/** The first rupee amount in `s`, in lakh: "Rs. 100 Crore" = 10000, "₹ 50,00,000" = 50. */
+function amountIn(s: string): { lakhs: number; index: number; text: string } | null {
+  const u = UNIT_AMOUNT.exec(s);
+  const r = RUPEE_AMOUNT.exec(s);
+  if (u && (!r || u.index <= r.index)) {
+    const n = parseFloat(u[1].replace(/,/g, ""));
+    return { lakhs: /^cr/i.test(u[2]) ? n * 100 : n, index: u.index, text: tidy(u[0]) };
+  }
+  if (r) return { lakhs: parseFloat(r[1].replace(/,/g, "")) / 1e5, index: r.index, text: tidy(r[0]) };
+  return null;
+}
+
+const lakh = (l: number) => `₹${Number(l.toFixed(2))} lakh`;
+const differs = (a: number, b: number) => Math.abs(a - b) > 0.01 * Math.max(a, b);
+
+interface AtcFigure {
+  lakhs?: number;
+  /** A rule that is not a fixed amount, e.g. "1.5 times the bid value". */
+  rule?: string;
+  value: string;
+  page: number;
+  quote: string;
+}
+
+/** The first turnover requirement the ATC states for the bidder and for the OEM. */
+function atcTurnover(region: Region): { bidder?: AtcFigure; oem?: AtcFigure } {
+  const out: { bidder?: AtcFigure; oem?: AtcFigure } = {};
+  for (const r of region) {
+    const re = /turn\s*-?\s*over/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(r.text))) {
+      // OEM turnover if the same sentence names the OEM before "turnover" ("The OEM of the offered product shall have ... turnover").
+      const lead = r.text.slice(Math.max(0, m.index - 120), m.index).split(/[.;]\s|\n/).pop() ?? "";
+      const isOem = /\bOEM\b|\bmanufacturer/i.test(lead);
+      if (isOem ? out.oem : out.bidder) continue;
+      const win = r.text.slice(m.index, sentenceEnd(r.text, m.index + m[0].length));
+      const amt = amountIn(win);
+      // "turnover up to ₹250 crore" describes who counts as an MSE, not a requirement.
+      const ceiling = amt && /(?:up\s*to|upto|not\s+exceed\w*|(?<!not\s)less\s+than|below|maximum|max\.)\s*(?:of\s+)?$/i.test(win.slice(0, amt.index).trimEnd());
+      const mult = /(\d+(?:\.\d+)?)\s*(?:times|x)\s+(?:of\s+)?(?:the\s+)?(?:estimated\s+|annual\s+)?(?:bid|tender|contract|order)\s+value/i.exec(win);
+      const pct = /(\d{1,3}(?:\.\d+)?)\s*%\s*of\s+(?:the\s+)?(?:estimated\s+)?(?:bid|tender|contract)\s+value/i.exec(win);
+      if ((!amt || ceiling) && !mult && !pct) continue;
+      const rule = mult ? tidy(mult[0]) : pct ? tidy(pct[0]) : undefined;
+      const fig: AtcFigure = {
+        lakhs: amt && !ceiling ? amt.lakhs : undefined,
+        rule,
+        value: amt && !ceiling ? amt.text : rule!,
+        page: r.page,
+        quote: clauseAround(r.text, m.index, m.index + m[0].length),
+      };
+      if (isOem) out.oem = fig;
+      else out.bidder = fig;
+    }
+  }
+  return out;
+}
+
+/** The first experience requirement in years that the ATC states. */
+function atcExperience(region: Region): { years: number; page: number; quote: string } | undefined {
+  const re = /(\d{1,2})\s*(?:\(\s*[a-z]+\s*\)\s*)?(?:years?|yrs?\.?)\s+(?:of\s+)?(?:past\s+|relevant\s+|similar\s+|minimum\s+|prior\s+)?(?:work\s+)?experience|experience\s+of\s+(?:at\s+least\s+|minimum\s+|min\.?\s+|not\s+less\s+than\s+)?(\d{1,2})\s*(?:\(\s*[a-z]+\s*\)\s*)?(?:years?|yrs?)\b/i;
+  for (const r of region) {
+    const m = re.exec(r.text);
+    if (m) return { years: Number(m[1] ?? m[2]), page: r.page, quote: clauseAround(r.text, m.index, m.index + m[0].length) };
+  }
+  return undefined;
+}
+
+/** "No exemption", "relaxation shall not be applicable", "not eligible for any relaxation" ... */
+const NO_RELIEF =
+  /\b(?:no|without\s+any|nil)\s+(?:MSE\s+|MSME\s+|start-?up\s+)?(?:exemptions?|relaxations?)\b|\b(?:exemptions?|relaxations?)\b[^.;]{0,100}?\b(?:not\s+(?:be\s+)?(?:applicable|available|allowed|permitted|provided|given|granted|admissible|extended|considered)|shall\s+not|will\s+not|have\s+not\s+been\s+(?:provided|given|granted))|\bnot\s+(?:be\s+)?eligible\s+for\s+(?:any\s+)?(?:exemption|relaxation)/i;
+
+/** ATC clauses that say something different from the bid's own fields. */
+function fieldConflicts(region: Region, fields: BidFields, atcStart: { page: number; index: number }): AtcConflict[] {
+  // Only a value printed before the ATC is a bid field; one found inside the ATC is the ATC itself.
+  const isField = (f?: FieldValue<unknown>) =>
+    !!f && (f.page < atcStart.page || (f.page === atcStart.page && (f.index ?? 0) < atcStart.index));
+  const tv = atcTurnover(region);
+  const exp = atcExperience(region);
+  const out: AtcConflict[] = [];
+
+  const t = fields.turnoverLakhs;
+  if (isField(t) && tv.bidder?.lakhs !== undefined && differs(t!.value, tv.bidder.lakhs)) {
+    out.push({
+      kind: "turnover",
+      label: "Bidder's minimum turnover",
+      bidField: { label: "Minimum average annual turnover", value: lakh(t!.value), page: t!.page },
+      atc: { value: tv.bidder.value, page: tv.bidder.page, quote: tv.bidder.quote },
+      note: "The bid details and the buyer's ATC give different turnover figures.",
+    });
+  }
+  const o = fields.oemTurnoverLakhs;
+  if (isField(o) && tv.oem?.lakhs !== undefined && differs(o!.value, tv.oem.lakhs)) {
+    out.push({
+      kind: "oem_turnover",
+      label: "OEM average turnover",
+      bidField: { label: "OEM average turnover", value: lakh(o!.value), page: o!.page },
+      atc: { value: tv.oem.value, page: tv.oem.page, quote: tv.oem.quote },
+      note: "The bid details and the buyer's ATC give different OEM turnover figures.",
+    });
+  }
+  const y = fields.experienceYears;
+  if (isField(y) && exp && exp.years !== y!.value) {
+    out.push({
+      kind: "experience",
+      label: "Years of past experience",
+      bidField: { label: "Years of past experience required", value: `${y!.value} years`, page: y!.page },
+      atc: { value: `${exp.years} years`, page: exp.page, quote: exp.quote },
+      note: "The bid details and the buyer's ATC ask for different years of experience.",
+    });
+  }
+
+  const x = fields.mseExemption;
+  if (isField(x) && x!.value === true) {
+    const bidField = { label: "MSE exemption for experience and turnover", value: "Yes", page: x!.page };
+    let found: AtcConflict | undefined;
+    for (const r of region) {
+      const m = NO_RELIEF.exec(r.text);
+      if (!m) continue;
+      const quote = clauseAround(r.text, m.index, m.index + m[0].length);
+      if (!/turn\s*-?\s*over|experience/i.test(quote)) continue;
+      found = {
+        kind: "mse_exemption",
+        label: "MSE exemption from turnover and experience",
+        bidField,
+        atc: { value: "No exemption", page: r.page, quote },
+        note: "The bid details exempt MSEs from turnover and experience, but the buyer's ATC says the exemption does not apply.",
+      };
+      break;
+    }
+    // The ATC sets its own turnover rule and does not repeat the exemption: the clause may prevail.
+    const own = tv.bidder && !/exempt|relax/i.test(tv.bidder.quote) ? tv.bidder : undefined;
+    if (!found && own) {
+      found = {
+        kind: "mse_exemption",
+        label: "MSE exemption from turnover and experience",
+        bidField,
+        atc: { value: own.value, page: own.page, quote: own.quote },
+        note: "The bid details exempt MSEs from turnover and experience, but the buyer's ATC sets its own turnover rule without repeating the exemption.",
+      };
+    }
+    if (found) out.push(found);
+  }
+  return out;
+}
+
 /**
  * Reviews the buyer's ATC in a GeM bid. Returns null when the bid has no GeM disclaimer list
  * (not a GeM-format bid, or a scan), because then there is nothing official to compare with.
+ * With `fields`, it also compares the ATC with the bid's own fields.
  */
-export function reviewAtc(pages: string[]): AtcReview | null {
+export function reviewAtc(pages: string[], fields: BidFields = {}): AtcReview | null {
   const flat = pages.map((p) => p.replace(/[\r\t\f\v]/g, " "));
   const start = buyerStart(flat);
   const disc = readDisclaimer(flat, start ? start.page : 0);
@@ -242,12 +435,17 @@ export function reviewAtc(pages: string[]): AtcReview | null {
     }
   }
 
+  const conflicts = fieldConflicts(region, fields, { page: from.page + 1, index: from.index });
+  const contravention = disc.banned.find((b) => /ATC\s+clauses\s+which\s+are\s+in\s+contravention|contravention\s+of\s+clauses/i.test(b.text));
+
   return {
     disclaimerPage: disc.disclaimerPage,
     banned: disc.banned,
     flags,
     representation: disc.representation,
     paymentTerm,
+    conflicts,
+    contravention,
   };
 }
 
@@ -273,14 +471,25 @@ export function representationDraft(input: {
   designation?: string;
 }): string {
   const { review } = input;
+  // A clause already quoted as a banned-list flag is not repeated as a bid-field conflict.
+  const conflicts = (review.conflicts ?? []).filter((c) => !review.flags.some((f) => f.quote === c.atc.quote));
+  const hasFlags = review.flags.length > 0;
+  const against =
+    hasFlags && conflicts.length ? "the bid details and the bid's Disclaimer" : conflicts.length ? "the bid details" : "the bid's Disclaimer";
   const lines: string[] = [];
-  lines.push(`Subject: Representation on Bid No. ${input.bidNumber || "(bid number)"}: ATC clause(s) that may conflict with the bid's Disclaimer`);
+  lines.push(`Subject: Representation on Bid No. ${input.bidNumber || "(bid number)"}: ATC clause(s) that may conflict with ${against}`);
   lines.push("");
   lines.push("Respected Sir/Madam,");
   lines.push("");
+  const why = [
+    hasFlags ? `fall under the clauses listed in the Disclaimer on page ${review.disclaimerPage} of the bid document` : "",
+    conflicts.length ? "differ from the Bid Details of this bid" : "",
+  ]
+    .filter(Boolean)
+    .join(", or ");
   lines.push(
     `We are a seller registered on GeM and wish to take part in Bid No. ${input.bidNumber || "(bid number)"}${input.title ? ` (${input.title})` : ""}. ` +
-      `We request the buyer to review the following Additional Terms and Conditions. They appear to fall under the clauses listed in the Disclaimer on page ${review.disclaimerPage} of the bid document.`
+      `We request the buyer to review the following Additional Terms and Conditions. They appear to ${why}.`
   );
   lines.push("");
   review.flags.forEach((f, i) => {
@@ -288,9 +497,24 @@ export function representationDraft(input: {
     lines.push(`   Disclaimer item ${f.rule.n} (page ${f.rule.page}): "${f.rule.text}"`);
     lines.push("");
   });
-  lines.push(
-    "We request that these clauses be withdrawn or amended through a corrigendum, so that all eligible sellers, including micro and small enterprises, can bid on equal terms."
-  );
+  conflicts.forEach((c, i) => {
+    lines.push(`${review.flags.length + i + 1}. ATC clause (page ${c.atc.page}): "${c.atc.quote}"`);
+    lines.push(`   Bid Details (page ${c.bidField.page}): ${c.bidField.label}: ${c.bidField.value}`);
+    lines.push("");
+  });
+  const item = review.contravention;
+  if (conflicts.length && item) {
+    lines.push(`Clauses that differ from the Bid Details appear to fall under Disclaimer item ${item.n} (page ${item.page}): "${item.text}"`);
+    lines.push("");
+  }
+  if (hasFlags)
+    lines.push(
+      "We request that these clauses be withdrawn or amended through a corrigendum, so that all eligible sellers, including micro and small enterprises, can bid on equal terms."
+    );
+  if (conflicts.length)
+    lines.push(
+      `${hasFlags ? "Where" : "As"} an ATC clause differs from the Bid Details, we request the buyer to confirm which requirement applies and to align the two through a corrigendum before bids close.`
+    );
   lines.push("");
   lines.push("Thank you.");
   lines.push(input.sellerName || "(seller name)");

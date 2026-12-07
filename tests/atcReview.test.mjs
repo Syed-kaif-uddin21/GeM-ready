@@ -181,3 +181,119 @@ test("the representation draft quotes each clause and GeM's item, signs as the s
   assert.match(text, /Demo Seller Pvt Ltd\nA\. Owner, Proprietor$/);
   assert.doesNotMatch(text, /has been (sent|submitted)|we have submitted/i);
 });
+
+// Bid fields vs the buyer's ATC. Modelled on two court cases: a bid field said OEM turnover ₹100 lakh
+// while the ATC said ₹100 crore (Masjid Moth Cable Network v. UoI, Delhi HC, 2026, reported), and a
+// micro enterprise relying on "MSE relaxation: Yes" lost to the tender's own 1.5x turnover clause
+// (Canwork Amenities v. UoI, Rajasthan HC, 16 Sep 2026).
+const fieldsBid = [
+  [
+    `${H} /Bid Number: GEM/2026/B/7000004`,
+    `${H} /Dated: 01-09-2026`,
+    `${H} / / Bid Details`,
+    "Minimum Average Annual Turnover of the bidder (For 3 Years) 32 Lakh (s)",
+    "OEM Average Turnover (Last 3 Years) 100 Lakh (s)",
+    "Years of Past Experience Required for same/similar service 3 Year (s)",
+    "MSE Exemption for Years of Experience and Turnover Yes",
+  ].join("\n"),
+  [
+    "Buyer Added Bid Specific Terms and Conditions",
+    "1. The OEM of the offered product shall have an average annual turnover of Rs. 100 Crore in the last three financial years.",
+    "2. The bidder must have 5 years of experience in similar supplies.",
+    "3. Bidder turnover: the bidder shall have aggregate turnover of 1.5 times the estimated bid value in the last three financial years.",
+  ].join("\n"),
+  sepList,
+];
+
+test("bid fields vs ATC: OEM turnover ₹100 lakh vs ₹100 crore, 3 vs 5 years, and an MSE exemption the ATC does not repeat", () => {
+  const ex = extractTender(fieldsBid);
+  assert.equal(ex.minTurnoverLakhs.value, 32);
+  assert.equal(ex.oemTurnoverLakhs.value, 100);
+  assert.equal(ex.mseExemption.value, true);
+  const r = buildTenderSpec(ex, fieldsBid, { id: "f", fileName: "f.pdf", pdfUrl: "" }).atc_review;
+  assert.deepEqual(r.conflicts.map((c) => c.kind), ["oem_turnover", "experience", "mse_exemption"]);
+  const [oem, exp, mse] = r.conflicts;
+  assert.deepEqual(oem.bidField, { label: "OEM average turnover", value: "₹100 lakh", page: 1 });
+  assert.equal(oem.atc.value, "Rs. 100 Crore");
+  assert.equal(oem.atc.page, 2);
+  assert.equal(exp.bidField.value, "3 years");
+  assert.equal(exp.atc.value, "5 years");
+  assert.equal(mse.atc.value, "1.5 times the estimated bid value");
+  assert.equal(
+    mse.atc.quote,
+    "Bidder turnover: the bidder shall have aggregate turnover of 1.5 times the estimated bid value in the last three financial years.",
+    "the quote is not cut at the dot in 1.5"
+  );
+  assert.equal(r.contravention.n, 4, "the Disclaimer item that bans ATC clauses contradicting the bid details");
+});
+
+test("the audit: the MSE exemption no longer passes silently, and the new check lists each mismatch", () => {
+  const spec = buildTenderSpec(extractTender(fieldsBid), fieldsBid, { id: "f", fileName: "f.pdf", pdfUrl: "" });
+  const r = runDeterministicAudit(INITIAL_COMPANY, INITIAL_VAULT_DOCS, spec, false);
+  const turnover = r.checks.find((x) => x.rule_id === "RULE_TURNOVER_MATH");
+  assert.equal(turnover.status, "VERIFY");
+  assert.match(turnover.explanation_en, /sets its own turnover rule \(1\.5 times the estimated bid value\)/);
+  assert.match(turnover.explanation_en, /Canwork Amenities v\. Union of India, Rajasthan HC, 16 Sep 2026/);
+  assert.match(turnover.explanation_kn, /Canwork/);
+  assert.match(turnover.explanation_hi, /Canwork/);
+  const c = r.checks.find((x) => x.rule_id === "RULE_ATC_FIELD_CONFLICTS");
+  assert.equal(c.status, "VERIFY");
+  assert.match(c.explanation_en, /OEM average turnover: ₹100 lakh in the bid details vs Rs\. 100 Crore in the ATC \(p\.2\)/);
+  assert.match(c.explanation_en, /item 4, p\.3/);
+  assert.match(c.explanation_en, /this bid gives no time limit, so raise it early/);
+  assert.match(c.explanation_en, /you decide whether to send it/);
+
+  // The same bid without the ATC clauses: the exemption text is back and the new check passes.
+  // (The check can still be VERIFY for the separate OEM-turnover reason, so compare the wording.)
+  const plain = fieldsBid.slice();
+  plain[1] = "Buyer Added Bid Specific Terms and Conditions\n1. Delivery to consignee stores within 30 days.";
+  const r2 = runDeterministicAudit(INITIAL_COMPANY, INITIAL_VAULT_DOCS, buildTenderSpec(extractTender(plain), plain, { id: "p", fileName: "p.pdf", pdfUrl: "" }), false);
+  const turnover2 = r2.checks.find((x) => x.rule_id === "RULE_TURNOVER_MATH");
+  assert.doesNotMatch(turnover2.explanation_en, /Canwork/);
+  assert.match(turnover2.explanation_en, /The bid grants MSEs an exemption/);
+  assert.equal(r2.checks.find((x) => x.rule_id === "RULE_ATC_FIELD_CONFLICTS").status, "PASS");
+});
+
+test("an explicit 'no exemption' clause is caught, and the draft quotes it once even when it is also a banned-list flag", () => {
+  const pages = [
+    `${H} / / Bid Details`,
+    "Buyer Added Bid Specific Terms and Conditions\n1. No exemption from the turnover or experience criteria shall be given to MSEs or startups.",
+    sepList,
+  ];
+  const r = reviewAtc(pages, { mseExemption: { value: true, page: 1, index: 0 } });
+  assert.equal(r.conflicts.length, 1);
+  assert.equal(r.conflicts[0].atc.value, "No exemption");
+  assert.equal(r.conflicts[0].atc.quote, "No exemption from the turnover or experience criteria shall be given to MSEs or startups.");
+  assert.ok(r.flags.some((f) => f.kind === "against_mse_policy"));
+  const text = representationDraft({ review: r, bidNumber: "GEM/2026/B/7000005" });
+  assert.equal(text.split("No exemption from the turnover").length - 1, 1);
+});
+
+test("no false alarms: an MSE ceiling, 'as indicated in the bid document', a matching figure, and values found inside the ATC", () => {
+  const pages = [
+    `${H} / / Bid Details`,
+    [
+      "Buyer Added Bid Specific Terms and Conditions",
+      "1. MSEs are firms with turnover up to Rs 250 crore as per the MSMED Act.",
+      "2. The minimum average annual financial turnover of the bidder should be as indicated in the bid document.",
+      "3. The bidder shall have minimum average annual turnover of Rs. 32 Lakh, and MSEs are exempted from this criterion.",
+    ].join("\n"),
+    sepList,
+  ];
+  const fields = { turnoverLakhs: { value: 32, page: 1, index: 0 }, mseExemption: { value: true, page: 1, index: 0 } };
+  assert.deepEqual(reviewAtc(pages, fields).conflicts, []);
+  // A "field" that was actually read from the ATC page is not a bid field.
+  assert.deepEqual(reviewAtc(pages, { turnoverLakhs: { value: 50, page: 2, index: 999 } }).conflicts, []);
+});
+
+test("the draft for bid-field conflicts names the bid details, cites GeM's contravention item, and asks which applies", () => {
+  const spec = buildTenderSpec(extractTender(fieldsBid), fieldsBid, { id: "f", fileName: "f.pdf", pdfUrl: "" });
+  const text = representationDraft({ review: spec.atc_review, bidNumber: "GEM/2026/B/7000004", sellerName: "Demo Seller Pvt Ltd" });
+  assert.match(text, /^Subject: Representation on Bid No\. GEM\/2026\/B\/7000004: ATC clause\(s\) that may conflict with the bid details$/m);
+  assert.match(text, /differ from the Bid Details of this bid\./);
+  assert.match(text, /1\. ATC clause \(page 2\): "The OEM of the offered product shall have an average annual turnover of Rs\. 100 Crore/);
+  assert.match(text, /Bid Details \(page 1\): OEM average turnover: ₹100 lakh/);
+  assert.match(text, /Disclaimer item 4 \(page 3\): "Buyer added ATC Clauses which are in contravention/);
+  assert.match(text, /confirm which requirement applies/);
+  assert.doesNotMatch(text, /has been (sent|submitted)|we have submitted/i);
+});
