@@ -487,7 +487,7 @@ export default function GemReadyPage() {
       </aside>
 
       {/* Top Global Utility Bar: Brand, Global Search, Language, Notifications, Account */}
-      <header className="border-b border-[#E2DACB] bg-[#FAF7F0]/95 backdrop-blur-xs lg:pl-[92px]">
+      <header className="relative z-40 border-b border-[#E2DACB] bg-[#FAF7F0] lg:pl-[92px]">
         <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5">
           {/* Brand */}
           <div className="flex items-center justify-between w-full sm:w-auto gap-3">
@@ -744,7 +744,7 @@ export default function GemReadyPage() {
         {activeTab === "audit" && (
           <>
             {/* Mobile Sticky Compact Verdict Strip + Checklist / Bid PDF Switcher (< 1024px) */}
-            <div className="sticky top-0 z-20 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0]/95 backdrop-blur-xs border-b border-[#E2DACB] space-y-2 lg:hidden">
+            <div className="sticky top-0 z-30 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0] border-b border-[#E2DACB] space-y-2 lg:hidden">
               <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-2.5 text-[#111312] shadow-2xs">
                 <div className="flex items-center gap-2 min-w-0">
                   {!isActiveBidUnlocked ? (
