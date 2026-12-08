@@ -78,8 +78,14 @@ export async function requireSessionUser(req: Request, verifyLiveUser = false): 
   }
 
   let email = String(claims.email ?? "");
-  let fullName = typeof claims.user_metadata?.full_name === "string" ? claims.user_metadata.full_name : null;
-  let avatarUrl = typeof claims.user_metadata?.avatar_url === "string" ? claims.user_metadata.avatar_url : null;
+  let fullName =
+    (typeof claims.user_metadata?.full_name === "string" && claims.user_metadata.full_name) ||
+    (typeof claims.user_metadata?.name === "string" && claims.user_metadata.name) ||
+    null;
+  let avatarUrl =
+    (typeof claims.user_metadata?.avatar_url === "string" && claims.user_metadata.avatar_url) ||
+    (typeof claims.user_metadata?.picture === "string" && claims.user_metadata.picture) ||
+    null;
   let emailConfirmed = Boolean(claims.email_verified ?? true);
 
   if (verifyLiveUser) {
@@ -87,10 +93,17 @@ export async function requireSessionUser(req: Request, verifyLiveUser = false): 
     if (userErr || !userRes?.user) {
       return Response.json({ error: "unauthorized", detail: "Session invalid or revoked." }, { status: 401 });
     }
+    const meta = (userRes.user.user_metadata ?? {}) as Record<string, unknown>;
     email = userRes.user.email ?? email;
-    emailConfirmed = Boolean(userRes.user.email_confirmed_at);
-    fullName = (userRes.user.user_metadata?.full_name as string | undefined) ?? fullName;
-    avatarUrl = (userRes.user.user_metadata?.avatar_url as string | undefined) ?? avatarUrl;
+    emailConfirmed = Boolean(userRes.user.email_confirmed_at || meta.email_verified === true);
+    fullName =
+      (typeof meta.full_name === "string" && meta.full_name) ||
+      (typeof meta.name === "string" && meta.name) ||
+      fullName;
+    avatarUrl =
+      (typeof meta.avatar_url === "string" && meta.avatar_url) ||
+      (typeof meta.picture === "string" && meta.picture) ||
+      avatarUrl;
   }
 
   // After JWT verification above, getSession() supplies the bearer token for private Storage RLS forwarding if needed.

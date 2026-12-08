@@ -50,6 +50,13 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const nextPath = safeNext(searchParams.get("next"));
   const urlError = searchParams.get("error");
+  const urlErrorDesc = searchParams.get("error_description");
+
+  const initialError = urlError
+    ? urlError === "access_denied"
+      ? "Google sign-in was cancelled before granting access."
+      : urlErrorDesc || "Sign-in could not be completed. Please try again."
+    : null;
 
   const [mode, setMode] = useState<AuthMode>("signin");
   const [fullName, setFullName] = useState("");
@@ -57,9 +64,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(
-    urlError ? "Sign-in could not be completed. Please try again." : null
-  );
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const handleEmailAuth = async (e: React.FormEvent) => {
@@ -127,6 +132,27 @@ function LoginForm() {
     setInfoMsg(null);
     setGoogleLoading(true);
     try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+      const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && publishableKey) {
+        const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+          headers: { apikey: publishableKey },
+          cache: "no-store",
+        }).catch(() => null);
+        if (settingsRes?.ok) {
+          const settings = (await settingsRes.json().catch(() => null)) as {
+            external?: { google?: boolean };
+          } | null;
+          if (settings?.external && settings.external.google === false) {
+            setErrorMsg(
+              "Google sign-in is disabled in Supabase Auth right now. Enable Google under Supabase Dashboard → Authentication → Providers → Google with your Google OAuth Client ID and Secret."
+            );
+            setGoogleLoading(false);
+            return;
+          }
+        }
+      }
+
       const supabase = createClient();
       const origin = window.location.origin;
       const { error } = await supabase.auth.signInWithOAuth({
@@ -370,7 +396,9 @@ function LoginForm() {
             className="flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-5 py-2.5 text-xs font-semibold text-[#111312] hover:border-[#1B4332] hover:bg-[#EFE8DC]/60 transition disabled:opacity-60"
           >
             {googleLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
-            <span>Continue with Google</span>
+            <span>
+              {mode === "signup" ? "Sign up with Google" : "Continue with Google"}
+            </span>
           </button>
 
           <div className="border-t border-[#EFE8DC] pt-4 text-center text-[11px] text-[#5A574F]">
