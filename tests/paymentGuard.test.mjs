@@ -278,3 +278,86 @@ test("After you win: no ePBG is said plainly; a bid with no ePBG field says noth
   assert.equal(P.afterWin({ epbg_pct: 0 }).find((i) => i.label.startsWith("Performance")).value, "Not required");
   assert.equal(P.afterWin({}).some((i) => i.label.startsWith("Performance")), false);
 });
+
+/* ---------- Cash clock ---------- */
+
+const CC = (x) => P.cashClock({ deliveredOn: "2026-12-01", amountInr: 1000000, buyer: "dept", ...x }, new Date(2026, 11, 8));
+const iso = (d) => P.toISO(d);
+
+test("Cash clock: no proof of delivery yet means upload it today; the auto-CRAC and due date are projected from today", () => {
+  const c = CC({});
+  assert.equal(c.stage, "pod");
+  assert.equal(iso(c.autoCracOn), "2026-12-18", "10 days from a POD uploaded today");
+  assert.equal(iso(c.dueOn), "2026-12-27", "CRAC day counts as day 1 of 10");
+  assert.equal(c.projected, true);
+  assert.match(c.action.title, /proof of delivery/);
+  assert.match(c.action.why, /delivered 7 days ago/);
+  assert.match(c.action.warn, /item 51/);
+  assert.equal(c.steps[0].state, "now");
+});
+
+test("Cash clock: auto-CRAC day passed with no CRAC points to the order page and incident item 21", () => {
+  const c = CC({ podOn: "2026-11-20" });
+  assert.equal(c.stage, "crac");
+  assert.match(c.action.title, /auto-CRAC was due on 30 Nov 2026/);
+  assert.match(c.action.why, /Delay in CRAC generation/);
+  assert.equal(c.action.src, P.SOURCES.cracIncident);
+});
+
+test("Cash clock: a 30-day auto-CRAC contract still flags a CRAC more than 10 days after the POD", () => {
+  const c = CC({ podOn: "2026-11-20", autoCracDays: 30 });
+  assert.equal(iso(c.autoCracOn), "2026-12-20");
+  assert.match(c.action.title, /No CRAC 18 days after your proof of delivery/);
+  assert.equal(c.steps[1].state, "late");
+  assert.equal(CC({ podOn: "2026-11-20", autoCracDays: 90 }).autoCracDays, 60, "GeM caps auto-CRAC at 60 days");
+});
+
+test("Cash clock: the 10 days run from CRAC and bill, so a late bill moves the due date (GTC cl.12)", () => {
+  const c = CC({ cracOn: "2026-11-25", invoiceOn: "2026-12-05" });
+  assert.equal(c.stage, "wait");
+  assert.equal(iso(c.dueOn), "2026-12-14");
+  assert.equal(c.daysToDue, 6);
+  const noBill = CC({ cracOn: "2026-12-01" });
+  assert.equal(noBill.stage, "bill");
+  assert.match(noBill.action.title, /Submit your bill/);
+  assert.equal(iso(noBill.dueOn), "2026-12-17", "a bill sent today makes it due 9 days on");
+});
+
+test("Cash clock: the bid's own payment term replaces GeM's 10 days", () => {
+  assert.equal(iso(CC({ cracOn: "2026-12-01", invoiceOn: "2026-12-01", payDays: 30 }).dueOn), "2026-12-30");
+});
+
+test("Cash clock: TReDS cost uses the financier's rate, or the reported 7.5-10% range", () => {
+  const x = { buyer: "cpse", cracOn: "2026-12-01", invoiceOn: "2026-12-02" };
+  const c = P.cashClock({ deliveredOn: "2026-11-28", amountInr: 1000000, ...x, tredsRatePct: 9 }, new Date(2026, 11, 3));
+  const t = c.levers.find((l) => l.id === "treds");
+  assert.equal(t.status, "ready");
+  assert.ok(Math.abs(t.cost[0] - 1726.03) < 0.01, "10 lakh x 9% x 7 days / 365");
+  const r = P.cashClock({ deliveredOn: "2026-11-28", amountInr: 1000000, ...x }, new Date(2026, 11, 3)).levers[0];
+  assert.ok(Math.abs(r.cost[0] - 1438.36) < 0.01 && Math.abs(r.cost[1] - 1917.81) < 0.01);
+  assert.match(r.costNote, /Type the rate/);
+  assert.equal(CC({ cracOn: "2026-12-01" }).levers[0].status, "na", "a department need not be on TReDS");
+});
+
+test("Cash clock: GeM Sahay only before the invoice, and only for PFMS, GeM Pool or CRPF Online orders", () => {
+  const s = (x) => CC({ cracOn: "2026-12-01", ...x }).levers.find((l) => l.id === "sahay");
+  const now = s({ paymentMode: "pfms" });
+  assert.equal(now.status, "now");
+  assert.ok(Math.abs(now.cost[0] - 2367.12) < 0.01, "80% of 10 lakh x 12% x 9 days / 365");
+  assert.equal(s({ paymentMode: "pfms", invoiceOn: "2026-12-02" }).status, "closed");
+  assert.equal(s({}).status, "check");
+  assert.equal(s({ paymentMode: "other" }).status, "na");
+});
+
+test("Cash clock for saved orders: a new order starts at the POD step; the sample is 50 days late", () => {
+  const today = new Date(2026, 11, 8);
+  assert.equal(P.cashClockFor(P.newOrder(today), today).stage, "pod");
+  const s = P.cashClockFor(P.sampleOrder(today), today);
+  assert.equal(s.stage, "late");
+  assert.equal(s.lateDays, 50);
+  assert.equal(s.levers[0].status, "now");
+  assert.equal(s.levers[0].cost, null, "nothing left to discount early");
+  const paid = P.cashClockFor({ ...P.sampleOrder(today), paidOn: "2026-10-20" }, today);
+  assert.equal(paid.stage, "paid");
+  assert.match(paid.action.title, /Paid on 20 Oct 2026/);
+});

@@ -65,6 +65,26 @@ export const SOURCES = {
     t: "RBI Monetary Policy Statement, 4 Dec 2026: repo 6.00%, so the Bank Rate is 6.25%. Check rbi.org.in before filing",
     u: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64116",
   },
+  autoCrac: {
+    t: 'GeM buyer FAQ (read 8 Dec 2026): the CRAC "should be generated within 10 days from the submission of Proof of Delivery"; if the consignee does nothing for the auto-CRAC days (10 by default, at most 60, written in the contract), GeM generates an auto-CRAC, which the consignee can still change for 3 more days',
+    u: "https://gem.gov.in/userFaqs/buyer",
+  },
+  cracIncident: {
+    t: 'GeM Incident Management policy v14.10, Annexure 1: item 21 "Delay in CRAC generation" is raised by the seller against the buyer (Mild); item 51 "Submission of Incorrect Shipment Details leading to auto CRAC/SDAC generation" is a Severe incident against the seller',
+    u: "https://assets-bg.gem.gov.in/resources/upload/shared_doc/im-policy_1785130926.pdf#page=17",
+  },
+  tredsGem: {
+    t: "M1xchange, 27 Jul 2026: the seller can consent to TReDS on GeM while generating the invoice, if buyer and seller are on a common TReDS platform (reported; no GeM page found yet)",
+    u: "https://www.m1xchange.com/thought-xchange/two-rules-one-outcome-how-gem-treds-and-the-rbi-master-direction-2026-are-making-treds-easier-for-msmes/",
+  },
+  tredsRate: {
+    t: "Vendor guides, 2026 (indicative only): invoices on PSU buyers discount on TReDS at about 7.5-10% a year, paid the next working day after you accept a financier's bid. Your real rate is the one bid on your invoice",
+    u: "https://invoicefollowups.com/blog/invoice-discounting-for-government-contractors-india",
+  },
+  sahay: {
+    t: "GeM Sahay: a loan against a GeM order before you invoice it, for orders paid through PFMS, GeM Pool Account or CRPF Online (GeM seller FAQ; Kotak). IDBI's page, Dec 2026: 12% a year fixed, up to 80% of the order, and do not raise the invoice for an order you want financed",
+    u: "https://www.idbi.bank.in/gem-sahay.aspx",
+  },
 } satisfies Record<string, Source>;
 
 const whole = (n: unknown): number => Math.max(0, Math.floor(Number(n) || 0));
@@ -458,6 +478,18 @@ export interface PaymentOrder {
   bankRateOverride: number | null;
   /** True for the made-up sample order. */
   sample?: boolean;
+  /** Day the proof of delivery was uploaded on GeM; missing means not uploaded (or an order saved before this field). */
+  podOn?: string;
+  /** No CRAC yet: cracOn is ignored and the legal clocks wait. */
+  cracPending?: boolean;
+  /** Bill not submitted on GeM yet: invoiceOn is ignored. */
+  invoicePending?: boolean;
+  /** Auto-CRAC days written in the contract; blank means GeM's default of 10. */
+  autoCracDays?: number | "";
+  /** How the buyer pays: decides whether GeM Sahay can lend against the order. */
+  paymentMode?: PaymentMode;
+  /** Discount rate (% a year) a TReDS financier bid on this invoice. */
+  tredsRatePct?: number | null;
 }
 
 export const inr = (n: number): string =>
@@ -592,6 +624,287 @@ ${seller.name}`
   };
 }
 
+/* ---------- Cash clock: the day the money can arrive, and what to do today ---------- */
+
+/*
+ * An interest claim builds a case, but rarely brings cash soon: the MSME ODR portal had resolved 26 of 14,814 cases
+ * by 10 Mar 2026 (SOURCES.odr). The cash date is set earlier, by four steps:
+ *  1. Proof of delivery (POD) on GeM starts GeM's auto-acceptance timer (SOURCES.autoCrac).
+ *  2. CRAC, by the consignee or automatically.
+ *  3. The seller's bill: the 10 days run from CRAC AND online bill submission (GTC cl.12, SOURCES.gtc).
+ *  4. The buyer's payment: 10 days, or the bid's own term.
+ * Steps 1 and 3 are in the seller's hands. The FAQ counts the auto-CRAC days both from the POD submission and from
+ * the delivery date on the POD; GeM-Ready counts from the POD upload, the later reading, so its date is never
+ * earlier than GeM's.
+ */
+export type PaymentMode = "pfms" | "gpa" | "crpf" | "other" | "unknown";
+export type CashStage = "pod" | "crac" | "bill" | "wait" | "late" | "paid";
+export type CashStepState = "done" | "now" | "next" | "late";
+export type CashLeverStatus = "now" | "ready" | "check" | "closed" | "na";
+
+export interface CashClockInput {
+  deliveredOn: string;
+  /** Proof of delivery uploaded on GeM; missing means not yet, unless there is a CRAC. */
+  podOn?: string;
+  cracOn?: string;
+  invoiceOn?: string;
+  paidOn?: string;
+  /** Auto-CRAC days from the contract; blank means GeM's default of 10. */
+  autoCracDays?: number | "" | null;
+  /** Days to pay from CRAC and bill: the bid's own term, else GeM's 10. */
+  payDays?: number | "" | null;
+  amountInr: number;
+  buyer: BuyerKind;
+  big?: boolean;
+  paymentMode?: PaymentMode;
+  tredsRatePct?: number | null;
+}
+
+export interface CashStep {
+  id: "pod" | "crac" | "bill" | "pay";
+  label: string;
+  date: Date | null;
+  /** The date is GeM-Ready's projection, not one the seller entered. */
+  projected: boolean;
+  state: CashStepState;
+}
+
+export interface CashLever {
+  id: "treds" | "sahay";
+  label: string;
+  status: CashLeverStatus;
+  why: string;
+  /** Estimated cost in rupees as [low, high] (equal when one rate is known); null when it cannot be worked out. */
+  cost: [number, number] | null;
+  costNote: string;
+  src: Source[];
+}
+
+const laterOf = (a: Date, b: Date): Date => (a.getTime() >= b.getTime() ? a : b);
+const AUTO_CRAC_DEFAULT = 10;
+const GEM_PAY_DAYS = 10;
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** Simple discount or interest for a number of days: amount x rate x days / 365. */
+const forDays = (amount: number, ratePct: number, days: number) => (amount * ratePct * days) / 100 / 365;
+
+/** When the money is due, what stands in the way, the one thing to do today, and what cash now would cost. */
+export function cashClock(input: CashClockInput, today: Date) {
+  const t = plusDays(today, 0);
+  const autoDays = hasValue(input.autoCracDays) && whole(input.autoCracDays) > 0 ? Math.min(60, whole(input.autoCracDays)) : AUTO_CRAC_DEFAULT;
+  const payDays = hasValue(input.payDays) && whole(input.payDays) > 0 ? whole(input.payDays) : GEM_PAY_DAYS;
+  const delivered = parseISO(input.deliveredOn);
+  const pod = input.podOn ? parseISO(input.podOn) : null;
+  const crac = input.cracOn ? parseISO(input.cracOn) : null;
+  const bill = input.invoiceOn ? parseISO(input.invoiceOn) : null;
+  const paid = input.paidOn ? parseISO(input.paidOn) : null;
+  const podDone = Boolean(pod || crac);
+
+  // Projections: a POD not yet uploaded goes up today; the CRAC comes on the auto-CRAC day (or today, if that has
+  // passed); a bill not yet sent goes in the day the CRAC comes.
+  const podAt = pod ?? (podDone ? null : t);
+  const autoCracOn = podAt ? plusDays(podAt, autoDays) : null;
+  const cracAt = crac ?? laterOf(autoCracOn ?? t, t);
+  const billAt = bill ?? laterOf(cracAt, t);
+  const payFrom = laterOf(cracAt, billAt);
+  const dueOn = plusDays(payFrom, payDays - 1); // the CRAC day counts as day 1, as in gemClock
+
+  const stage: CashStage = paid ? "paid" : !podDone ? "pod" : !crac ? "crac" : !bill ? "bill" : daysBetween(dueOn, t) > 0 ? "late" : "wait";
+  const lateDays = stage === "late" ? daysBetween(dueOn, t) : 0;
+  const daysToDue = Math.max(0, daysBetween(t, dueOn));
+  const deliveryToCash = daysBetween(delivered, paid ?? dueOn);
+  const sinceDelivery = Math.max(0, daysBetween(delivered, t));
+  const sincePod = pod ? daysBetween(pod, t) : null;
+  const cracOverdue = stage === "crac" && sincePod !== null && sincePod > 10;
+  const autoCracPassed = stage === "crac" && autoCracOn !== null && daysBetween(autoCracOn, t) > 0;
+
+  const steps: CashStep[] = [
+    {
+      id: "pod",
+      label: "Proof of delivery uploaded on GeM",
+      date: pod ?? (podDone ? null : t),
+      projected: !podDone,
+      state: podDone ? "done" : "now",
+    },
+    {
+      id: "crac",
+      label: crac ? "CRAC issued" : `CRAC: GeM issues it itself after ${autoDays} days if the consignee does nothing`,
+      date: cracAt,
+      projected: !crac,
+      state: crac ? "done" : stage === "crac" ? (cracOverdue ? "late" : "now") : "next",
+    },
+    {
+      id: "bill",
+      label: "Bill submitted on GeM",
+      date: billAt,
+      projected: !bill,
+      state: bill ? "done" : stage === "bill" ? "now" : "next",
+    },
+    {
+      id: "pay",
+      label: paid ? "Paid" : `Payment due: ${payDays} days from CRAC and bill`,
+      date: paid ?? dueOn,
+      projected: !paid && (!crac || !bill),
+      state: paid ? "done" : stage === "late" ? "late" : stage === "wait" ? "now" : "next",
+    },
+  ];
+
+  const D = longDate;
+  let action: { title: string; why: string; warn?: string; src: Source };
+  if (stage === "pod") {
+    action = {
+      title: "Upload the proof of delivery on GeM today",
+      why: `GeM's acceptance clock starts from the proof of delivery. Uploaded today, GeM issues the CRAC itself by ${D(cracAt)} if the consignee does nothing, and your money is due by about ${D(dueOn)}.${
+        sinceDelivery > 0 ? ` You delivered ${plural(sinceDelivery, "day")} ago: each day without the proof of delivery moves the payment a day later.` : ""
+      }`,
+      warn: "Upload only true delivery details. Wrong shipment details that lead to an auto-CRAC are a Severe incident against the seller (GeM incident policy, item 51).",
+      src: SOURCES.autoCrac,
+    };
+  } else if (stage === "crac" && autoCracPassed) {
+    action = {
+      title: `Check your order page: the auto-CRAC was due on ${D(autoCracOn as Date)}`,
+      why: `GeM issues the CRAC itself ${autoDays} days after the proof of delivery if the consignee does nothing. If the order still shows no CRAC, you can raise the GeM incident "Delay in CRAC generation" (item 21) against the buyer. Submit your bill the day the CRAC appears.`,
+      src: SOURCES.cracIncident,
+    };
+  } else if (stage === "crac" && cracOverdue) {
+    action = {
+      title: `No CRAC ${plural(sincePod as number, "day")} after your proof of delivery`,
+      why: `GeM says the CRAC "should be generated within 10 days" of the proof of delivery. You can raise the GeM incident "Delay in CRAC generation" (item 21), or wait for the auto-CRAC on ${D(cracAt)}, since this contract allows ${autoDays} days.`,
+      src: SOURCES.cracIncident,
+    };
+  } else if (stage === "crac") {
+    action = {
+      title: `Wait for the CRAC: GeM issues it itself by ${D(cracAt)}`,
+      why: `If the consignee does nothing for ${autoDays} days after your proof of delivery, GeM issues an auto-CRAC; the consignee can still change it for 3 more days. Have your bill ready to submit the day the CRAC comes.`,
+      src: SOURCES.autoCrac,
+    };
+  } else if (stage === "bill") {
+    action = {
+      title: "Submit your bill on GeM today",
+      why: `The buyer's ${payDays} days run from CRAC and online bill submission, so each day the bill waits moves your payment a day later. Submitted today, it is due by ${D(dueOn)}.`,
+      src: SOURCES.gtc,
+    };
+  } else if (stage === "wait") {
+    action = {
+      title: `Nothing to chase yet: payment is due by ${D(dueOn)}`,
+      why: `${plural(daysToDue, "day")} to go: ${payDays} days from CRAC and bill, under GeM's terms. If it is not paid by then, the steps below start.`,
+      src: SOURCES.gtc,
+    };
+  } else if (stage === "late") {
+    action = {
+      title: `Payment is ${plural(lateDays, "day")} late`,
+      why: `It was due on ${D(dueOn)}. The steps below list what to do, fastest first. If this buyer is on TReDS, cash from a financier can still come sooner than any claim.`,
+      src: SOURCES.gtc,
+    };
+  } else {
+    action = {
+      title: `Paid on ${D(paid as Date)}`,
+      why: `${plural(deliveryToCash, "day")} from delivery to payment.`,
+      src: SOURCES.gtc,
+    };
+  }
+
+  // Cash now, option 1: TReDS (sell the accepted invoice to a financier).
+  const amt = Math.max(0, Number(input.amountInr) || 0);
+  const tredsBuyer = input.buyer === "cpse" || (input.buyer === "company" && Boolean(input.big));
+  const financeOn = plusDays(laterOf(t, payFrom), 1); // proceeds the next working day
+  const earlyDays = Math.max(0, daysBetween(financeOn, dueOn));
+  const rate = hasValue(input.tredsRatePct) && Number(input.tredsRatePct) > 0 ? Number(input.tredsRatePct) : null;
+  const tredsCost: [number, number] | null =
+    earlyDays > 0 && amt > 0 ? (rate ? [forDays(amt, rate, earlyDays), forDays(amt, rate, earlyDays)] : [forDays(amt, 7.5, earlyDays), forDays(amt, 10, earlyDays)]) : null;
+  const tredsStatus: CashLeverStatus = !tredsBuyer ? "na" : stage === "paid" ? "closed" : stage === "bill" || stage === "late" ? "now" : "ready";
+  const tredsWhy = !tredsBuyer
+    ? "TReDS is mandatory only for central PSUs and companies with turnover over Rs 250 crore, so this buyer may not be on it."
+    : stage === "paid"
+    ? "Already paid."
+    : stage === "pod" || stage === "crac"
+    ? "Plan it now: when you generate the invoice on GeM you can consent to TReDS, then sell the accepted invoice to the financier who bids the lowest rate. Ask the buyer which TReDS platform it uses."
+    : stage === "bill"
+    ? "Decide while you generate the invoice today: consent to TReDS on GeM, then take the financier's money the next working day instead of waiting for the buyer."
+    : stage === "wait"
+    ? `Upload the accepted invoice on the buyer's TReDS platform and take the money the next working day, ${plural(earlyDays, "day")} before it is due.`
+    : "The buyer is late. If it is on TReDS, ask it to accept your invoice there, so a financier can pay you now; the buyer then owes the financier.";
+  const tredsNote = !tredsCost
+    ? ""
+    : rate
+    ? `About ${inr(tredsCost[0])} for ${plural(earlyDays, "day")} early at ${rate}% a year.`
+    : `About ${inr(tredsCost[0])} to ${inr(tredsCost[1])} for ${plural(earlyDays, "day")} early, at the 7.5-10% a year vendor guides report. Type the rate a financier bids to see your own cost.`;
+  const treds: CashLever = {
+    id: "treds",
+    label: "TReDS: sell the accepted invoice for cash",
+    status: tredsStatus,
+    why: tredsWhy,
+    cost: tredsStatus === "na" || tredsStatus === "closed" ? null : tredsCost,
+    costNote: tredsStatus === "na" || tredsStatus === "closed" ? "" : tredsNote,
+    src: input.buyer === "cpse" ? [SOURCES.tredsCpse, SOURCES.tredsGem, SOURCES.tredsRate] : [SOURCES.treds, SOURCES.tredsGem, SOURCES.tredsRate],
+  };
+
+  // Cash now, option 2: GeM Sahay (a loan against the order, before the invoice).
+  const mode = input.paymentMode ?? "unknown";
+  const sahayMode = mode === "pfms" || mode === "gpa" || mode === "crpf";
+  const sahayStatus: CashLeverStatus =
+    stage === "paid" ? "closed" : bill || stage === "late" || stage === "wait" ? "closed" : mode === "other" ? "na" : sahayMode ? "now" : "check";
+  const loanDays = Math.max(1, daysBetween(t, dueOn));
+  const sahayCost: [number, number] | null = sahayStatus === "now" && amt > 0 ? [forDays(amt * 0.8, 12, loanDays), forDays(amt * 0.8, 12, loanDays)] : null;
+  const sahay: CashLever = {
+    id: "sahay",
+    label: "GeM Sahay: a loan against the order, before you invoice",
+    status: sahayStatus,
+    why:
+      sahayStatus === "closed"
+        ? stage === "paid"
+          ? "Already paid."
+          : "GeM Sahay lends before the invoice; this order is already invoiced. TReDS or the payment itself is the route now."
+        : sahayStatus === "na"
+        ? "GeM Sahay covers orders paid through PFMS, GeM Pool Account or CRPF Online."
+        : sahayStatus === "now"
+        ? "This order's payment mode qualifies. Apply through GeM Sahay before you raise the invoice; the loan is repaid from the buyer's payment."
+        : "Check the payment mode on your GeM contract: GeM Sahay lends only on PFMS, GeM Pool Account or CRPF Online orders, and only before you invoice.",
+    cost: sahayCost,
+    costNote: sahayCost ? `About ${inr(sahayCost[0])} interest on 80% of the order until ${D(dueOn)}, at IDBI's 12% a year, plus any processing fee.` : "",
+    src: [SOURCES.sahay],
+  };
+
+  return {
+    stage,
+    autoCracDays: autoDays,
+    payDays,
+    autoCracOn: crac ? null : autoCracOn,
+    /** An auto-CRAC becomes final 3 days after it is issued. */
+    cracFinalOn: crac || !autoCracOn ? null : plusDays(cracAt, 3),
+    payFrom,
+    dueOn,
+    daysToDue,
+    lateDays,
+    deliveryToCash,
+    sinceDelivery,
+    projected: !paid && (!crac || !bill),
+    steps,
+    action,
+    levers: [treds, sahay],
+  };
+}
+
+/** The cash clock for a saved order. atcPayDays: the payment term in the bid's own terms, if it has one. */
+export function cashClockFor(o: PaymentOrder, today: Date, atcPayDays?: number | null) {
+  return cashClock(
+    {
+      deliveredOn: o.deliveredOn,
+      podOn: o.podOn,
+      cracOn: o.cracPending ? undefined : o.cracOn,
+      invoiceOn: o.cracPending || o.invoicePending ? undefined : o.invoiceOn,
+      paidOn: o.paidOn,
+      autoCracDays: o.autoCracDays,
+      payDays: atcPayDays ?? GEM_PAY_DAYS,
+      amountInr: o.amountInr,
+      buyer: o.buyer,
+      big: o.big,
+      paymentMode: o.paymentMode,
+      tredsRatePct: o.tredsRatePct,
+    },
+    today
+  );
+}
+
 /* ---------- After you win: the costs and rights a bid sets ---------- */
 
 export interface AfterWinItem {
@@ -664,6 +977,9 @@ export function newOrder(today: Date, from?: TenderSpec): PaymentOrder {
     deliveredOn: iso,
     cracOn: iso,
     invoiceOn: iso,
+    // A new order starts before the proof of delivery: no CRAC and no bill yet.
+    cracPending: true,
+    invoicePending: true,
     // A payment term in the buyer's ATC is the term agreed in writing (the MSMED clock caps it at 45 days).
     agreedDays: from?.atc_review?.paymentTerm?.days ?? "",
     buyer: "dept",
@@ -685,6 +1001,7 @@ export function sampleOrder(today: Date): PaymentOrder {
     amountInr: 1240000,
     orderedOn: toISO(plusDays(deliv, -27)),
     deliveredOn: toISO(deliv),
+    podOn: toISO(deliv),
     cracOn: toISO(crac),
     invoiceOn: toISO(plusDays(crac, 1)),
     agreedDays: 45,
