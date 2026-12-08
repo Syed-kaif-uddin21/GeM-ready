@@ -78,6 +78,8 @@ import type { PaymentOrder } from "@/lib/paymentGuard";
 import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
+import AuditSummaryBar from "@/components/AuditSummaryBar";
+import AuditProblemInspector from "@/components/AuditProblemInspector";
 import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
@@ -458,6 +460,9 @@ export default function GemReadyPage() {
     () =>
       auditReport.checks.find((c) => c.rule_id === activeRuleId) ??
       auditReport.checks.find((c) => c.source_page === targetPage) ??
+      auditReport.checks.find((c) => c.status === "FAIL_FATAL") ??
+      auditReport.checks.find((c) => c.status === "VERIFY") ??
+      auditReport.checks[0] ??
       null,
     [auditReport.checks, activeRuleId, targetPage]
   );
@@ -501,13 +506,26 @@ export default function GemReadyPage() {
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);
-    if (id === "tender-bhel-5489210") {
-      setTargetPage(41);
-      setActiveRuleId("RULE_ISO_EXPIRY_WINDOW");
-    } else {
-      setTargetPage(1);
-      setActiveRuleId(null);
+    const chosen = allTenders.find((t) => t.id === id);
+    if (chosen) {
+      const nextReport = runDeterministicAudit(
+        company,
+        vaultDocs,
+        chosen,
+        Boolean(generatedTenderIds[chosen.id])
+      );
+      const priorityCheck =
+        nextReport.checks.find((c) => c.status === "FAIL_FATAL") ??
+        nextReport.checks.find((c) => c.status === "VERIFY") ??
+        nextReport.checks[0];
+      if (priorityCheck) {
+        setTargetPage(priorityCheck.source_page);
+        setActiveRuleId(priorityCheck.rule_id);
+        return;
+      }
     }
+    setTargetPage(1);
+    setActiveRuleId(null);
   };
 
   const handleUnlockBid = (tier: "bid_299" | "pro_1999") => {
@@ -728,10 +746,12 @@ export default function GemReadyPage() {
 
   const handleMobilePrimaryAction = () => {
     if (!isActiveBidUnlocked) {
-      handleUnlockBid("bid_299");
+      if (canUnlockBids) handleUnlockBid("bid_299");
       return;
     }
     if (firstBlocker) {
+      setActiveRuleId(firstBlocker.rule_id);
+      setTargetPage(firstBlocker.source_page);
       if (firstBlocker.fix_action) {
         handleQuickFix(firstBlocker.fix_action);
       } else {
@@ -1276,62 +1296,93 @@ export default function GemReadyPage() {
                   onClick={() => setMobilePdfDrawerOpen(false)}
                   className="rounded-lg py-2 text-xs tabular-nums-ui font-semibold sand-neo-pill-active transition"
                 >
-                  Checklist ({auditReport.checks.length})
+                  Audit Table ({auditReport.checks.length})
                 </button>
                 <button
                   type="button"
                   onClick={openMobilePdfDrawer}
                   className="rounded-lg py-2 text-xs tabular-nums-ui font-semibold text-[#5A574F] hover:text-[#111312] transition"
                 >
-                  Source PDF {isActiveBidUnlocked ? `(p.${targetPage})` : "(Locked)"}
+                  Detail &amp; PDF {isActiveBidUnlocked ? `(p.${targetPage})` : "(Locked)"}
                 </button>
               </div>
             </div>
 
-            {/* Desktop 50/50 Split Screen (`lg:grid-cols-2`) */}
-            <div className="grid flex-1 grid-cols-1 lg:grid-cols-2 gap-4 lg:min-h-0 lg:overflow-hidden">
-              <div className="min-h-[540px] lg:h-full lg:min-h-0 lg:overflow-hidden">
+            {/* Slim Single-Row Bid Summary & Readiness Bar */}
+            <AuditSummaryBar
+              tender={activeTender}
+              tenderOptions={tenderOptions}
+              onSelectTender={handleSelectTender}
+              report={auditReport}
+              isUnlocked={isActiveBidUnlocked}
+              canUnlockBids={canUnlockBids}
+              onUnlockClick={() => {
+                if (canUnlockBids) handleUnlockBid("bid_299");
+              }}
+              onResolvePrimaryBlocker={() => {
+                if (!firstBlocker) return;
+                setActiveRuleId(firstBlocker.rule_id);
+                setTargetPage(firstBlocker.source_page);
+                if (firstBlocker.fix_action) handleQuickFix(firstBlocker.fix_action);
+              }}
+              onOpenPacketBuilder={() => switchTab("packet")}
+            />
+
+            {/* Clean 2-Column Split: Hairline Table (Left ~42%) + Selected Problem & Exact PDF (Right ~58%) */}
+            <div className="grid flex-1 grid-cols-1 lg:grid-cols-12 gap-4 lg:min-h-0 lg:overflow-hidden">
+              <div className="min-h-[540px] lg:col-span-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
                 <ComplianceMatrix
                   tender={activeTender}
-                  tenderOptions={tenderOptions}
-                  onSelectTender={handleSelectTender}
                   report={auditReport}
-                  lang={lang}
                   searchQuery={searchQuery}
                   onClearSearch={() => setSearchQuery("")}
-                  activeRuleId={activeRuleId}
-                  onJumpToClause={handleJumpToClause}
-                  onQuickFix={handleQuickFix}
-                  onOpenPacketBuilder={() => switchTab("packet")}
+                  activeRuleId={activeCheck?.rule_id ?? activeRuleId}
+                  onSelectCheck={handleJumpToClause}
                   isUnlocked={isActiveBidUnlocked}
+                  canUnlockBids={canUnlockBids}
                   onUnlockBid={handleUnlockBid}
                 />
               </div>
 
-              <div className="hidden lg:block lg:h-full lg:min-h-0 lg:overflow-hidden">
-                <PdfViewerPane
-                  pdfUrl={activeTender.pdf_url}
-                  customPdfBytes={customPdfBytes}
-                  targetPage={targetPage}
-                  onPageChange={setTargetPage}
-                  quickBookmarks={quickBookmarks}
-                  tenderLabel={
-                    activeTender.file_name ?? activeTender.gem_bid_number
-                  }
-                  isLocked={!isActiveBidUnlocked}
-                  onUnlockClick={() => handleUnlockBid("bid_299")}
-                  activeHighlight={
-                    activeCheck
-                      ? {
-                          page: activeCheck.source_page,
-                          label: activeCheck.clause_ref,
-                          quote: activeCheck.quote,
-                          isAtcOverride: activeCheck.is_atc_override,
-                          status: activeCheck.status,
-                        }
-                      : null
-                  }
+              <div className="hidden lg:flex lg:col-span-7 lg:flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
+                <AuditProblemInspector
+                  check={activeCheck}
+                  lang={lang}
+                  isUnlocked={isActiveBidUnlocked}
+                  onQuickFix={handleQuickFix}
+                  onJumpToPage={setTargetPage}
                 />
+
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  <PdfViewerPane
+                    pdfUrl={activeTender.pdf_url}
+                    customPdfBytes={customPdfBytes}
+                    targetPage={targetPage}
+                    onPageChange={setTargetPage}
+                    quickBookmarks={quickBookmarks}
+                    tenderLabel={
+                      activeTender.file_name ?? activeTender.gem_bid_number
+                    }
+                    isLocked={!isActiveBidUnlocked}
+                    compactLockOverlay
+                    darkChrome
+                    hideInlineBanner
+                    onUnlockClick={() => {
+                      if (canUnlockBids) handleUnlockBid("bid_299");
+                    }}
+                    activeHighlight={
+                      activeCheck
+                        ? {
+                            page: activeCheck.source_page,
+                            label: activeCheck.clause_ref,
+                            quote: activeCheck.quote,
+                            isAtcOverride: activeCheck.is_atc_override,
+                            status: activeCheck.status,
+                          }
+                        : null
+                    }
+                  />
+                </div>
               </div>
             </div>
           </>
@@ -1500,37 +1551,55 @@ export default function GemReadyPage() {
         </nav>
       )}
 
-      {/* Mobile Full-Screen PDF Drawer */}
+      {/* Mobile Full-Screen Finding & Source PDF Drawer */}
       {mobilePdfDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden"
+          className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden overflow-hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Source Document Viewer"
+          aria-label="Selected Finding and Source Document Viewer"
         >
-          <PdfViewerPane
-            pdfUrl={activeTender.pdf_url}
-            customPdfBytes={customPdfBytes}
-            targetPage={targetPage}
-            onPageChange={setTargetPage}
-            quickBookmarks={quickBookmarks}
-            mobileDrawerMode
-            onCloseDrawer={closeMobilePdfDrawer}
-            tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
-            isLocked={!isActiveBidUnlocked}
-            onUnlockClick={() => handleUnlockBid("bid_299")}
-            activeHighlight={
-              activeCheck
-                ? {
-                    page: activeCheck.source_page,
-                    label: activeCheck.clause_ref,
-                    quote: activeCheck.quote,
-                    isAtcOverride: activeCheck.is_atc_override,
-                    status: activeCheck.status,
-                  }
-                : null
-            }
-          />
+          {isActiveBidUnlocked && activeCheck && (
+            <div className="border-b border-[#D7CEBC] bg-[#FAF7F0] p-3 max-h-[42vh] overflow-y-auto shrink-0">
+              <AuditProblemInspector
+                check={activeCheck}
+                lang={lang}
+                isUnlocked={isActiveBidUnlocked}
+                onQuickFix={(action) => {
+                  closeMobilePdfDrawer();
+                  handleQuickFix(action);
+                }}
+              />
+            </div>
+          )}
+          <div className="flex-1 min-h-0">
+            <PdfViewerPane
+              pdfUrl={activeTender.pdf_url}
+              customPdfBytes={customPdfBytes}
+              targetPage={targetPage}
+              onPageChange={setTargetPage}
+              quickBookmarks={quickBookmarks}
+              mobileDrawerMode
+              hideInlineBanner={Boolean(isActiveBidUnlocked && activeCheck)}
+              onCloseDrawer={closeMobilePdfDrawer}
+              tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
+              isLocked={!isActiveBidUnlocked}
+              onUnlockClick={() => {
+                if (canUnlockBids) handleUnlockBid("bid_299");
+              }}
+              activeHighlight={
+                activeCheck
+                  ? {
+                      page: activeCheck.source_page,
+                      label: activeCheck.clause_ref,
+                      quote: activeCheck.quote,
+                      isAtcOverride: activeCheck.is_atc_override,
+                      status: activeCheck.status,
+                    }
+                  : null
+              }
+            />
+          </div>
         </div>
       )}
 
