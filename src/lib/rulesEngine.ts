@@ -92,21 +92,29 @@ export function runDeterministicAudit(
   // RULE 1: PAN & GSTIN Exact Match
   const panDoc = docByType.get("pan");
   const gstDoc = docByType.get("gst");
-  const panMatches =
-    Boolean(panDoc) &&
-    (panDoc?.extracted_pan ?? company.pan).toUpperCase() ===
-      company.pan.toUpperCase();
+  const docPan = (panDoc?.extracted_pan ?? company.pan ?? "").trim().toUpperCase();
+  const docGstin = (gstDoc?.extracted_gstin ?? company.gstin ?? "").trim().toUpperCase();
+  const compPan = (company.pan ?? "").trim().toUpperCase();
+  const compGstin = (company.gstin ?? "").trim().toUpperCase();
+  const effectivePan = docPan || compPan;
+  const effectiveGstin = docGstin || compGstin;
+  const gstPanSegment = effectiveGstin.length >= 12 ? effectiveGstin.slice(2, 12) : "";
+
+  const panMatches = Boolean(panDoc) && effectivePan === compPan && Boolean(compPan);
   const gstMatches =
     Boolean(gstDoc) &&
-    (gstDoc?.extracted_gstin ?? company.gstin).toUpperCase() ===
-      company.gstin.toUpperCase() &&
-    company.gstin.slice(2, 12).toUpperCase() === company.pan.toUpperCase();
-  const gstChecksumOk = gstinCheckDigitOk(company.gstin);
+    effectiveGstin === compGstin &&
+    Boolean(gstPanSegment) &&
+    gstPanSegment === compPan;
+  const gstChecksumOk = gstinCheckDigitOk(effectiveGstin || compGstin);
 
-  const panText = company.pan?.trim() || "not set";
-  const gstText = company.gstin?.trim() || "not set";
+  const panText = effectivePan || "not set";
+  const gstText = effectiveGstin || "not set";
   const identityStatus: AuditCheckResult["status"] =
     !(panMatches && gstMatches) ? "FAIL_FATAL" : gstChecksumOk ? "PASS" : "VERIFY";
+
+  const hasPanGstinSegmentDiff =
+    Boolean(effectivePan) && Boolean(gstPanSegment) && effectivePan !== gstPanSegment;
 
   checks.push({
     rule_id: "RULE_IDENTITY_PAN_GST",
@@ -120,6 +128,8 @@ export function runDeterministicAudit(
     takeaway:
       identityStatus === "PASS"
         ? `${panText} · Verified`
+        : hasPanGstinSegmentDiff
+        ? `PAN ${effectivePan} ≠ GSTIN PAN ${gstPanSegment}`
         : !panDoc && !gstDoc
         ? "Missing PAN & GST certificates in Vault"
         : !panDoc
@@ -130,13 +140,31 @@ export function runDeterministicAudit(
         ? "GSTIN check digit mismatch"
         : "PAN / GSTIN mismatch across Vault",
     requirement_summary: "Active company PAN and GSTIN matching legal entity profile.",
-    vault_summary:
-      panDoc && gstDoc
-        ? `PAN ${panText} · GSTIN ${gstText}${gstChecksumOk ? "" : " (check digit issue)"}`
-        : `${panDoc ? `PAN ${panText}` : "PAN missing"} · ${gstDoc ? `GSTIN ${gstText}` : "GST certificate missing"}`,
+    vault_summary: hasPanGstinSegmentDiff
+      ? `PAN ${effectivePan} ≠ GSTIN PAN ${gstPanSegment}`
+      : panDoc && gstDoc
+      ? `PAN ${panText} · GSTIN ${gstText}${gstChecksumOk ? "" : " (check digit issue)"}`
+      : `${panDoc ? `PAN ${panText}` : "PAN certificate missing"} · ${gstDoc ? `GSTIN ${gstText}` : "GST certificate missing"}`,
+    mismatch_pair: hasPanGstinSegmentDiff
+      ? {
+          leftLabel: "PAN",
+          leftValue: effectivePan,
+          operator: "≠",
+          rightLabel: "GSTIN PAN",
+          rightValue: gstPanSegment,
+        }
+      : identityStatus !== "PASS" && (!panDoc || !gstDoc)
+      ? {
+          leftLabel: "PAN Doc",
+          leftValue: panDoc ? effectivePan : "Missing",
+          operator: "·",
+          rightLabel: "GSTIN Doc",
+          rightValue: gstDoc ? effectiveGstin : "Missing",
+        }
+      : undefined,
     deterministic_formula:
       "pan_doc.pan == company.pan AND gstin[2:12] == company.pan AND gstin check digit valid",
-    evaluated_values: `PAN=${panText} | GSTIN=${gstText} (PAN segment=${company.gstin.slice(2, 12) || "none"}) | Check digit ${gstChecksumOk ? "valid" : "INVALID"}`,
+    evaluated_values: `PAN=${panText} | GSTIN=${gstText} (PAN segment=${gstPanSegment || "none"}) | Check digit ${gstChecksumOk ? "valid" : "INVALID"}`,
     fix_action: identityStatus !== "PASS" ? "update_identity" : undefined,
     explanation_en:
       panMatches && gstMatches && !gstChecksumOk

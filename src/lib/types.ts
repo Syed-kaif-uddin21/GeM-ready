@@ -178,6 +178,14 @@ export interface AuditCheckResult {
   requirement_summary?: string;
   /** Clean readable company/Vault summary shown in Inspector (`Your Vault:`). */
   vault_summary?: string;
+  /** Optional structured mismatch highlight rendered as distinct badges (e.g. PAN vs GSTIN PAN segment). */
+  mismatch_pair?: {
+    leftLabel: string;
+    leftValue: string;
+    operator: string;
+    rightLabel: string;
+    rightValue: string;
+  };
   /** Technical predicate displayed only when `View rule logic` is expanded. */
   deterministic_formula: string;
   /** Raw field values displayed only when `View rule logic` is expanded. */

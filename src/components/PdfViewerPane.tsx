@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Lock,
+  X,
 } from "lucide-react";
 import { RuleStatus } from "@/lib/types";
 
@@ -276,7 +277,7 @@ export default function PdfViewerPane({
               className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1 text-xs font-semibold text-[#1E2220] hover:border-[#1B4332] transition shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Audit Table
+              Back to Audit
             </button>
             <div className="min-w-0 text-center">
               <div className="truncate text-[11px] font-medium text-[#5A574F]">
@@ -427,6 +428,22 @@ export default function PdfViewerPane({
               <ZoomIn className="h-3.5 w-3.5" />
             </button>
           </div>
+
+          {onCloseDrawer && (
+            <button
+              type="button"
+              onClick={onCloseDrawer}
+              aria-label="Close Source PDF viewer"
+              title="Close Source PDF (Esc)"
+              className={`ml-1 inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                !mobileDrawerMode && darkChrome
+                  ? "border border-white/15 bg-white/8 text-[#FAF7F0] hover:bg-white/20"
+                  : "border border-[#D7CEBC] bg-[#FDFBF7] text-[#111312] hover:bg-[#E4DCCD]"
+              }`}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

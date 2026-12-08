@@ -78,7 +78,6 @@ import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
 import AuditSummaryBar, { BidSelectorPill } from "@/components/AuditSummaryBar";
-import AuditProblemInspector from "@/components/AuditProblemInspector";
 import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
@@ -103,7 +102,7 @@ export default function GemReadyPage() {
 
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
-  const [mobilePdfDrawerOpen, setMobilePdfDrawerOpen] = useState(false);
+  const [pdfDrawerOpen, setPdfDrawerOpen] = useState(false);
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
   const [company, setCompany] = useState<CompanyProfile>(INITIAL_COMPANY);
@@ -496,6 +495,7 @@ export default function GemReadyPage() {
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);
+    setPdfDrawerOpen(false);
     const chosen = allTenders.find((t) => t.id === id);
     if (chosen) {
       const nextReport = runDeterministicAudit(
@@ -533,6 +533,7 @@ export default function GemReadyPage() {
     setUnlockedTenderIds({});
     setProUnlocked(false);
     setGeneratedTenderIds({});
+    setPdfDrawerOpen(false);
     try {
       window.localStorage.removeItem("gem-ready:unlocks:v1");
     } catch {
@@ -540,30 +541,41 @@ export default function GemReadyPage() {
     }
   };
 
-  const openMobilePdfDrawer = () => {
-    if (typeof document !== "undefined") {
+  const openPdfDrawer = () => {
+    if (!pdfDrawerOpen && typeof document !== "undefined") {
       lastFocusRef.current = document.activeElement as HTMLElement | null;
     }
-    setMobilePdfDrawerOpen(true);
+    setPdfDrawerOpen(true);
   };
 
-  const closeMobilePdfDrawer = () => {
-    setMobilePdfDrawerOpen(false);
+  const closePdfDrawer = () => {
+    setPdfDrawerOpen(false);
     setTimeout(() => {
       lastFocusRef.current?.focus();
     }, 0);
   };
 
-  const handleSelectCheck = (check: AuditCheckResult) => {
-    setActiveRuleId(check.rule_id);
-    setTargetPage(check.source_page);
+  useEffect(() => {
+    if (!pdfDrawerOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closePdfDrawer();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [pdfDrawerOpen]);
+
+  const handleToggleExpandRule = (ruleId: string) => {
+    setActiveRuleId((prev) => (prev === ruleId ? null : ruleId));
+    const check = auditReport.checks.find((c) => c.rule_id === ruleId);
+    if (check && activeRuleId !== ruleId) {
+      setTargetPage(check.source_page);
+    }
   };
 
-  const handleJumpToPdfPage = (page: number) => {
-    setTargetPage(page);
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      openMobilePdfDrawer();
-    }
+  const handleVerifyPage = (check: AuditCheckResult) => {
+    setActiveRuleId(check.rule_id);
+    setTargetPage(check.source_page);
+    openPdfDrawer();
   };
 
   const handleQuickFix = (
@@ -737,29 +749,10 @@ export default function GemReadyPage() {
     if (tab !== "vault") {
       setHighlightedVaultDoc(null);
     }
+    if (tab !== "audit") {
+      setPdfDrawerOpen(false);
+    }
     setActiveTab(tab);
-  };
-
-  const firstBlocker = auditReport.checks.find(
-    (c) => c.status === "FAIL_FATAL"
-  );
-
-  const handleMobilePrimaryAction = () => {
-    if (!isActiveBidUnlocked) {
-      if (canUnlockBids) handleUnlockBid("bid_299");
-      return;
-    }
-    if (firstBlocker) {
-      setActiveRuleId(firstBlocker.rule_id);
-      setTargetPage(firstBlocker.source_page);
-      if (firstBlocker.fix_action) {
-        handleQuickFix(firstBlocker.fix_action);
-      } else {
-        handleJumpToPdfPage(firstBlocker.source_page);
-      }
-      return;
-    }
-    switchTab("packet");
   };
 
   if (!authChecking && !activeMembership) {
@@ -803,7 +796,7 @@ export default function GemReadyPage() {
   return (
     <div
       className={`flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312] ${
-        activeTab === "audit" ? "lg:h-screen lg:overflow-hidden" : ""
+        activeTab === "audit" && pdfDrawerOpen ? "lg:h-screen lg:overflow-hidden" : ""
       }`}
     >
       {/* Desktop Floating Refined Charcoal-Graphite Left Rail */}
@@ -1198,138 +1191,60 @@ export default function GemReadyPage() {
 
       {/* Main Content */}
       <main
-        className={`mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-4 ${
-          activeTab === "audit" ? "lg:min-h-0 lg:overflow-hidden" : ""
+        className={`mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-3 sm:px-6 pt-3 pb-24 lg:pl-[108px] lg:pt-4 lg:pb-6 ${
+          activeTab === "audit" && pdfDrawerOpen ? "lg:min-h-0 lg:overflow-hidden" : ""
         }`}
       >
         {activeTab === "audit" && (
-          <>
-            {/* Mobile Sticky Compact Verdict Strip + Checklist / Bid PDF Switcher (< 1024px) */}
-            <div className="sticky top-0 z-30 -mx-3 px-3 py-2 mb-3 bg-[#FAF7F0] border-b border-[#E2DACB] space-y-2 lg:hidden">
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-2.5 text-[#111312] shadow-2xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  {!isActiveBidUnlocked ? (
-                    <Lock className="h-4 w-4 text-[#1B4332] shrink-0" />
-                  ) : auditReport.overall_verdict === "GO" ? (
-                    <CheckCircle2 className="h-4 w-4 text-[#1B4332] shrink-0" />
-                  ) : auditReport.overall_verdict === "NO_GO" ? (
-                    <AlertTriangle className="h-4 w-4 text-[#B93829] shrink-0" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 text-[#D97706] shrink-0" />
-                  )}
-                  <span className="text-xs tabular-nums-ui font-semibold truncate">
-                    {!isActiveBidUnlocked
-                      ? `Audit locked · ${
-                          auditReport.fail_count > 0
-                            ? `${auditReport.fail_count} blocker${
-                                auditReport.fail_count > 1 ? "s" : ""
-                              }`
-                            : `${auditReport.checks.length} checks`
-                        }`
-                      : auditReport.overall_verdict === "NO_GO"
-                      ? `NO-GO · ${auditReport.fail_count} Blocker${auditReport.fail_count > 1 ? "s" : ""}`
-                      : auditReport.overall_verdict === "CONDITIONAL"
-                      ? `NEEDS REVIEW · ${auditReport.verify_count}`
-                      : "GO · Eligible"}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleMobilePrimaryAction}
-                  className={`rounded-full px-3 py-1.5 text-[11px] font-semibold shrink-0 transition ${
-                    !isActiveBidUnlocked
-                      ? "bg-[#1B4332] text-[#FAF7F0] hover:bg-[#143325]"
-                      : auditReport.fail_count > 0
-                      ? "bg-[#B93829] text-white"
-                      : "bg-[#1B4332] text-[#FAF7F0]"
-                  }`}
-                >
-                  {!isActiveBidUnlocked
-                    ? "Unlock · ₹299"
-                    : auditReport.fail_count > 0
-                    ? `Fix ${auditReport.fail_count} Blocker${auditReport.fail_count > 1 ? "s" : ""}`
-                    : "Assemble Packet"}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1 rounded-xl sand-neo-well p-1">
-                <button
-                  type="button"
-                  aria-pressed={!mobilePdfDrawerOpen}
-                  onClick={() => setMobilePdfDrawerOpen(false)}
-                  className={`rounded-lg py-2 text-xs tabular-nums-ui font-semibold transition ${
-                    !mobilePdfDrawerOpen
-                      ? "sand-neo-pill-active"
-                      : "text-[#5A574F] hover:text-[#111312]"
-                  }`}
-                >
-                  Checklist ({auditReport.checks.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={openMobilePdfDrawer}
-                  className={`rounded-lg py-2 text-xs tabular-nums-ui font-semibold transition ${
-                    mobilePdfDrawerOpen
-                      ? "sand-neo-pill-active"
-                      : "text-[#5A574F] hover:text-[#111312]"
-                  }`}
-                >
-                  Bid PDF {isActiveBidUnlocked ? `(p.${targetPage})` : "(Locked)"}
-                </button>
-              </div>
-            </div>
-
-            {/* Slim Single-Row Verdict & Segmented Bar */}
+          <div
+            className={`mx-auto flex w-full flex-1 flex-col transition-all duration-300 ease-out ${
+              pdfDrawerOpen
+                ? "max-w-[1440px] lg:min-h-0 lg:overflow-hidden"
+                : "max-w-3xl py-1 sm:py-3"
+            }`}
+          >
+            {/* Slim Verdict & Neutral Source PDF Toggle Strip */}
             <AuditSummaryBar
+              tender={activeTender}
               report={auditReport}
               isUnlocked={isActiveBidUnlocked}
-              canUnlockBids={canUnlockBids}
-              onUnlockClick={() => {
-                if (canUnlockBids) handleUnlockBid("bid_299");
-              }}
-              onFocusFirstBlocker={() => {
-                if (!firstBlocker) return;
-                setActiveRuleId(firstBlocker.rule_id);
-                setTargetPage(firstBlocker.source_page);
-              }}
-              onOpenPacketBuilder={() => switchTab("packet")}
+              pdfDrawerOpen={pdfDrawerOpen}
+              onTogglePdfDrawer={() => (pdfDrawerOpen ? closePdfDrawer() : openPdfDrawer())}
             />
 
-            {/* Clean 2-Column Split: Grouped Checklist (Left ~42%) + Inspector & Tall PDF (Right ~58%) */}
-            <div className="grid flex-1 grid-cols-1 lg:grid-cols-12 gap-4 lg:min-h-0 lg:overflow-hidden">
-              <div className="min-h-[540px] lg:col-span-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
+            {/* Single Centered Column (Default Focus) <-> 50/50 Side-by-Side (PDF Verify Mode) */}
+            <div
+              className={`flex flex-1 flex-col lg:flex-row gap-5 transition-all duration-300 ease-out ${
+                pdfDrawerOpen ? "lg:min-h-0 lg:overflow-hidden" : ""
+              }`}
+            >
+              <div
+                className={`w-full transition-all duration-300 ease-out ${
+                  pdfDrawerOpen
+                    ? "lg:w-1/2 lg:h-full lg:overflow-y-auto custom-scrollbar lg:pr-1"
+                    : "w-full"
+                }`}
+              >
                 <ComplianceMatrix
                   tender={activeTender}
                   report={auditReport}
-                  activeRuleId={activeCheck?.rule_id ?? activeRuleId}
-                  onSelectCheck={handleSelectCheck}
+                  lang={lang}
+                  expandedRuleId={activeRuleId}
+                  onToggleExpandRule={handleToggleExpandRule}
+                  onVerifyPage={handleVerifyPage}
+                  onQuickFix={handleQuickFix}
                   isUnlocked={isActiveBidUnlocked}
                   canUnlockBids={canUnlockBids}
                   onUnlockBid={handleUnlockBid}
-                  renderMobileExpanded={(check) => (
-                    <AuditProblemInspector
-                      check={check}
-                      lang={lang}
-                      isUnlocked={isActiveBidUnlocked}
-                      onQuickFix={handleQuickFix}
-                      onJumpToPage={handleJumpToPdfPage}
-                      compactMobile
-                    />
-                  )}
                 />
               </div>
 
-              <div className="hidden lg:flex lg:col-span-7 lg:flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
-                <AuditProblemInspector
-                  check={activeCheck}
-                  lang={lang}
-                  isUnlocked={isActiveBidUnlocked}
-                  onQuickFix={handleQuickFix}
-                  onJumpToPage={handleJumpToPdfPage}
-                />
-
-                <div className="flex-1 min-h-0 overflow-hidden">
+              {/* Desktop Full-Height On-Demand Slide-Over PDF Drawer */}
+              {pdfDrawerOpen && (
+                <aside
+                  aria-label="Source Bid PDF Drawer"
+                  className="hidden lg:flex lg:w-1/2 lg:h-full lg:min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
+                >
                   <PdfViewerPane
                     pdfUrl={activeTender.pdf_url}
                     customPdfBytes={customPdfBytes}
@@ -1339,9 +1254,9 @@ export default function GemReadyPage() {
                       activeTender.file_name ?? activeTender.gem_bid_number
                     }
                     isLocked={!isActiveBidUnlocked}
-                    compactLockOverlay
                     darkChrome
-                    hideInlineBanner
+                    hideInlineBanner={false}
+                    onCloseDrawer={closePdfDrawer}
                     onUnlockClick={() => {
                       if (canUnlockBids) handleUnlockBid("bid_299");
                     }}
@@ -1357,10 +1272,10 @@ export default function GemReadyPage() {
                         : null
                     }
                   />
-                </div>
-              </div>
+                </aside>
+              )}
             </div>
-          </>
+          </div>
         )}
 
         {activeTab === "vault" && (
@@ -1490,7 +1405,7 @@ export default function GemReadyPage() {
       </main>
 
       {/* Mobile Floating Capsule Dock (hidden when PDF drawer is open) */}
-      {!mobilePdfDrawerOpen && (
+      {!pdfDrawerOpen && (
         <nav
           aria-label="Mobile Navigation"
           className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
@@ -1526,13 +1441,13 @@ export default function GemReadyPage() {
         </nav>
       )}
 
-      {/* Mobile Full-Screen Bid PDF View */}
-      {mobilePdfDrawerOpen && (
+      {/* Mobile Full-Screen Slide-Over Bid PDF Drawer */}
+      {pdfDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden overflow-hidden"
+          className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden overflow-hidden transition-all duration-300 ease-out"
           role="dialog"
           aria-modal="true"
-          aria-label="Bid PDF Viewer"
+          aria-label="Source Bid PDF Drawer"
         >
           <div className="flex-1 min-h-0">
             <PdfViewerPane
@@ -1542,7 +1457,7 @@ export default function GemReadyPage() {
               onPageChange={setTargetPage}
               mobileDrawerMode
               hideInlineBanner={false}
-              onCloseDrawer={closeMobilePdfDrawer}
+              onCloseDrawer={closePdfDrawer}
               tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
               isLocked={!isActiveBidUnlocked}
               onUnlockClick={() => {

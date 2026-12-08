@@ -2,12 +2,12 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   Check,
   ChevronsUpDown,
+  FileText,
   Info,
   Lock,
-  PackageCheck,
+  PanelRightClose,
   Unlock,
 } from "lucide-react";
 import { AuditReport, TenderSpec } from "@/lib/types";
@@ -226,22 +226,23 @@ export function BidSelectorPill({
 }
 
 interface AuditSummaryBarProps {
+  tender: TenderSpec;
   report: AuditReport;
   isUnlocked: boolean;
-  canUnlockBids: boolean;
-  onUnlockClick: () => void;
-  onFocusFirstBlocker: () => void;
-  onOpenPacketBuilder: () => void;
+  pdfDrawerOpen: boolean;
+  onTogglePdfDrawer: () => void;
 }
 
-/** Slim Verdict + Segmented Proportion Bar + Primary Action Strip below global header. */
+/**
+ * Slim verdict & proportional progress strip directly beneath the global header.
+ * Uses a neutral `Source PDF` toggle on the right instead of a competing red CTA.
+ */
 export default function AuditSummaryBar({
+  tender,
   report,
   isUnlocked,
-  canUnlockBids,
-  onUnlockClick,
-  onFocusFirstBlocker,
-  onOpenPacketBuilder,
+  pdfDrawerOpen,
+  onTogglePdfDrawer,
 }: AuditSummaryBarProps) {
   const verdictMeta =
     report.overall_verdict === "NO_GO"
@@ -269,10 +270,11 @@ export default function AuditSummaryBar({
   if (report.verify_count > 0) {
     countParts.push(`${report.verify_count} Need Review`);
   }
-  if (countParts.length === 0) {
-    countParts.push(`All ${report.checks.length} Passed`);
-  } else if (report.pass_count > 0) {
+  if (report.pass_count > 0) {
     countParts.push(`${report.pass_count} Passed`);
+  }
+  if (countParts.length === 0) {
+    countParts.push(`${report.checks.length} Checks`);
   }
 
   const totalChecks = report.checks.length || 1;
@@ -281,9 +283,9 @@ export default function AuditSummaryBar({
   const passPct = (report.pass_count / totalChecks) * 100;
 
   return (
-    <div className="mb-3 hidden lg:flex items-center justify-between gap-4 rounded-2xl border border-[#E2DACB] bg-[#FDFBF7] px-4 py-2.5 shadow-2xs shrink-0">
+    <div className="sticky top-0 z-30 lg:static mb-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 rounded-2xl border border-[#E2DACB] bg-[#FDFBF7]/95 backdrop-blur-xs px-3.5 sm:px-4 py-2.5 shadow-2xs shrink-0">
       {/* Left: Verdict Pill + Plain Counts */}
-      <div className="flex items-center gap-2.5 min-w-0 tabular-nums-ui">
+      <div className="flex items-center gap-2 min-w-0 tabular-nums-ui">
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide shrink-0 ${verdictMeta.badgeCls}`}
         >
@@ -297,7 +299,7 @@ export default function AuditSummaryBar({
 
       {/* Center: Thin Segmented Proportional Bar (Red / Amber / Forest Green) */}
       <div
-        className="flex h-1.5 flex-1 max-w-sm overflow-hidden rounded-full bg-[#EFE8DC]"
+        className="hidden md:flex h-1.5 flex-1 max-w-xs overflow-hidden rounded-full bg-[#EFE8DC]"
         role="progressbar"
         aria-valuenow={report.pass_count}
         aria-valuemin={0}
@@ -327,39 +329,41 @@ export default function AuditSummaryBar({
         )}
       </div>
 
-      {/* Right: Single Primary Action CTA */}
-      <div className="shrink-0">
-        {!isUnlocked ? (
-          <button
-            type="button"
-            disabled={!canUnlockBids}
-            title={!canUnlockBids ? "Ask your Company Owner or Admin to unlock" : undefined}
-            onClick={onUnlockClick}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:opacity-50"
-          >
-            <Lock className="h-3.5 w-3.5 text-[#95D5B2]" />
-            Unlock Audit · ₹299
-          </button>
-        ) : report.fail_count > 0 ? (
-          <button
-            type="button"
-            onClick={onFocusFirstBlocker}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#B93829] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#9B2C2C] transition"
-          >
-            Fix {report.fail_count} Blocker{report.fail_count > 1 ? "s" : ""}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+      {/* Right: Neutral Secondary Button to Toggle Slide-Over Source PDF Drawer */}
+      <button
+        type="button"
+        disabled={!isUnlocked}
+        aria-pressed={pdfDrawerOpen}
+        onClick={onTogglePdfDrawer}
+        title={
+          !isUnlocked
+            ? "Unlock this bid audit first to inspect source PDF pages"
+            : pdfDrawerOpen
+            ? "Close Source PDF drawer"
+            : "Open full-height Source PDF viewer"
+        }
+        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs tabular-nums-ui font-semibold transition shrink-0 ${
+          !isUnlocked
+            ? "border-[#E2DACB] bg-[#FAF7F0] text-[#8C877C] cursor-not-allowed"
+            : pdfDrawerOpen
+            ? "border-[#1B4332] bg-[#EBF5EF] text-[#1B4332]"
+            : "border-[#D7CEBC] bg-[#FAF7F0] text-[#2C2E2B] hover:border-[#1B4332]/60 hover:text-[#111312]"
+        }`}
+      >
+        {pdfDrawerOpen ? (
+          <>
+            <PanelRightClose className="h-3.5 w-3.5" />
+            <span>Close PDF</span>
+          </>
         ) : (
-          <button
-            type="button"
-            onClick={onOpenPacketBuilder}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
-          >
-            <PackageCheck className="h-3.5 w-3.5" />
-            Assemble Free Packet
-          </button>
+          <>
+            <FileText className="h-3.5 w-3.5 text-[#5A574F]" />
+            <span>
+              Source PDF · {tender.total_pages} pp
+            </span>
+          </>
         )}
-      </div>
+      </button>
     </div>
   );
 }

@@ -68,4 +68,18 @@ test("audit copy hygiene: cleanClauseRef strips page & ATC duplicates, and empty
     assert.ok(c.requirement_summary && c.requirement_summary.length > 0, `${c.rule_id} missing requirement_summary`);
     assert.ok(c.vault_summary && c.vault_summary.length > 0, `${c.rule_id} missing vault_summary`);
   }
+
+  const mismatchedDocs = INITIAL_VAULT_DOCS.map((d) =>
+    d.doc_type === "gst" ? { ...d, extracted_gstin: "29AABCT1332L1Z5" } : d
+  );
+  const mr = audit({ company: { pan: "AABCS4821K", gstin: "29AABCS4821K1Z5" }, docs: mismatchedDocs });
+  const idCheck = mr.checks.find((c) => c.rule_id === "RULE_IDENTITY_PAN_GST");
+  assert.equal(idCheck?.status, "FAIL_FATAL");
+  assert.deepEqual(idCheck?.mismatch_pair, {
+    leftLabel: "PAN",
+    leftValue: "AABCS4821K",
+    operator: "≠",
+    rightLabel: "GSTIN PAN",
+    rightValue: "AABCT1332L",
+  });
 });
