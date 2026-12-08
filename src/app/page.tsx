@@ -1056,6 +1056,7 @@ export default function GemReadyPage() {
                   onOpenPacketBuilder={() => switchTab("packet")}
                   isUnlocked={isActiveBidUnlocked}
                   onUnlockBid={handleUnlockBid}
+                  company={company}
                 />
               </div>
 

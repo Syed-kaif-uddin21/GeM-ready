@@ -134,6 +134,10 @@ export interface TenderSpec {
   past_order_pct?: { single: number; two: number | null; three: number | null; page: number };
   /** Where the packet order came from: the bid's own list, GeM's document list, or a standard order. */
   packet_order_source?: "bid" | "gem_list" | "standard";
+  /** The date printed on the bid ("Dated: ..."), YYYY-MM-DD. */
+  bid_date?: string;
+  /** The buyer's ATC checked against the banned-clause list in the bid's own Disclaimer (atcReview.ts). */
+  atc_review?: AtcReview;
   clauses: {
     identity_pan_gst: TenderClauseRef;
     udyam_nic: TenderClauseRef;
@@ -145,6 +149,58 @@ export interface TenderSpec {
     declarations: TenderClauseRef;
     packet_order: TenderClauseRef;
   };
+}
+
+export type AtcFlagKind =
+  | "emd"
+  | "brand"
+  | "physical_docs"
+  | "samples"
+  | "foreign_cert"
+  | "specific_experience"
+  | "external_reference"
+  | "fee"
+  | "against_mse_policy";
+
+/** One numbered item of the banned-clause list in a GeM bid's Disclaimer. */
+export interface AtcBannedItem {
+  n: number;
+  text: string;
+  page: number;
+}
+
+/** A buyer clause that may fall under one of GeM's banned items. */
+export interface AtcFlag {
+  kind: AtcFlagKind;
+  label: string;
+  page: number;
+  quote: string;
+  rule: AtcBannedItem;
+}
+
+export interface AtcReview {
+  disclaimerPage: number;
+  banned: AtcBannedItem[];
+  flags: AtcFlag[];
+  /** GeM's sentence on the Representation window, and its time limit in days if the bid gives one. */
+  representation: { days: number | null; quote: string; page: number } | null;
+  /** A payment term the buyer wrote into the ATC (for example "60 days credit after acceptance"). */
+  paymentTerm?: { days: number; page: number; quote: string };
+  /** Where the buyer's ATC says something different from the bid's own fields (Bid Details). */
+  conflicts?: AtcConflict[];
+  /** The Disclaimer item that bans ATC clauses contradicting the bid details, if this bid lists one. */
+  contravention?: AtcBannedItem;
+}
+
+export type AtcConflictKind = "turnover" | "oem_turnover" | "experience" | "mse_exemption";
+
+/** A bid field and a buyer ATC clause that disagree, e.g. OEM turnover ₹100 lakh vs ₹100 crore. */
+export interface AtcConflict {
+  kind: AtcConflictKind;
+  label: string;
+  bidField: { label: string; value: string; page: number };
+  atc: { value: string; page: number; quote: string };
+  note: string;
 }
 
 export interface AuditCheckResult {

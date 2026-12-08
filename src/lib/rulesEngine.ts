@@ -7,6 +7,7 @@ import type {
   VaultDocument,
 } from "./types";
 import { gstinCheckDigitOk } from "./docExtractor.ts";
+import { representationDeadline } from "./atcReview.ts";
 
 /** Today in India (IST), as YYYY-MM-DD. */
 export function todayISO(now: Date = new Date()): string {
@@ -248,6 +249,10 @@ export function runDeterministicAudit(
   const turnoverUnknown = unknown.has("min_turnover_lakhs");
   const mseExempt = Boolean(tender.mse_exempt_turnover_experience) && Boolean(docByType.get("udyam"));
   const noTurnoverAsked = !turnoverUnknown && tender.min_turnover_lakhs === 0;
+  // The ATC may take the exemption back or set its own turnover rule. A court applied the tender's own
+  // clause over the "MSE relaxation: Yes" field (Canwork Amenities v. UoI, Rajasthan HC, 16 Sep 2026),
+  // so the exemption alone no longer gives a PASS.
+  const mseConflict = tender.atc_review?.conflicts?.find((c) => c.kind === "mse_exemption");
 
   checks.push({
     rule_id: "RULE_TURNOVER_MATH",
@@ -269,7 +274,16 @@ export function runDeterministicAudit(
     explanation_hi: turnoverPass
       ? `3-वर्ष का औसत टर्नओवर (₹${company.avg_turnover_lakhs.toFixed(2)} लाख) आवश्यक ₹${effectiveMinTurnover.toFixed(2)} लाख की सीमा को पूरा करता है।`
       : `3-वर्ष का औसत टर्नओवर (₹${company.avg_turnover_lakhs.toFixed(2)} लाख) आवश्यक ₹${effectiveMinTurnover.toFixed(2)} लाख से कम है।`,
-    ...(mseExempt
+    ...(mseExempt && mseConflict
+      ? {
+          status: "VERIFY" as const,
+          explanation_en: `The bid details exempt MSEs from turnover and experience (p.${mseConflict.bidField.page}), but the buyer's ATC (p.${mseConflict.atc.page}) ${
+            mseConflict.atc.value === "No exemption" ? "says the exemption does not apply" : `sets its own turnover rule (${mseConflict.atc.value})`
+          }. A court has applied the tender's own clause over this field (Canwork Amenities v. Union of India, Rajasthan HC, 16 Sep 2026). Your 3-year average is ₹${company.avg_turnover_lakhs.toFixed(2)}L. Ask the buyer which applies before you bid.`,
+          explanation_kn: `ಬಿಡ್ ವಿವರಗಳು MSE ಗಳಿಗೆ ವಹಿವಾಟು ಮತ್ತು ಅನುಭವದಿಂದ ವಿನಾಯಿತಿ ನೀಡುತ್ತವೆ (ಪುಟ ${mseConflict.bidField.page}), ಆದರೆ ಖರೀದಿದಾರರ ATC (ಪುಟ ${mseConflict.atc.page}) ಬೇರೆ ಹೇಳುತ್ತದೆ. ನ್ಯಾಯಾಲಯವು ಟೆಂಡರ್‌ನ ಸ್ವಂತ ಷರತ್ತನ್ನು ಅನ್ವಯಿಸಿದೆ (Canwork, ರಾಜಸ್ಥಾನ ಹೈಕೋರ್ಟ್, 16 Sep 2026). ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ಯಾವುದು ಅನ್ವಯಿಸುತ್ತದೆ ಎಂದು ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.`,
+          explanation_hi: `बिड विवरण MSE को टर्नओवर और अनुभव से छूट देते हैं (पेज ${mseConflict.bidField.page}), लेकिन खरीदार का ATC (पेज ${mseConflict.atc.page}) कुछ और कहता है। एक अदालत ने टेंडर की अपनी शर्त लागू की है (Canwork, राजस्थान हाईकोर्ट, 16 Sep 2026)। बिड करने से पहले खरीदार से पूछें कि कौन सी शर्त लागू होगी।`,
+        }
+      : mseExempt
       ? {
           status: "PASS" as const,
           explanation_en: `The bid grants MSEs an exemption from the turnover and experience criteria (subject to quality and technical specifications). Upload your Udyam certificate with the bid as proof.`,
@@ -572,6 +586,76 @@ export function runDeterministicAudit(
         }
       : {}),
   });
+
+  // RULE 10: Buyer's ATC against the banned-clause list in the bid's own Disclaimer (atcReview.ts).
+  // Only for bids read from a PDF that carries GeM's list; a flag is VERIFY, never a fail.
+  const atc = tender.atc_review;
+  if (atc) {
+    const flags = atc.flags;
+    const first = flags[0];
+    const deadline = representationDeadline(tender.bid_date, atc.representation?.days);
+    const days = atc.representation?.days ?? null;
+    const when = {
+      en: deadline
+        ? ` within ${days} days of the bid date (until ${formatDisplayDate(deadline)})`
+        : atc.representation
+        ? "; this bid gives no time limit, so raise it early"
+        : "",
+      kn: deadline ? ` ${formatDisplayDate(deadline)} ರೊಳಗೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${days} ದಿನ)` : "",
+      hi: deadline ? ` ${formatDisplayDate(deadline)} तक (बिड की तारीख से ${days} दिन)` : "",
+    };
+    const list = flags.map((f) => `${f.label.toLowerCase()} (p.${f.page}, item ${f.rule.n})`).join("; ");
+    checks.push({
+      rule_id: "RULE_ATC_BANNED_CLAUSES",
+      category: "Buyer ATC",
+      title: "Buyer Clauses vs GeM's Banned List",
+      status: flags.length ? "VERIFY" : "PASS",
+      source_page: first ? first.page : atc.disclaimerPage,
+      clause_ref: first ? `Buyer ATC; Disclaimer item ${first.rule.n} (p.${first.rule.page})` : `Disclaimer (p.${atc.disclaimerPage})`,
+      is_atc_override: true,
+      quote: first ? first.quote : atc.banned.map((b) => `${b.n}. ${b.text}`).join(" ").slice(0, 300),
+      deterministic_formula: "any(buyer ATC clause matches a kind of clause banned in this bid's own Disclaimer list)",
+      evaluated_values: `${flags.length} possible match${flags.length === 1 ? "" : "es"} against ${atc.banned.length} banned items (p.${atc.disclaimerPage})`,
+      explanation_en: flags.length
+        ? `${flags.length} buyer clause${flags.length === 1 ? "" : "s"} may fall under GeM's own banned list in this bid's Disclaimer (p.${atc.disclaimerPage}): ${list}. GeM says such clauses can make the bid null and void. You can ask the buyer to change them through the Representation window in your GeM seller dashboard${when.en}. The buyer must reply before opening bids. GeM-Ready drafts the text; you decide whether to send it.`
+        : `None of the buyer's clauses matched the kinds of clause GeM bans in this bid's Disclaimer (${atc.banned.length} items, p.${atc.disclaimerPage}). GeM-Ready checks wording only, so read the ATC yourself.`,
+      explanation_kn: flags.length
+        ? `ಖರೀದಿದಾರರ ${flags.length} ಷರತ್ತು(ಗಳು) ಈ ಬಿಡ್‌ನ Disclaimer (ಪುಟ ${atc.disclaimerPage}) ನಲ್ಲಿ GeM ನಿಷೇಧಿಸಿರುವ ಪಟ್ಟಿಗೆ ಸೇರಬಹುದು. ನಿಮ್ಮ GeM ಸೆಲ್ಲರ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ನ Representation window ಮೂಲಕ${when.kn} ಖರೀದಿದಾರರಿಗೆ ಬದಲಾವಣೆ ಕೇಳಬಹುದು. ಬಿಡ್ ತೆರೆಯುವ ಮೊದಲು ಅವರು ಉತ್ತರಿಸಬೇಕು. ಕಳುಹಿಸುವುದು ನಿಮ್ಮ ನಿರ್ಧಾರ.`
+        : `ಖರೀದಿದಾರರ ಯಾವುದೇ ಷರತ್ತು ಈ ಬಿಡ್‌ನ Disclaimer (ಪುಟ ${atc.disclaimerPage}) ನಲ್ಲಿ GeM ನಿಷೇಧಿಸಿರುವ ಪಟ್ಟಿಗೆ ಹೊಂದಿಕೆಯಾಗಲಿಲ್ಲ. ATC ಯನ್ನು ನೀವೇ ಓದಿ.`,
+      explanation_hi: flags.length
+        ? `खरीदार की ${flags.length} शर्त(ें) इस बिड के Disclaimer (पेज ${atc.disclaimerPage}) में GeM की प्रतिबंधित सूची में आ सकती हैं। अपने GeM सेलर डैशबोर्ड की Representation window से${when.hi} खरीदार से बदलाव माँग सकते हैं। बिड खोलने से पहले खरीदार को जवाब देना होगा। भेजना आपका निर्णय है।`
+        : `खरीदार की कोई भी शर्त इस बिड के Disclaimer (पेज ${atc.disclaimerPage}) में GeM की प्रतिबंधित सूची से मेल नहीं खाई। ATC स्वयं पढ़ें।`,
+    });
+
+    // RULE 11: the bid's own fields vs the buyer's ATC (turnover, OEM turnover, experience, MSE exemption).
+    // A bid field said OEM turnover ₹100 lakh while the ATC said ₹100 crore, and the bidder who did not
+    // object before bidding lost; so a mismatch is raised while the representation window is open.
+    const conflicts = atc.conflicts ?? [];
+    const c0 = conflicts[0];
+    const cList = conflicts.map((c) => `${c.label}: ${c.bidField.value} in the bid details vs ${c.atc.value} in the ATC (p.${c.atc.page})`).join("; ");
+    const item = atc.contravention ? ` GeM's Disclaimer bans ATC clauses that contradict the bid details (item ${atc.contravention.n}, p.${atc.contravention.page}).` : "";
+    checks.push({
+      rule_id: "RULE_ATC_FIELD_CONFLICTS",
+      category: "Buyer ATC",
+      title: "Bid Details vs Buyer's ATC",
+      status: conflicts.length ? "VERIFY" : "PASS",
+      source_page: c0 ? c0.atc.page : atc.disclaimerPage,
+      clause_ref: c0 ? `Bid Details (p.${c0.bidField.page}); Buyer ATC (p.${c0.atc.page})` : "Bid Details; Buyer ATC",
+      is_atc_override: true,
+      quote: c0 ? c0.atc.quote : "No turnover, OEM turnover, experience or MSE exemption clause in the ATC differs from the bid details.",
+      deterministic_formula: "bid field value != value the buyer's ATC states (turnover, OEM turnover, experience years, MSE exemption)",
+      evaluated_values: `${conflicts.length} mismatch${conflicts.length === 1 ? "" : "es"}`,
+      explanation_en: conflicts.length
+        ? `The buyer's ATC differs from the bid's own fields: ${cList}.${item} Ask the buyer which requirement applies through the Representation window${when.en}. Once you bid, you may be held to the ATC. GeM-Ready drafts the text; you decide whether to send it.`
+        : "The buyer's ATC states no turnover, OEM turnover or experience figure that differs from the bid details, and does not take back an MSE exemption. GeM-Ready checks wording only, so read the ATC yourself.",
+      explanation_kn: conflicts.length
+        ? `ಖರೀದಿದಾರರ ATC ಬಿಡ್ ವಿವರಗಳಿಗಿಂತ ಭಿನ್ನವಾಗಿದೆ (${conflicts.length}). ಯಾವ ಷರತ್ತು ಅನ್ವಯಿಸುತ್ತದೆ ಎಂದು Representation window ಮೂಲಕ${when.kn} ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ. ಬಿಡ್ ಮಾಡಿದ ನಂತರ ATC ಗೆ ನೀವು ಬದ್ಧರಾಗಬಹುದು. ಕಳುಹಿಸುವುದು ನಿಮ್ಮ ನಿರ್ಧಾರ.`
+        : "ಖರೀದಿದಾರರ ATC ಬಿಡ್ ವಿವರಗಳಿಗಿಂತ ಭಿನ್ನವಾದ ವಹಿವಾಟು ಅಥವಾ ಅನುಭವದ ಅಂಕಿಯನ್ನು ಹೇಳುವುದಿಲ್ಲ. ATC ಯನ್ನು ನೀವೇ ಓದಿ.",
+      explanation_hi: conflicts.length
+        ? `खरीदार का ATC बिड विवरण से अलग है (${conflicts.length})। Representation window से${when.hi} खरीदार से पूछें कि कौन सी शर्त लागू होगी। बिड करने के बाद आपको ATC मानना पड़ सकता है। भेजना आपका निर्णय है।`
+        : "खरीदार का ATC बिड विवरण से अलग कोई टर्नओवर या अनुभव का आँकड़ा नहीं बताता। ATC स्वयं पढ़ें।",
+    });
+  }
 
   const pass_count = checks.filter((c) => c.status === "PASS").length;
   const fail_count = checks.filter((c) => c.status === "FAIL_FATAL").length;
