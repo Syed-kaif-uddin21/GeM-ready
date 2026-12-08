@@ -6,7 +6,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import * as P from "../src/lib/server/pg.ts";
 import { INITIAL_COMPANY, INITIAL_VAULT_DOCS, SAMPLE_TENDERS } from "../src/lib/mockData.ts";
-import { sampleOrder } from "../src/lib/paymentGuard.ts";
+
+// An order as the removed payment screen saved it (made up). The database still keeps orders saved before then.
+const storedOrder = {
+  id: "o1", contract: "GEMC-SAMPLE-0097", invoice: "INV-0418", item: "400 CNC-machined brackets", amountInr: 1240000,
+  orderedOn: "2026-09-02", deliveredOn: "2026-09-29", cracOn: "2026-10-07", invoiceOn: "2026-10-08", agreedDays: 45,
+  buyer: "cpse", buyerName: "Sample Central PSU (made up)", big: true, done: [], bankRateOverride: null, sample: false,
+};
 
 let pg, server, sql;
 const WS = "11111111-2222-3333-4444-555555555555";
@@ -17,7 +23,7 @@ const state = (over = {}) => ({
   uploadedTenders: [SAMPLE_TENDERS[0]],
   generatedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
   selectedTenderId: SAMPLE_TENDERS[0].id,
-  orders: [{ ...sampleOrder(new Date(2026, 11, 6)), id: "o1", sample: false }],
+  orders: [storedOrder],
   savedAt: "2026-12-06T10:00:00.000Z",
   ...over,
 });

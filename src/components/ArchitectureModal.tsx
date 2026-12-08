@@ -47,7 +47,7 @@ export default function ArchitectureModal({
     {
       icon: <CreditCard className="h-4 w-4 text-[#1B4332]" />,
       title: "5. Not built yet",
-      desc: "OCR for scanned bids and photos, accounts and sync across devices, payments (the plan prices shown are not charged), and the after-win payment guard (CRAC and MSMED 45-day clocks), which so far lives in the team's separate GeM-Ready v3 prototype.",
+      desc: "OCR for scanned bids and photos, accounts and sync across devices, and payments (the plan prices shown are not charged).",
     },
   ];
 

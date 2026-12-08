@@ -18,7 +18,6 @@ import {
   ChevronDown,
   Lock,
   RotateCcw,
-  IndianRupee,
   Database,
 } from "lucide-react";
 import {
@@ -56,7 +55,6 @@ import {
   type SyncMode,
 } from "@/lib/sync";
 import type { AuditRun } from "@/lib/server/repo";
-import type { PaymentOrder } from "@/lib/paymentGuard";
 import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
@@ -65,9 +63,8 @@ import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
-import PaymentGuardView from "@/components/PaymentGuardView";
 
-type ActiveTab = "audit" | "vault" | "packet" | "intake" | "payment";
+type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
 const LANG_OPTIONS: { code: Language; label: string }[] = [
   { code: "en", label: "EN" },
@@ -153,8 +150,8 @@ export default function GemReadyPage() {
     Record<string, boolean>
   >({});
 
-  // Orders tracked in the Payment tab
-  const [orders, setOrders] = useState<PaymentOrder[]>([]);
+  // Orders saved by the payment screen (removed 8 Dec 2026): not shown, but saved back unchanged so none are lost
+  const storedOrders = useRef<NonNullable<SavedState["orders"]>>([]);
   // Where records are saved: the app's database, or this browser only
   const [syncMode, setSyncMode] = useState<SyncMode>("checking");
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -166,7 +163,7 @@ export default function GemReadyPage() {
     setVaultDocs(saved.vaultDocs?.length ? saved.vaultDocs : INITIAL_VAULT_DOCS);
     setUploadedTenders(saved.uploadedTenders ?? []);
     setGeneratedTenderIds(saved.generatedTenderIds ?? {});
-    setOrders(saved.orders ?? []);
+    storedOrders.current = saved.orders ?? [];
     const all = [...SAMPLE_TENDERS, ...(saved.uploadedTenders ?? [])];
     if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
       setSelectedTenderId(saved.selectedTenderId);
@@ -179,15 +176,6 @@ export default function GemReadyPage() {
   useEffect(() => {
     const saved = loadState();
     if (saved) {
-      // An order saved by the first Payment tab (one order, its own key) moves into the order list.
-      if (!saved.orders?.length) {
-        try {
-          const legacy = window.localStorage.getItem("gem-ready:payment-order:v1");
-          if (legacy) saved.orders = [{ ...(JSON.parse(legacy) as PaymentOrder), id: "order-legacy", sample: false }];
-        } catch {
-          // ignore a broken legacy record
-        }
-      }
       applySaved(saved);
     }
     setHydrated(true);
@@ -207,7 +195,7 @@ export default function GemReadyPage() {
   useEffect(() => {
     if (!hydrated) return;
     const savedAt = new Date().toISOString();
-    const state = { company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders, savedAt };
+    const state = { company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders: storedOrders.current, savedAt };
     saveState(state);
     if (syncMode !== "database") return;
     if (pushTimer.current) clearTimeout(pushTimer.current);
@@ -217,7 +205,7 @@ export default function GemReadyPage() {
         else setSyncMode("error");
       });
     }, 500);
-  }, [hydrated, syncMode, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId, orders]);
+  }, [hydrated, syncMode, company, vaultDocs, uploadedTenders, generatedTenderIds, selectedTenderId]);
 
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -459,11 +447,11 @@ export default function GemReadyPage() {
   };
 
   const handleResetDemo = async () => {
-    if (!window.confirm("Remove your uploads, orders and edits from this browser and the app's database, and restore the demo data?")) return;
+    if (!window.confirm("Remove your uploads and edits from this browser and the app's database, and restore the demo data?")) return;
     clearState();
     await clearFiles().catch(() => undefined);
     await deleteRemoteWorkspace();
-    setOrders([]);
+    storedOrders.current = [];
     setAuditRuns([]);
     setCompany(INITIAL_COMPANY);
     setVaultDocs(INITIAL_VAULT_DOCS);
@@ -541,12 +529,6 @@ export default function GemReadyPage() {
       label: "Packet",
       tooltip: "Assemble ordered technical bid packet",
       icon: PackageCheck,
-    },
-    {
-      id: "payment",
-      label: "Payment",
-      tooltip: "After you win: payment clocks, interest owed and what to do",
-      icon: IndianRupee,
     },
   ];
 
@@ -893,8 +875,7 @@ export default function GemReadyPage() {
                       {syncMode === "database" ? "Saved to the app's database" : "Saved in this browser only"}
                     </div>
                     <div>
-                      Workspace <span className="tabular-nums-ui">{hydrated ? workspaceId().slice(0, 8) : ""}</span> · {orders.length} order
-                      {orders.length === 1 ? "" : "s"} · {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} read
+                      Workspace <span className="tabular-nums-ui">{hydrated ? workspaceId().slice(0, 8) : ""}</span> · {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} read
                     </div>
                     {syncMode === "database" && (
                       <div>
@@ -1146,18 +1127,6 @@ export default function GemReadyPage() {
               }
               switchTab("audit");
             }}
-          />
-        )}
-
-        {activeTab === "payment" && (
-          <PaymentGuardView
-            company={company}
-            vaultDocs={vaultDocs}
-            tender={activeTender}
-            tenders={[...SAMPLE_TENDERS, ...uploadedTenders]}
-            orders={orders}
-            onChangeOrders={setOrders}
-            lang={lang}
           />
         )}
 

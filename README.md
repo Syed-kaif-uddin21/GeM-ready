@@ -13,11 +13,10 @@ in the app's database: a local SQLite file, or a hosted Postgres such as Supabas
 | Screen | What it really does |
 | --- | --- |
 | **New Bid** | Reads the text of every page of a bid PDF (pdfjs) and finds: bid number, end date, validity, EMD and the "EMD required: No" case, OEM-only EMD exemption and trader exclusions in the buyer's ATC, minimum turnover and MSE relaxation, GeM's MSE experience/turnover exemption, years of experience, past-performance %, value of one similar order, ISO 9001 and its validity window, UDIN, NIC codes, declarations (with annexure letter), packet order and size limit. On GeM's own bilingual bid layout it also reads GeM's "Document required from seller" list, OEM average turnover, ePBG % and months, MSE and Make in India purchase preference, type of bid, and past orders asked as a % of the estimated value. Each value comes with its page and sentence. Anything not found is marked **not found** for you to type in before the audit runs. Nothing is guessed. |
-| **Audit** | Nine fixed rules (not AI): GSTIN check digit and PAN/GSTIN match, Udyam NIC, EMD exemption (FAIL for a reseller when the ATC limits it to OEMs; VERIFY for a reseller even without that clause, citing *Glomet Corp LLP v. Union of India*, Delhi HC, 9 May 2025), turnover with MSE relaxation (and GeM's separate OEM turnover: VERIFY with the question to ask the buyer when you fall short), CA UDIN, experience and past order, certificate valid through bid end **plus** the validity period, declarations, packet size. A value that could not be read gives VERIFY, never a silent PASS. The PDF opens beside the results at the cited page. |
+| **Audit** | Nine fixed rules (not AI): GSTIN check digit and PAN/GSTIN match, Udyam NIC, EMD exemption (FAIL for a reseller when the ATC limits it to OEMs; VERIFY for a reseller even without that clause, citing *Glomet Corp LLP v. Union of India*, Delhi HC, 9 May 2025), turnover with MSE relaxation (and GeM's separate OEM turnover: VERIFY with the question to ask the buyer when you fall short), CA UDIN, experience and past order, certificate valid through bid end **plus** the validity period, declarations, packet size. For a bid read from a PDF, two more rules read the buyer's own clauses (ATC): one flags a clause that matches a kind GeM's Disclaimer in that same bid bans, quoting both with their pages; the other compares the ATC with the bid's own fields (turnover, OEM turnover, experience, an MSE exemption the ATC takes back). For either, it drafts a representation for you to raise yourself in the bid's Representation window. A flag means "check this", not "illegal". A value that could not be read gives VERIFY, never a silent PASS. The PDF opens beside the results at the cited page. |
 | **Vault** | Upload or drop a certificate PDF. Its text is read for type, dates, PAN, GSTIN, Udyam number, UDIN, NIC codes, enterprise type, turnover (average of the yearly figures), order value and buyer. You check every value before saving, with warnings when it differs from your profile. Offline checks: GSTIN check digit, GST state code, PAN holder type. "Add renewal reminder" downloads a calendar file for 30 days before expiry. "Copy CRAC request email" copies a draft for you to send yourself. |
 | **Packet** | Merges your real uploaded files (PDF pages, or photos placed on A4) in the bid's order, with a cover index of page ranges, draft declarations (bid security, non-blacklisting, Make in India with Class-I / Class-II / Non-local worked out from your local-content %), a footer on every page, and the real size against the bid's limit. A missing file gets a marked placeholder page and is listed before you download. |
-| **Payment** | After you win. "If you win this bid" shows what the bid ties up or offers after an award: ePBG % and months (in rupees on your order value), MSE and Make in India purchase preference. Then each order you win is tracked from delivery to payment, in a list showing which are waiting and how much MSMED interest is owed in total. An order can be linked to the bid it was won from, which fills in the item, buyer and bid terms. Add the date you were paid and the clocks stop there; if the payment came after the MSMED limit, the reminder becomes an interest claim. For each order: GeM's 10-day rule from CRAC (Ministry of Finance OM, 3 Jul 2020), the MSMED Act 45-day limit from delivery (s.2(a), s.15), compound interest at 3 × the RBI Bank Rate in force when interest starts (s.16; rate history from Aug 2026), whether you can claim it (micro/small, not a trader, Udyam before the order), and the escalation steps for this buyer type, fastest first: reminder, GeM incident, Form MSME-1, s.43B(h), TReDS, MSME ODR portal. It drafts the reminder and the ODR summary for you to copy and send yourself, and downloads the three deadlines as a calendar file. Every rule links its source. Estimates, not legal advice. |
-| **Storage** | Your profile, certificates, bids read and payment orders are saved in this browser first (localStorage), then copied to the app's database (local SQLite, or hosted Postgres when `DATABASE_URL` is set) half a second after each change. On the next visit the newer copy wins, so clearing the browser does not lose your work. The uploaded PDFs themselves stay in this browser (IndexedDB). The header shows where your work is saved (*Database*, *This browser* or *Not saved*); the account menu shows your workspace and the bids you audited, newest first. *Reset demo data* clears both copies. |
+| **Storage** | Your profile, certificates and bids read are saved in this browser first (localStorage), then copied to the app's database (local SQLite, or hosted Postgres when `DATABASE_URL` is set) half a second after each change. On the next visit the newer copy wins, so clearing the browser does not lose your work. The uploaded PDFs themselves stay in this browser (IndexedDB). The header shows where your work is saved (*Database*, *This browser* or *Not saved*); the account menu shows your workspace and the bids you audited, newest first. *Reset demo data* clears both copies. |
 
 GeM-Ready does **not** set prices, submit bids or sign anything. You review the packet,
 sign the declarations (letterhead or DSC) and upload on GeM yourself. It does not scrape
@@ -28,7 +27,6 @@ the GeM portal.
 - OCR: scanned bids and photos of certificates have no text to read, so you type the details.
 - Accounts. The database has no login yet: a workspace is a random id kept in your browser, so another browser starts a new workspace and sync across devices does not work yet.
 - Payments: the plan prices on the Packet screen are not charged.
-- Payment guard: English only, and the GeM incident's own response timers are not tracked yet.
 
 ## Tested on real bids
 
@@ -64,7 +62,7 @@ The transaction pooler (port 6543) works too; the app turns off prepared stateme
 | `company_profiles` | Legal name, PAN, GSTIN, Udyam, turnover |
 | `vault_documents` | Certificates with type, issue and expiry dates |
 | `tenders` | Bids read from PDFs, with every extracted value and its page |
-| `payment_orders` | Orders won, with contract, buyer, amount, delivery, CRAC and paid dates |
+| `payment_orders` | Orders saved by the payment screen, which was removed on 8 Dec 2026. Kept so no saved order is lost; the app no longer shows them |
 | `audit_runs` | Each audit: bid number, verdict, pass / block / check counts, time |
 
 Schema changes are numbered migrations, applied once at start-up. Deleting a workspace deletes its rows in every table.
@@ -74,7 +72,7 @@ Schema changes are numbered migrations, applied once at start-up. Deleting a wor
 | `GET /api/db` | Is the database on, schema version, row counts |
 | `GET / PUT / DELETE /api/workspace` | Load, save (whole workspace, one transaction) or delete this browser's workspace |
 | `GET / POST /api/audit-runs` | Audit history, newest first |
-| `GET /api/attention?today=YYYY-MM-DD` | Certificates expiring in the next 30 days and unpaid orders with days since CRAC |
+| `GET /api/attention?today=YYYY-MM-DD` | Certificates expiring in the next 30 days (and any unpaid orders saved before the payment screen was removed) |
 
 Every call carries the workspace id in the `x-gem-ready-workspace` header. If the database cannot be reached, the API answers 503 and the app keeps saving in the browser; it tries the database again after 30 seconds. Settings (see `.env.example`):
 
@@ -88,7 +86,7 @@ Every call carries the workspace id in the `x-gem-ready-workspace` header. If th
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # PDF reader (samples and real GeM layout), certificate reader, rules, payment guard, database (SQLite, and Postgres through PGlite)
+npm test         # PDF reader (samples and real GeM layout), certificate reader, rules, ATC check, database (SQLite, and Postgres through PGlite)
 npm run lint     # type check
 npm run build
 npm run db:connect   # optional: connect a hosted Postgres (Supabase) instead of the local SQLite file

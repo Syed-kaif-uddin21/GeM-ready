@@ -4,7 +4,13 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import * as R from "../src/lib/server/repo.ts";
 import { INITIAL_COMPANY, INITIAL_VAULT_DOCS, SAMPLE_TENDERS } from "../src/lib/mockData.ts";
-import { sampleOrder, newOrder, evaluateOrder } from "../src/lib/paymentGuard.ts";
+
+// An order as the removed payment screen saved it (made up). The database still keeps orders saved before then.
+const storedOrder = {
+  id: "o1", contract: "GEMC-SAMPLE-0097", invoice: "INV-0418", item: "400 CNC-machined brackets", amountInr: 1240000,
+  orderedOn: "2026-09-02", deliveredOn: "2026-09-29", cracOn: "2026-10-07", invoiceOn: "2026-10-08", agreedDays: 45,
+  buyer: "cpse", buyerName: "Sample Central PSU (made up)", big: true, done: [], bankRateOverride: null, sample: false,
+};
 
 const fresh = () => {
   const db = new DatabaseSync(":memory:");
@@ -18,7 +24,7 @@ const state = (over = {}) => ({
   uploadedTenders: [SAMPLE_TENDERS[0]],
   generatedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
   selectedTenderId: SAMPLE_TENDERS[0].id,
-  orders: [{ ...sampleOrder(new Date(2026, 11, 6)), id: "o1", sample: false }],
+  orders: [storedOrder],
   savedAt: "2026-12-06T10:00:00.000Z",
   ...over,
 });
@@ -101,44 +107,6 @@ test("workspace ids: a UUID passes, anything else is refused", () => {
   assert.equal(R.isWorkspaceId("short"), false);
   assert.equal(R.isWorkspaceId("../../etc/passwd"), false);
   assert.equal(R.isWorkspaceId(null), false);
-});
-
-// Orders: paid date and new orders
-
-const seller = { size: "small", activity: "manufacturer", udyamRegisteredOn: "2022-05-14", udyamNumber: "UDYAM-KR-03-0048192", name: "Demo Seller" };
-
-test("orders: a paid date stops both clocks, and the interest owed up to that day stays claimable", () => {
-  const today = new Date(2026, 11, 6);
-  const o = sampleOrder(today); // CRAC 60 days ago, delivered 8 days before CRAC, 45 days agreed
-  const crac = new Date(2026, 9, 7);
-  const paidOn = new Date(crac); paidOn.setDate(paidOn.getDate() + 50);
-  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const r = evaluateOrder({ ...o, paidOn: iso(paidOn) }, seller, today);
-  assert.equal(r.sinceCrac, 50);
-  assert.equal(r.msmed.late, 13, "58 days since delivery at payment, 45-day limit");
-  assert.match(r.headline, /^Paid on/);
-  assert.match(r.reminder, /Interest on delayed payment/);
-  const unpaid = evaluateOrder(o, seller, today);
-  assert.ok(unpaid.msmed.interest > r.msmed.interest);
-});
-
-test("orders: paid on time leaves nothing to chase", () => {
-  const today = new Date(2026, 11, 6);
-  const o = { ...sampleOrder(today), paidOn: sampleOrder(today).cracOn };
-  const r = evaluateOrder(o, seller, today);
-  assert.equal(r.gem.late, 0);
-  assert.equal(r.ladder.steps.length, 0);
-  assert.match(r.reminder, /nothing more to ask/);
-});
-
-test("orders: a new order from a bid read from a PDF takes its buyer, item and link", () => {
-  const t = { ...SAMPLE_TENDERS[0], id: "pdf-1", source: "pdf", buyer_name: "Indian Institute Of Technology (iit)", title: "Simultaneous DSC & TGA" };
-  const o = newOrder(new Date(2026, 11, 6), t);
-  assert.equal(o.tenderId, "pdf-1");
-  assert.equal(o.buyerName, "Indian Institute Of Technology (iit)");
-  assert.equal(o.item, "Simultaneous DSC & TGA");
-  assert.match(o.id, /^order-/);
-  assert.notEqual(newOrder(new Date(2026, 11, 6)).id, o.id);
 });
 
 test("a half-filled profile or order still saves (missing fields are stored as NULL), and counts as unpaid", () => {

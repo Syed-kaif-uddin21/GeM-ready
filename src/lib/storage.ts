@@ -15,7 +15,7 @@ export interface SavedState {
   uploadedTenders: TenderSpec[];
   generatedTenderIds: Record<string, boolean>;
   selectedTenderId?: string;
-  /** Orders tracked in the Payment tab. */
+  /** Orders saved by the payment screen (removed 8 Dec 2026), kept unchanged so none are lost. */
   orders?: PaymentOrder[];
   /** ISO time of the last change, so the newer of browser and database wins on load. */
   savedAt?: string;

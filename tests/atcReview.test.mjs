@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { reviewAtc, representationDeadline, representationDraft } from "../src/lib/atcReview.ts";
 import { extractTender, buildTenderSpec } from "../src/lib/tenderExtractor.ts";
 import { runDeterministicAudit } from "../src/lib/rulesEngine.ts";
-import { afterWin, newOrder, msmedDueDays } from "../src/lib/paymentGuard.ts";
 import { INITIAL_COMPANY, INITIAL_VAULT_DOCS } from "../src/lib/mockData.ts";
 
 const H = "बड बड ववरण ववरण";
@@ -160,16 +159,12 @@ test("sample tenders (no PDF) get no ATC check, so their verdicts do not change"
   }
 });
 
-test("after a win: the buyer's ATC payment term replaces GeM's 10 days, and the MSMED cap of 45 days is explained", () => {
+test("the buyer's own payment term in the ATC is read with its page, and a bid without one has none", () => {
   const spec = buildTenderSpec(extractTender(janBid), janBid, { id: "j", fileName: "j.pdf", pdfUrl: "" });
-  const paid = afterWin(spec).find((i) => i.label === "Getting paid");
-  assert.equal(paid.value, "60 days, set by the buyer's ATC (p.2)");
-  assert.match(paid.why, /caps a written term at 45 days from acceptance/);
-  const order = newOrder(new Date(2026, 11, 7), spec);
-  assert.equal(order.agreedDays, 60);
-  assert.equal(msmedDueDays(order.agreedDays), 45);
-  const plain = afterWin(buildTenderSpec(extractTender(sepBid), sepBid, { id: "s", fileName: "s.pdf", pdfUrl: "" })).find((i) => i.label === "Getting paid");
-  assert.equal(plain.value, "10 days from CRAC");
+  assert.equal(spec.atc_review.paymentTerm.days, 60);
+  assert.equal(spec.atc_review.paymentTerm.page, 2);
+  const plain = buildTenderSpec(extractTender(sepBid), sepBid, { id: "s", fileName: "s.pdf", pdfUrl: "" });
+  assert.equal(plain.atc_review?.paymentTerm, undefined);
 });
 
 test("the representation draft quotes each clause and GeM's item, signs as the seller, and never claims it was sent", () => {
