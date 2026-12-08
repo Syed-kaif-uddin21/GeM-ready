@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Lock,
+  X,
 } from "lucide-react";
 import { RuleStatus } from "@/lib/types";
 
@@ -30,12 +31,14 @@ interface PdfViewerPaneProps {
   targetPage: number;
   onPageChange: (page: number) => void;
   activeHighlight?: ActiveHighlight | null;
-  quickBookmarks?: { page: number; label: string; isAtc?: boolean }[];
   mobileDrawerMode?: boolean;
   onCloseDrawer?: () => void;
   tenderLabel?: string;
   isLocked?: boolean;
   onUnlockClick?: () => void;
+  hideInlineBanner?: boolean;
+  darkChrome?: boolean;
+  compactLockOverlay?: boolean;
 }
 
 export default function PdfViewerPane({
@@ -44,12 +47,14 @@ export default function PdfViewerPane({
   targetPage,
   onPageChange,
   activeHighlight,
-  quickBookmarks = [],
   mobileDrawerMode = false,
   onCloseDrawer,
   tenderLabel,
   isLocked = false,
   onUnlockClick,
+  hideInlineBanner = false,
+  darkChrome = false,
+  compactLockOverlay = false,
 }: PdfViewerPaneProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
@@ -211,6 +216,11 @@ export default function PdfViewerPane({
   const highlightMatchesCurrentPage =
     activeHighlight && activeHighlight.page === targetPage;
 
+  // Scroll PDF viewport to top smoothly whenever jumped to a target page
+  useEffect(() => {
+    viewportBoxRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [targetPage]);
+
   const semanticStatus: RuleStatus =
     activeHighlight?.status ??
     (activeHighlight?.isAtcOverride ? "FAIL_FATAL" : "VERIFY");
@@ -251,8 +261,14 @@ export default function PdfViewerPane({
           : "rounded-2xl border border-[#D7CEBC] shadow-xs"
       }`}
     >
-      {/* Light Archival Paper Chrome Toolbar */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#D7CEBC] bg-[#F2ECE1] px-3 sm:px-4 py-2.5 text-[#1E2220]">
+      {/* Top Chrome Toolbar: Dark Obsidian header (matching desktop Audit) or Light Archival header */}
+      <div
+        className={`flex items-center justify-between gap-2 px-3 sm:px-4 py-2 shrink-0 ${
+          !mobileDrawerMode && darkChrome
+            ? "border-b border-white/10 bg-[#202422] text-[#FAF7F0]"
+            : "border-b border-[#D7CEBC] bg-[#F2ECE1] text-[#1E2220]"
+        }`}
+      >
         {mobileDrawerMode && onCloseDrawer ? (
           <>
             <button
@@ -261,7 +277,7 @@ export default function PdfViewerPane({
               className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1 text-xs font-semibold text-[#1E2220] hover:border-[#1B4332] transition shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Checklist
+              Back to Audit
             </button>
             <div className="min-w-0 text-center">
               <div className="truncate text-[11px] font-medium text-[#5A574F]">
@@ -274,13 +290,21 @@ export default function PdfViewerPane({
           </>
         ) : (
           <div className="flex items-center gap-2 min-w-0">
-            <FileText className="h-4 w-4 text-[#5A574F] shrink-0" />
-            <span className="text-xs font-semibold tracking-wide text-[#1E2220] truncate">
-              Source Document
+            <FileText
+              className={`h-4 w-4 shrink-0 ${
+                darkChrome ? "text-[#95D5B2]" : "text-[#5A574F]"
+              }`}
+            />
+            <span className="text-xs font-semibold tracking-wide truncate">
+              {tenderLabel ?? "Bid Document"}
             </span>
             {numPages > 0 && (
-              <span className="rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-2 py-0.5 text-[11px] tabular-nums-ui font-medium text-[#5A574F]">
-                {numPages} pp
+              <span
+                className={`text-[11px] tabular-nums-ui font-medium shrink-0 ${
+                  darkChrome ? "text-[#B8B2A6]" : "text-[#5A574F]"
+                }`}
+              >
+                · {numPages} pp
               </span>
             )}
           </div>
@@ -294,7 +318,11 @@ export default function PdfViewerPane({
                 type="button"
                 onClick={() => onPageChange(Math.max(1, targetPage - 1))}
                 disabled={targetPage <= 1 || loadingDoc}
-                className="rounded-lg p-1.5 text-[#5A574F] hover:bg-[#E4DCCD] hover:text-[#111312] disabled:opacity-35 transition"
+                className={`rounded-lg p-1.5 disabled:opacity-35 transition ${
+                  darkChrome
+                    ? "text-[#D4CBB9] hover:bg-white/10 hover:text-white"
+                    : "text-[#5A574F] hover:bg-[#E4DCCD] hover:text-[#111312]"
+                }`}
                 aria-label="Previous page"
                 title="Previous page"
               >
@@ -310,10 +338,18 @@ export default function PdfViewerPane({
                   inputMode="numeric"
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-10 rounded-lg border border-[#D7CEBC] bg-[#FDFBF7] px-1.5 py-0.5 text-center text-xs tabular-nums-ui font-semibold text-[#111312] focus:border-[#1B4332]"
+                  className={`w-10 rounded-lg border px-1.5 py-0.5 text-center text-xs tabular-nums-ui font-semibold ${
+                    darkChrome
+                      ? "border-white/15 bg-white/10 text-[#FAF7F0] focus:border-[#95D5B2]"
+                      : "border-[#D7CEBC] bg-[#FDFBF7] text-[#111312] focus:border-[#1B4332]"
+                  }`}
                   aria-label="Page number"
                 />
-                <span className="text-xs tabular-nums-ui text-[#5A574F]">
+                <span
+                  className={`text-xs tabular-nums-ui ${
+                    darkChrome ? "text-[#B8B2A6]" : "text-[#5A574F]"
+                  }`}
+                >
                   / {numPages || "--"}
                 </span>
               </form>
@@ -324,18 +360,32 @@ export default function PdfViewerPane({
                   onPageChange(Math.min(numPages || 1, targetPage + 1))
                 }
                 disabled={targetPage >= numPages || loadingDoc}
-                className="rounded-lg p-1.5 text-[#5A574F] hover:bg-[#E4DCCD] hover:text-[#111312] disabled:opacity-35 transition"
+                className={`rounded-lg p-1.5 disabled:opacity-35 transition ${
+                  darkChrome
+                    ? "text-[#D4CBB9] hover:bg-white/10 hover:text-white"
+                    : "text-[#5A574F] hover:bg-[#E4DCCD] hover:text-[#111312]"
+                }`}
                 aria-label="Next page"
                 title="Next page"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
 
-              <div className="mx-1 h-4 w-px bg-[#D7CEBC]" />
+              <div
+                className={`mx-1 h-4 w-px ${
+                  darkChrome ? "bg-white/15" : "bg-[#D7CEBC]"
+                }`}
+              />
             </>
           )}
 
-          <div className="flex items-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-1 py-0.5">
+          <div
+            className={`flex items-center rounded-full border px-1 py-0.5 ${
+              !mobileDrawerMode && darkChrome
+                ? "border-white/15 bg-white/8"
+                : "border-[#D7CEBC] bg-[#FDFBF7]"
+            }`}
+          >
             <button
               type="button"
               onClick={() =>
@@ -343,13 +393,21 @@ export default function PdfViewerPane({
                   Math.max(0.7, Number((s - 0.15).toFixed(2)))
                 )
               }
-              className="rounded-full p-1 text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
+              className={`rounded-full p-1 transition ${
+                !mobileDrawerMode && darkChrome
+                  ? "text-[#D4CBB9] hover:bg-white/10 hover:text-white"
+                  : "text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312]"
+              }`}
               aria-label="Zoom out"
               title="Zoom out"
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[40px] text-center text-[11px] tabular-nums-ui font-medium text-[#1E2220]">
+            <span
+              className={`min-w-[40px] text-center text-[11px] tabular-nums-ui font-medium ${
+                !mobileDrawerMode && darkChrome ? "text-[#FAF7F0]" : "text-[#1E2220]"
+              }`}
+            >
               {Math.round(zoomMultiplier * 100)}%
             </span>
             <button
@@ -359,53 +417,40 @@ export default function PdfViewerPane({
                   Math.min(1.8, Number((s + 0.15).toFixed(2)))
                 )
               }
-              className="rounded-full p-1 text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
+              className={`rounded-full p-1 transition ${
+                !mobileDrawerMode && darkChrome
+                  ? "text-[#D4CBB9] hover:bg-white/10 hover:text-white"
+                  : "text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312]"
+              }`}
               aria-label="Zoom in"
               title="Zoom in"
             >
               <ZoomIn className="h-3.5 w-3.5" />
             </button>
           </div>
+
+          {onCloseDrawer && (
+            <button
+              type="button"
+              onClick={onCloseDrawer}
+              aria-label="Close Source PDF viewer"
+              title="Close Source PDF (Esc)"
+              className={`ml-1 inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                !mobileDrawerMode && darkChrome
+                  ? "border border-white/15 bg-white/8 text-[#FAF7F0] hover:bg-white/20"
+                  : "border border-[#D7CEBC] bg-[#FDFBF7] text-[#111312] hover:bg-[#E4DCCD]"
+              }`}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Key Clause Bookmarks */}
-      {quickBookmarks.length > 0 && (
-        <div
-          className={`flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2 ${
-            isLocked ? "opacity-50 pointer-events-none select-none" : ""
-          }`}
-        >
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] shrink-0 mr-1">
-            Clauses:
-          </span>
-          {quickBookmarks.map((bm) => {
-            const active = bm.page === targetPage;
-            return (
-              <button
-                key={bm.page + bm.label}
-                type="button"
-                disabled={isLocked}
-                onClick={() => onPageChange(bm.page)}
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] tabular-nums-ui font-semibold transition ${
-                  active
-                    ? bm.isAtc
-                      ? "bg-[#B93829] text-white"
-                      : "bg-[#1B4332] text-[#FAF7F0]"
-                    : bm.isAtc
-                    ? "border border-[#F0D19B] bg-[#FEF6E7] text-[#B45309] hover:bg-[#FDEBC8]"
-                    : "border border-[#E2DACB] bg-[#FDFBF7] text-[#2C2E2B] hover:border-[#1B4332]/40"
-                }`}
-              >
-                p.{bm.page} · {bm.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* Compact Canvas Viewport (duplicate CLAUSES chip bar removed to maximize reading space) */}
 
-      {/* Semantic Linked Clause Highlight Banner (hidden when locked) */}
-      {!isLocked && highlightMatchesCurrentPage && activeHighlight && (
+      {/* Semantic Linked Clause Highlight Banner (hidden when compact desktop inspector displays it above) */}
+      {!isLocked && !hideInlineBanner && highlightMatchesCurrentPage && activeHighlight && (
         <div className="px-3 pt-3">
           <div
             className={`rounded-xl border border-l-[3px] ${semanticAccent.cardBorder} ${semanticAccent.borderLeft} ${semanticAccent.bg} px-3.5 py-2.5 text-xs shadow-2xs`}
@@ -472,27 +517,34 @@ export default function PdfViewerPane({
 
         {isLocked && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#EFE8DC]/45 backdrop-blur-[2px] p-4">
-            <div className="max-w-xs rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-5 text-center shadow-xl space-y-2.5">
-              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#EFE8DC] text-[#1B4332]">
-                <Lock className="h-4 w-4" />
+            {compactLockOverlay ? (
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-4 py-2 text-xs font-semibold text-[#111312] shadow-lg">
+                <Lock className="h-3.5 w-3.5 text-[#1B4332]" />
+                Source pages unlocked upon audit payment
               </div>
-              <div className="font-display text-base font-semibold text-[#111312]">
-                Source Pages Locked
+            ) : (
+              <div className="max-w-xs rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-5 text-center shadow-xl space-y-2.5">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#EFE8DC] text-[#1B4332]">
+                  <Lock className="h-4 w-4" />
+                </div>
+                <div className="font-display text-base font-semibold text-[#111312]">
+                  Source Pages Locked
+                </div>
+                <p className="text-xs leading-relaxed text-[#5A574F]">
+                  Unlock this bid audit to inspect extracted clause pages and
+                  linked ATC highlights.
+                </p>
+                {onUnlockClick && (
+                  <button
+                    type="button"
+                    onClick={onUnlockClick}
+                    className="inline-flex min-h-[38px] items-center justify-center rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
+                  >
+                    Unlock Bid Audit · ₹299
+                  </button>
+                )}
               </div>
-              <p className="text-xs leading-relaxed text-[#5A574F]">
-                Unlock this bid audit to inspect extracted clause pages and
-                linked ATC highlights.
-              </p>
-              {onUnlockClick && (
-                <button
-                  type="button"
-                  onClick={onUnlockClick}
-                  className="inline-flex min-h-[38px] items-center justify-center rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
-                >
-                  Unlock Bid Audit · ₹299
-                </button>
-              )}
-            </div>
+            )}
           </div>
         )}
       </div>

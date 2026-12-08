@@ -23,18 +23,40 @@ const state = (over = {}) => ({
   vaultDocs: INITIAL_VAULT_DOCS,
   uploadedTenders: [SAMPLE_TENDERS[0]],
   generatedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  unlockedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  proUnlocked: false,
   selectedTenderId: SAMPLE_TENDERS[0].id,
   orders: [storedOrder],
   savedAt: "2026-12-06T10:00:00.000Z",
   ...over,
 });
 
-test("migrations: schema version 1, and running them again changes nothing", () => {
+test("migrations: schema version matches and running them again changes nothing", () => {
   const db = new DatabaseSync(":memory:");
   assert.equal(R.migrate(db), R.SCHEMA_VERSION);
   assert.equal(R.migrate(db), R.SCHEMA_VERSION);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
-  for (const t of ["audit_runs", "company_profiles", "meta", "payment_orders", "tenders", "vault_documents", "workspaces"]) assert.ok(tables.includes(t), t);
+  for (const t of [
+    "audit_runs",
+    "bid_unlocks",
+    "companies",
+    "company_invitations",
+    "company_memberships",
+    "company_profiles",
+    "meta",
+    "payment_orders",
+    "rbi_bank_rates",
+    "reference_tenders",
+    "regulatory_sources",
+    "security_audit_logs",
+    "seed_defaults",
+    "tenders",
+    "user_profiles",
+    "vault_documents",
+    "workspaces",
+  ]) {
+    assert.ok(tables.includes(t), t);
+  }
 });
 
 test("save then load gives back the same workspace", () => {
@@ -47,9 +69,12 @@ test("save then load gives back the same workspace", () => {
   assert.deepEqual(back.uploadedTenders.map((t) => t.id), [SAMPLE_TENDERS[0].id]);
   assert.deepEqual(back.orders, s.orders);
   assert.deepEqual(back.generatedTenderIds, s.generatedTenderIds);
+  assert.deepEqual(back.unlockedTenderIds, s.unlockedTenderIds);
+  assert.equal(back.proUnlocked, s.proUnlocked);
   assert.equal(back.selectedTenderId, s.selectedTenderId);
   assert.equal(back.savedAt, s.savedAt);
   assert.equal(R.counts(db).vault_documents, INITIAL_VAULT_DOCS.length);
+  assert.equal(R.counts(db).bid_unlocks, 1);
 });
 
 test("saving again replaces: a removed order or certificate is deleted", () => {

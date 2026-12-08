@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import * as P from "../src/lib/server/pg.ts";
+import * as AuthRepo from "../src/lib/server/authRepo.ts";
 import { INITIAL_COMPANY, INITIAL_VAULT_DOCS, SAMPLE_TENDERS } from "../src/lib/mockData.ts";
 
 // An order as the removed payment screen saved it (made up). The database still keeps orders saved before then.
@@ -22,6 +23,8 @@ const state = (over = {}) => ({
   vaultDocs: INITIAL_VAULT_DOCS,
   uploadedTenders: [SAMPLE_TENDERS[0]],
   generatedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  unlockedTenderIds: { [SAMPLE_TENDERS[0].id]: true },
+  proUnlocked: false,
   selectedTenderId: SAMPLE_TENDERS[0].id,
   orders: [storedOrder],
   savedAt: "2026-12-06T10:00:00.000Z",
@@ -44,14 +47,32 @@ after(async () => {
   await pg?.close();
 });
 
-test("pg: migrations make schema version 1 in gem_ready, and running them again changes nothing", async () => {
+test("pg: migrations create gem_ready schema tables with RLS, and running them again changes nothing", async () => {
   assert.equal(await P.migratePg(sql), P.PG_SCHEMA_VERSION);
   assert.equal(await P.migratePg(sql), P.PG_SCHEMA_VERSION);
   const tables = (await sql`select table_name from information_schema.tables where table_schema = 'gem_ready' order by 1`).map((r) => r.table_name);
-  assert.deepEqual(tables, ["audit_runs", "company_profiles", "meta", "payment_orders", "tenders", "vault_documents", "workspaces"]);
+  assert.deepEqual(tables, [
+    "audit_runs",
+    "bid_unlocks",
+    "companies",
+    "company_invitations",
+    "company_memberships",
+    "company_profiles",
+    "meta",
+    "payment_orders",
+    "rbi_bank_rates",
+    "reference_tenders",
+    "regulatory_sources",
+    "security_audit_logs",
+    "seed_defaults",
+    "tenders",
+    "user_profiles",
+    "vault_documents",
+    "workspaces",
+  ]);
   const noRls = await sql`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
-                          where n.nspname = 'gem_ready' and c.relkind = 'r' and relname <> 'meta' and not c.relrowsecurity`;
-  assert.deepEqual([...noRls], [], "row level security is on for every data table");
+                          where n.nspname = 'gem_ready' and c.relkind = 'r' and not c.relrowsecurity`;
+  assert.deepEqual([...noRls], [], "row level security is on for every table including meta");
 });
 
 test("pg: save then load gives back the same workspace, in the same order", async () => {
@@ -64,9 +85,12 @@ test("pg: save then load gives back the same workspace, in the same order", asyn
   assert.deepEqual(back.uploadedTenders.map((t) => t.id), [SAMPLE_TENDERS[0].id]);
   assert.deepEqual(back.orders, JSON.parse(JSON.stringify(s.orders)));
   assert.deepEqual(back.generatedTenderIds, s.generatedTenderIds);
+  assert.deepEqual(back.unlockedTenderIds, s.unlockedTenderIds);
+  assert.equal(back.proUnlocked, s.proUnlocked);
   assert.equal(back.selectedTenderId, s.selectedTenderId);
   assert.equal(back.savedAt, s.savedAt);
   assert.equal((await P.countsPg(sql)).vault_documents, INITIAL_VAULT_DOCS.length);
+  assert.equal((await P.countsPg(sql)).bid_unlocks, 1);
   const kinds = await sql`select distinct jsonb_typeof(data) as k from gem_ready.payment_orders
                           union select distinct jsonb_typeof(data) from gem_ready.company_profiles`;
   assert.deepEqual(kinds.map((r) => r.k), ["object"], "records are stored as JSON objects, not as quoted strings");
@@ -167,4 +191,121 @@ test("pg: connection errors have the password, user name and a mangled host take
   const out = P.scrubSecrets("getaddrinfo EAI_FAIL word99@aws-0-ap-south-1.pooler.supabase.com", mangled);
   assert.ok(!out.includes("word99"), out);
   assert.equal(P.scrubSecrets(`could not parse ${good}`, good), "could not parse postgresql://***");
+});
+
+test("pg: vault seed, storage metadata columns, and single-doc delete", async () => {
+  const seeded = await P.seedVaultDocsPg(sql, OTHER, INITIAL_COMPANY, INITIAL_VAULT_DOCS);
+  assert.equal(seeded.length, INITIAL_VAULT_DOCS.length);
+  const withBucket = seeded.map((d) => ({
+    ...d,
+    storage_bucket: "gem-vault",
+    storage_path: `samples/${d.file_name}`,
+    storage_url: `/api/vault/files?bucket=gem-vault&path=${encodeURIComponent(`samples/${d.file_name}`)}`,
+    extracted_text: "Sample extracted text",
+  }));
+  await P.saveWorkspacePg(sql, OTHER, {
+    company: INITIAL_COMPANY,
+    vaultDocs: withBucket,
+    uploadedTenders: [],
+    generatedTenderIds: {},
+    orders: [],
+    savedAt: "2026-12-08T00:00:00.000Z",
+  });
+  const rows = await sql`select storage_bucket, storage_path, extracted_text from gem_ready.vault_documents where workspace_id = ${OTHER} order by position`;
+  assert.equal(rows[0].storage_bucket, "gem-vault");
+  assert.match(rows[0].storage_path, /^samples\//);
+  assert.equal(rows[0].extracted_text, "Sample extracted text");
+  const removed = await P.deleteVaultDocPg(sql, OTHER, withBucket[0].id);
+  assert.equal(removed?.id, withBucket[0].id);
+  const remaining = await P.listVaultDocsPg(sql, OTHER);
+  assert.equal(remaining.length, withBucket.length - 1);
+});
+
+test("pg: company onboarding, last-owner trigger guard, and cryptographic email-bound invites", async () => {
+  const ownerId = "10000000-0000-4000-8000-000000000001";
+  const subuserId = "10000000-0000-4000-8000-000000000002";
+  const attackerId = "10000000-0000-4000-8000-000000000003";
+
+  const { companyId, workspaceId } = await AuthRepo.createCompanyWithOwnerPg(sql, {
+    userId: ownerId,
+    email: "owner@srilakshmi.in",
+    fullName: "Raghavendra Rao",
+    legalName: "Sri Lakshmi Precision Engineering Pvt. Ltd.",
+    pan: "AABCS4821K",
+    gstin: "29AABCS4821K1Z5",
+    udyamNumber: "UDYAM-KR-03-0048192",
+    sellerType: "manufacturer",
+    signatoryName: "Raghavendra Rao K.",
+  });
+  assert.ok(workspaceId);
+
+  const memberships = await AuthRepo.getUserMembershipsPg(sql, ownerId);
+  assert.equal(memberships.length, 1);
+  assert.equal(memberships[0].role, "owner");
+
+  // Trigger must prevent demoting or deleting the sole active owner
+  await assert.rejects(
+    AuthRepo.updateMemberPg(sql, {
+      companyId,
+      actorUserId: ownerId,
+      targetUserId: ownerId,
+      role: "admin",
+      status: "active",
+      customPermissions: {},
+    }),
+    /last active company owner/
+  );
+  await assert.rejects(
+    AuthRepo.removeMemberPg(sql, { companyId, actorUserId: ownerId, targetUserId: ownerId }),
+    /last active company owner/
+  );
+
+  // Create subuser invite (plaintext token hashed in DB)
+  const inv = await AuthRepo.createInvitationPg(sql, {
+    companyId,
+    actorUserId: ownerId,
+    inviteeEmail: "ca@srilakshmi.in",
+    role: "finance_guard",
+    jobTitle: "Chartered Accountant",
+    customPermissions: { can_unlock_bids: true },
+  });
+  const storedHashRows = await sql`select token_hash from gem_ready.company_invitations where id = ${inv.invitationId}::uuid`;
+  assert.notEqual(storedHashRows[0].token_hash, inv.rawToken);
+  assert.equal(storedHashRows[0].token_hash, AuthRepo.hashInviteToken(inv.rawToken));
+
+  // Wrong user email cannot hijack another user's invite token
+  await assert.rejects(
+    AuthRepo.acceptInvitationPg(sql, {
+      rawToken: inv.rawToken,
+      userId: attackerId,
+      userEmail: "attacker@evil.com",
+    }),
+    /does not match/
+  );
+
+  // Intended user accepts cleanly and second reuse fails
+  const accepted = await AuthRepo.acceptInvitationPg(sql, {
+    rawToken: inv.rawToken,
+    userId: subuserId,
+    userEmail: "CA@srilakshmi.in",
+    fullName: "Meera CA",
+  });
+  assert.equal(accepted?.companyId, companyId);
+  assert.equal(accepted?.role, "finance_guard");
+
+  const reused = await AuthRepo.acceptInvitationPg(sql, {
+    rawToken: inv.rawToken,
+    userId: subuserId,
+    userEmail: "ca@srilakshmi.in",
+  });
+  assert.equal(reused, null, "single-use token cannot be replayed");
+
+  const team = await AuthRepo.listCompanyTeamPg(sql, companyId);
+  assert.equal(team.members.length, 2);
+  assert.equal(team.invitations.length, 0);
+
+  const logs = await AuthRepo.listSecurityLogsPg(sql, companyId);
+  assert.ok(logs.some((l) => l.action === "company.created"));
+  assert.ok(logs.some((l) => l.action === "team.invite_created"));
+  assert.ok(logs.some((l) => l.action === "team.invite_accepted"));
 });

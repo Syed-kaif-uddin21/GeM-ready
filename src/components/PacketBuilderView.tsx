@@ -246,7 +246,16 @@ export default function PacketBuilderView({
     setAssembling(true);
     setBuildError(null);
     try {
-      const result = await buildBidReadyPacketPdf(company, vaultDocs, tender, getFile);
+      const result = await buildBidReadyPacketPdf(company, vaultDocs, tender, async (fileRef) => {
+        if (fileRef.startsWith("/api/vault/files")) {
+          const res = await fetch(fileRef, { cache: "no-store" });
+          if (!res.ok) return null;
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          const mime = res.headers.get("content-type") ?? "application/pdf";
+          return { bytes, mime, name: "vault-document.pdf" };
+        }
+        return getFile(fileRef);
+      });
       const { bytes, fileName, pageCount } = result;
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);

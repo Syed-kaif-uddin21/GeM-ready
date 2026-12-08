@@ -10,16 +10,20 @@
     "lint": "tsc --noEmit",
     "test": "node --no-warnings --test \"tests/*.test.mjs\"",
     "samples": "node scripts/generate-sample-pdfs.mjs",
+    "samples:vault": "node scripts/generate-vault-samples.mjs",
     "db:connect": "node --no-warnings scripts/connect-db.mjs"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.87.0",
     "next": "^16.5.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "postgres": "^4.2.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",

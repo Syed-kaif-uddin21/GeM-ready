@@ -12,9 +12,27 @@
 import postgres, { type Sql } from "postgres";
 import type { CompanyProfile, TenderSpec, VaultDocument } from "../types";
 import type { PaymentOrder } from "../paymentGuard";
-import type { AuditRun, WorkspaceState } from "./repo";
+import type { AuditRun, CatalogData, WorkspaceState } from "./repo";
 
-const TABLES = ["workspaces", "company_profiles", "vault_documents", "tenders", "payment_orders", "audit_runs"];
+const TABLES = [
+  "meta",
+  "workspaces",
+  "company_profiles",
+  "vault_documents",
+  "tenders",
+  "bid_unlocks",
+  "payment_orders",
+  "audit_runs",
+  "reference_tenders",
+  "seed_defaults",
+  "regulatory_sources",
+  "rbi_bank_rates",
+  "user_profiles",
+  "companies",
+  "company_memberships",
+  "company_invitations",
+  "security_audit_logs",
+];
 
 /* Each entry upgrades the schema by one version. Never edit a shipped entry; add a new one. */
 const PG_MIGRATIONS: string[][] = [
@@ -87,8 +105,171 @@ const PG_MIGRATIONS: string[][] = [
        run_at text not null
      )`,
     `create index audit_runs_ws on gem_ready.audit_runs (workspace_id, run_at)`,
-    ...TABLES.map((t) => `alter table gem_ready.${t} enable row level security`),
+    ...["workspaces", "company_profiles", "vault_documents", "tenders", "payment_orders", "audit_runs"].map(
+      (t) => `alter table gem_ready.${t} enable row level security`
+    ),
     // Supabase's API roles. Absent on plain Postgres, so only touched where they exist.
+    `do $$
+     declare r text;
+     begin
+       foreach r in array array['anon', 'authenticated'] loop
+         if exists (select 1 from pg_roles where rolname = r) then
+           execute format('revoke all on all tables in schema gem_ready from %I', r);
+           execute format('revoke usage on schema gem_ready from %I', r);
+         end if;
+       end loop;
+     end $$`,
+  ],
+  [
+    `alter table gem_ready.workspaces add column if not exists unlocked_tender_ids jsonb not null default '{}'`,
+    `alter table gem_ready.workspaces add column if not exists pro_unlocked boolean not null default false`,
+    `create table if not exists gem_ready.bid_unlocks (
+       workspace_id text not null references gem_ready.workspaces(id) on delete cascade,
+       tender_id text not null,
+       tier text not null check (tier in ('bid_299', 'pro_1999')),
+       amount_inr integer not null,
+       unlocked_at timestamptz not null default now(),
+       primary key (workspace_id, tender_id)
+     )`,
+    `create table if not exists gem_ready.reference_tenders (
+       id text primary key,
+       position integer not null,
+       gem_bid_number text not null,
+       buyer_name text not null,
+       bid_end_date text not null,
+       pdf_url text not null,
+       data jsonb not null,
+       updated_at timestamptz not null default now()
+     )`,
+    `create table if not exists gem_ready.seed_defaults (
+       key text primary key,
+       category text not null,
+       data jsonb not null,
+       updated_at timestamptz not null default now()
+     )`,
+    `create table if not exists gem_ready.regulatory_sources (
+       key text primary key,
+       title text not null,
+       url text not null
+     )`,
+    `create table if not exists gem_ready.rbi_bank_rates (
+       effective_from text primary key,
+       rate_pct double precision not null,
+       source_key text references gem_ready.regulatory_sources(key),
+       source_title text not null,
+       source_url text not null
+     )`,
+    ...["bid_unlocks", "reference_tenders", "seed_defaults", "regulatory_sources", "rbi_bank_rates"].map(
+      (t) => `alter table gem_ready.${t} enable row level security`
+    ),
+    `do $$
+     declare r text;
+     begin
+       foreach r in array array['anon', 'authenticated'] loop
+         if exists (select 1 from pg_roles where rolname = r) then
+           execute format('revoke all on all tables in schema gem_ready from %I', r);
+           execute format('revoke usage on schema gem_ready from %I', r);
+         end if;
+       end loop;
+     end $$`,
+  ],
+  [
+    `alter table gem_ready.vault_documents
+       add column if not exists storage_bucket text,
+       add column if not exists storage_path text,
+       add column if not exists mime_type text,
+       add column if not exists file_size_kb integer,
+       add column if not exists extracted_text text`,
+  ],
+  [
+    `create table if not exists gem_ready.user_profiles (
+       user_id uuid primary key,
+       email text not null,
+       full_name text,
+       avatar_url text,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now()
+     )`,
+    `create table if not exists gem_ready.companies (
+       id uuid primary key default gen_random_uuid(),
+       legal_name text not null,
+       pan text not null,
+       gstin text not null,
+       udyam_number text,
+       seller_type text not null check (seller_type in ('manufacturer', 'reseller')),
+       created_by uuid,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now()
+     )`,
+    `create table if not exists gem_ready.company_memberships (
+       id uuid primary key default gen_random_uuid(),
+       company_id uuid not null references gem_ready.companies(id) on delete cascade,
+       user_id uuid not null,
+       role text not null check (role in ('owner', 'admin', 'compliance_officer', 'finance_guard', 'viewer')),
+       job_title text,
+       custom_permissions jsonb not null default '{}',
+       status text not null default 'active' check (status in ('active', 'suspended')),
+       invited_by uuid,
+       created_at timestamptz not null default now(),
+       updated_at timestamptz not null default now(),
+       unique (company_id, user_id)
+     )`,
+    `create index if not exists company_memberships_user_idx on gem_ready.company_memberships (user_id, status)`,
+    `create table if not exists gem_ready.company_invitations (
+       id uuid primary key default gen_random_uuid(),
+       company_id uuid not null references gem_ready.companies(id) on delete cascade,
+       invitee_email text not null,
+       role text not null check (role in ('admin', 'compliance_officer', 'finance_guard', 'viewer')),
+       job_title text,
+       custom_permissions jsonb not null default '{}',
+       token_hash text not null unique,
+       invited_by uuid not null,
+       expires_at timestamptz not null,
+       accepted_at timestamptz,
+       revoked_at timestamptz,
+       created_at timestamptz not null default now()
+     )`,
+    `create index if not exists company_invitations_email_idx on gem_ready.company_invitations (lower(invitee_email))`,
+    `create table if not exists gem_ready.security_audit_logs (
+       id bigint generated always as identity primary key,
+       company_id uuid references gem_ready.companies(id) on delete set null,
+       actor_user_id uuid,
+       action text not null,
+       target_type text,
+       target_id text,
+       metadata jsonb not null default '{}',
+       ip_hash text,
+       created_at timestamptz not null default now()
+     )`,
+    `create index if not exists security_audit_logs_company_idx on gem_ready.security_audit_logs (company_id, created_at desc)`,
+    `alter table gem_ready.workspaces
+       add column if not exists company_id uuid references gem_ready.companies(id) on delete cascade,
+       add column if not exists created_by uuid`,
+    `create index if not exists workspaces_company_idx on gem_ready.workspaces (company_id)`,
+    `create or replace function gem_ready.try_uuid(p text)
+     returns uuid language plpgsql immutable as $$
+     begin return p::uuid; exception when invalid_text_representation then return null; end; $$`,
+    `create or replace function gem_ready.guard_last_owner()
+     returns trigger language plpgsql as $$
+     declare remaining integer;
+     begin
+       if tg_op = 'DELETE' and not exists (select 1 from gem_ready.companies where id = old.company_id) then
+         return old;
+       end if;
+       if (tg_op = 'DELETE' and old.role = 'owner' and old.status = 'active')
+          or (tg_op = 'UPDATE' and old.role = 'owner' and old.status = 'active' and (new.role <> 'owner' or new.status <> 'active')) then
+         select count(*) into remaining from gem_ready.company_memberships
+         where company_id = old.company_id and user_id <> old.user_id and role = 'owner' and status = 'active';
+         if remaining = 0 then
+           raise exception 'cannot remove or demote the last active company owner';
+         end if;
+       end if;
+       return coalesce(new, old);
+     end; $$`,
+    `drop trigger if exists trg_guard_last_owner on gem_ready.company_memberships`,
+    `create trigger trg_guard_last_owner before update or delete on gem_ready.company_memberships
+       for each row execute function gem_ready.guard_last_owner()`,
+    ...TABLES.map((t) => `alter table gem_ready.${t} enable row level security`),
     `do $$
      declare r text;
      begin
@@ -210,8 +391,15 @@ const asJson = (sql: Pick<Sql, "json">, x: unknown) => sql.json(JSON.parse(JSON.
 export async function loadWorkspacePg(sql: Sql, ws: string): Promise<WorkspaceState | null> {
   // One snapshot, so a save running at the same time is seen whole or not at all.
   return sql.begin("isolation level repeatable read read only", async (tx) => {
-    const [w] = await tx<{ selected_tender_id: string | null; generated_tender_ids: Record<string, boolean>; saved_at: string }[]>`
-      select selected_tender_id, generated_tender_ids, saved_at from gem_ready.workspaces where id = ${ws}`;
+    const [w] = await tx<{
+      selected_tender_id: string | null;
+      generated_tender_ids: Record<string, boolean>;
+      unlocked_tender_ids: Record<string, boolean>;
+      pro_unlocked: boolean;
+      saved_at: string;
+    }[]>`
+      select selected_tender_id, generated_tender_ids, unlocked_tender_ids, pro_unlocked, saved_at
+      from gem_ready.workspaces where id = ${ws}`;
     if (!w) return null;
     const [company] = await tx<{ data: CompanyProfile }[]>`select data from gem_ready.company_profiles where workspace_id = ${ws}`;
     if (!company) return null;
@@ -224,6 +412,8 @@ export async function loadWorkspacePg(sql: Sql, ws: string): Promise<WorkspaceSt
       uploadedTenders: tenders.map((r) => r.data),
       orders: orders.map((r) => r.data),
       generatedTenderIds: w.generated_tender_ids ?? {},
+      unlockedTenderIds: w.unlocked_tender_ids ?? {},
+      proUnlocked: Boolean(w.pro_unlocked),
       selectedTenderId: w.selected_tender_id ?? undefined,
       savedAt: w.saved_at,
     };
@@ -235,10 +425,11 @@ export async function saveWorkspacePg(sql: Sql, ws: string, s: WorkspaceState): 
   const c = s.company;
   await sql.begin(async (tx) => {
     await tx`
-      insert into gem_ready.workspaces (id, selected_tender_id, generated_tender_ids, saved_at)
-      values (${ws}, ${txt(s.selectedTenderId)}, ${tx.json(s.generatedTenderIds ?? {})}, ${s.savedAt})
+      insert into gem_ready.workspaces (id, selected_tender_id, generated_tender_ids, unlocked_tender_ids, pro_unlocked, saved_at)
+      values (${ws}, ${txt(s.selectedTenderId)}, ${tx.json(s.generatedTenderIds ?? {})}, ${tx.json(s.unlockedTenderIds ?? {})}, ${Boolean(s.proUnlocked)}, ${s.savedAt})
       on conflict (id) do update set selected_tender_id = excluded.selected_tender_id,
-        generated_tender_ids = excluded.generated_tender_ids, saved_at = excluded.saved_at, updated_at = now()`;
+        generated_tender_ids = excluded.generated_tender_ids, unlocked_tender_ids = excluded.unlocked_tender_ids,
+        pro_unlocked = excluded.pro_unlocked, saved_at = excluded.saved_at, updated_at = now()`;
     await tx`
       insert into gem_ready.company_profiles (workspace_id, legal_name, pan, gstin, udyam_number, seller_type, data)
       values (${ws}, ${c.legal_name}, ${txt(c.pan)}, ${txt(c.gstin)}, ${txt(c.udyam_number)}, ${txt(c.seller_type)}, ${asJson(tx, c)})
@@ -248,10 +439,30 @@ export async function saveWorkspacePg(sql: Sql, ws: string, s: WorkspaceState): 
     await tx`delete from gem_ready.vault_documents where workspace_id = ${ws}`;
     await tx`delete from gem_ready.tenders where workspace_id = ${ws}`;
     await tx`delete from gem_ready.payment_orders where workspace_id = ${ws}`;
+    await tx`delete from gem_ready.bid_unlocks where workspace_id = ${ws}`;
+
+    const unlocks = Object.entries(s.unlockedTenderIds ?? {})
+      .filter(([, v]) => Boolean(v))
+      .map(([tender_id]) => ({ workspace_id: ws, tender_id, tier: "bid_299", amount_inr: 299 }));
+    if (s.proUnlocked) {
+      unlocks.push({ workspace_id: ws, tender_id: "__pro__", tier: "pro_1999", amount_inr: 1999 });
+    }
+    if (unlocks.length) await tx`insert into gem_ready.bid_unlocks ${tx(unlocks)}`;
 
     const vault = s.vaultDocs.map((d, i) => ({
-      workspace_id: ws, id: d.id, position: i, doc_type: txt(d.doc_type), title: txt(d.title),
-      issue_date: txt(d.issue_date), expiry_date: txt(d.expiry_date), data: asJson(tx, d),
+      workspace_id: ws,
+      id: d.id,
+      position: i,
+      doc_type: txt(d.doc_type),
+      title: txt(d.title),
+      issue_date: txt(d.issue_date),
+      expiry_date: txt(d.expiry_date),
+      storage_bucket: txt(d.storage_bucket),
+      storage_path: txt(d.storage_path),
+      mime_type: txt(d.mime),
+      file_size_kb: num(d.file_size_kb),
+      extracted_text: txt(d.extracted_text),
+      data: asJson(tx, d),
     }));
     if (vault.length) await tx`insert into gem_ready.vault_documents ${tx(vault)}`;
 
@@ -314,11 +525,73 @@ export async function attentionPg(sql: Sql, ws: string, todayISO: string, within
 }
 
 export async function countsPg(sql: Sql) {
-  const [r] = await sql<{ workspaces: number; vault_documents: number; tenders: number; payment_orders: number; audit_runs: number }[]>`
+  const [r] = await sql<{ workspaces: number; vault_documents: number; tenders: number; bid_unlocks: number; payment_orders: number; audit_runs: number }[]>`
     select (select count(*) from gem_ready.workspaces)::int as workspaces,
            (select count(*) from gem_ready.vault_documents)::int as vault_documents,
            (select count(*) from gem_ready.tenders)::int as tenders,
+           (select count(*) from gem_ready.bid_unlocks)::int as bid_unlocks,
            (select count(*) from gem_ready.payment_orders)::int as payment_orders,
            (select count(*) from gem_ready.audit_runs)::int as audit_runs`;
   return { ...r };
+}
+
+export async function loadCatalogPg(sql: Sql): Promise<CatalogData | null> {
+  const refTenders = (
+    await sql<{ data: TenderSpec }[]>`select data from gem_ready.reference_tenders order by position`
+  ).map((r) => r.data);
+  const defaults = await sql<{ key: string; data: unknown }[]>`select key, data from gem_ready.seed_defaults`;
+  const srcRows = await sql<{ key: string; title: string; url: string }[]>`select key, title, url from gem_ready.regulatory_sources`;
+  const rateRows = await sql<{ effective_from: string; rate_pct: number; source_title: string; source_url: string }[]>`
+    select effective_from, rate_pct, source_title, source_url from gem_ready.rbi_bank_rates order by effective_from`;
+
+  if (!refTenders.length && !defaults.length) return null;
+  const defMap = Object.fromEntries(defaults.map((d) => [d.key, d.data]));
+  return {
+    initialCompany: (defMap.initial_company as CompanyProfile | undefined) ?? null,
+    initialVaultDocs: (defMap.initial_vault_docs as VaultDocument[] | undefined) ?? null,
+    sampleTenders: refTenders,
+    bankRates: rateRows.map((r) => ({
+      from: r.effective_from,
+      rate: r.rate_pct,
+      src: { t: r.source_title, u: r.source_url },
+    })),
+    sources: Object.fromEntries(srcRows.map((s) => [s.key, { t: s.title, u: s.url }])),
+  };
+}
+
+export async function listVaultDocsPg(sql: Sql, ws: string): Promise<VaultDocument[]> {
+  const rows = await sql<{ data: VaultDocument }[]>`
+    select data from gem_ready.vault_documents where workspace_id = ${ws} order by position`;
+  return rows.map((r) => r.data);
+}
+
+export async function deleteVaultDocPg(sql: Sql, ws: string, docId: string): Promise<VaultDocument | null> {
+  const [row] = await sql<{ data: VaultDocument }[]>`
+    delete from gem_ready.vault_documents where workspace_id = ${ws} and id = ${docId} returning data`;
+  return row ? row.data : null;
+}
+
+export async function seedVaultDocsPg(
+  sql: Sql,
+  ws: string,
+  fallbackCompany: CompanyProfile,
+  sampleDocs: VaultDocument[]
+): Promise<VaultDocument[]> {
+  const now = new Date().toISOString();
+  const cat = await loadCatalogPg(sql);
+  const docs = cat?.initialVaultDocs?.length ? cat.initialVaultDocs : sampleDocs;
+  const company = cat?.initialCompany ?? fallbackCompany;
+  const existing = await loadWorkspacePg(sql, ws);
+  await saveWorkspacePg(sql, ws, {
+    company: existing?.company ?? company,
+    vaultDocs: docs,
+    uploadedTenders: existing?.uploadedTenders ?? [],
+    generatedTenderIds: existing?.generatedTenderIds ?? {},
+    unlockedTenderIds: existing?.unlockedTenderIds ?? {},
+    proUnlocked: existing?.proUnlocked ?? false,
+    selectedTenderId: existing?.selectedTenderId,
+    orders: existing?.orders ?? [],
+    savedAt: now,
+  });
+  return listVaultDocsPg(sql, ws);
 }

@@ -106,10 +106,11 @@ export async function buildBidReadyPacketPdf(
       loaded.push({ kind: "placeholder", reason: item.source_type === "manual" ? "This item is specific to the bid. Attach it yourself." : "This document is not in your Vault yet.", pages: 1 });
       continue;
     }
-    const f = vd.file_id ? await loadFile(vd.file_id) : null;
+    const fileRef = vd.file_id || vd.storage_url;
+    const f = fileRef ? await loadFile(fileRef) : null;
     if (!f) {
       missing.push(item.label);
-      loaded.push({ kind: "placeholder", reason: vd.file_id ? "The stored file could not be read." : "Demo record: no real file has been uploaded for it.", pages: 1 });
+      loaded.push({ kind: "placeholder", reason: fileRef ? "The stored file could not be read." : "Demo record: no real file has been uploaded for it.", pages: 1 });
       continue;
     }
     if (f.mime === "application/pdf" || /\.pdf$/i.test(f.name)) {

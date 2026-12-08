@@ -14,6 +14,8 @@ export interface SavedState {
   vaultDocs: VaultDocument[];
   uploadedTenders: TenderSpec[];
   generatedTenderIds: Record<string, boolean>;
+  unlockedTenderIds?: Record<string, boolean>;
+  proUnlocked?: boolean;
   selectedTenderId?: string;
   /** Orders saved by the payment screen (removed 8 Dec 2026), kept unchanged so none are lost. */
   orders?: PaymentOrder[];
