@@ -30,7 +30,6 @@ interface PdfViewerPaneProps {
   targetPage: number;
   onPageChange: (page: number) => void;
   activeHighlight?: ActiveHighlight | null;
-  quickBookmarks?: { page: number; label: string; isAtc?: boolean }[];
   mobileDrawerMode?: boolean;
   onCloseDrawer?: () => void;
   tenderLabel?: string;
@@ -47,7 +46,6 @@ export default function PdfViewerPane({
   targetPage,
   onPageChange,
   activeHighlight,
-  quickBookmarks = [],
   mobileDrawerMode = false,
   onCloseDrawer,
   tenderLabel,
@@ -217,6 +215,11 @@ export default function PdfViewerPane({
   const highlightMatchesCurrentPage =
     activeHighlight && activeHighlight.page === targetPage;
 
+  // Scroll PDF viewport to top smoothly whenever jumped to a target page
+  useEffect(() => {
+    viewportBoxRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [targetPage]);
+
   const semanticStatus: RuleStatus =
     activeHighlight?.status ??
     (activeHighlight?.isAtcOverride ? "FAIL_FATAL" : "VERIFY");
@@ -292,17 +295,15 @@ export default function PdfViewerPane({
               }`}
             />
             <span className="text-xs font-semibold tracking-wide truncate">
-              {tenderLabel ? `Source Bid PDF · ${tenderLabel}` : "Source Bid PDF"}
+              {tenderLabel ?? "Bid Document"}
             </span>
             {numPages > 0 && (
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums-ui font-medium ${
-                  darkChrome
-                    ? "bg-white/10 text-[#D4CBB9]"
-                    : "border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F]"
+                className={`text-[11px] tabular-nums-ui font-medium shrink-0 ${
+                  darkChrome ? "text-[#B8B2A6]" : "text-[#5A574F]"
                 }`}
               >
-                {numPages} pp
+                · {numPages} pp
               </span>
             )}
           </div>
@@ -429,40 +430,7 @@ export default function PdfViewerPane({
         </div>
       </div>
 
-      {/* Key Clause Bookmarks */}
-      {quickBookmarks.length > 0 && (
-        <div
-          className={`flex items-center gap-1.5 overflow-x-auto lg:flex-wrap lg:overflow-visible no-scrollbar border-b border-[#E2DACB] bg-[#FAF7F0] px-3 py-2 ${
-            isLocked ? "opacity-50 pointer-events-none select-none" : ""
-          }`}
-        >
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] shrink-0 mr-1">
-            Clauses:
-          </span>
-          {quickBookmarks.map((bm) => {
-            const active = bm.page === targetPage;
-            return (
-              <button
-                key={bm.page + bm.label}
-                type="button"
-                disabled={isLocked}
-                onClick={() => onPageChange(bm.page)}
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] tabular-nums-ui font-semibold transition ${
-                  active
-                    ? bm.isAtc
-                      ? "bg-[#B93829] text-white"
-                      : "bg-[#1B4332] text-[#FAF7F0]"
-                    : bm.isAtc
-                    ? "border border-[#F0D19B] bg-[#FEF6E7] text-[#B45309] hover:bg-[#FDEBC8]"
-                    : "border border-[#E2DACB] bg-[#FDFBF7] text-[#2C2E2B] hover:border-[#1B4332]/40"
-                }`}
-              >
-                p.{bm.page} · {bm.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* Compact Canvas Viewport (duplicate CLAUSES chip bar removed to maximize reading space) */}
 
       {/* Semantic Linked Clause Highlight Banner (hidden when compact desktop inspector displays it above) */}
       {!isLocked && !hideInlineBanner && highlightMatchesCurrentPage && activeHighlight && (

@@ -103,45 +103,74 @@ export function runDeterministicAudit(
     company.gstin.slice(2, 12).toUpperCase() === company.pan.toUpperCase();
   const gstChecksumOk = gstinCheckDigitOk(company.gstin);
 
+  const panText = company.pan?.trim() || "not set";
+  const gstText = company.gstin?.trim() || "not set";
+  const identityStatus: AuditCheckResult["status"] =
+    !(panMatches && gstMatches) ? "FAIL_FATAL" : gstChecksumOk ? "PASS" : "VERIFY";
+
   checks.push({
     rule_id: "RULE_IDENTITY_PAN_GST",
     category: "Statutory Identity",
     title: "PAN & GSTIN Match",
-    status: !(panMatches && gstMatches) ? "FAIL_FATAL" : gstChecksumOk ? "PASS" : "VERIFY",
+    status: identityStatus,
     source_page: tender.clauses.identity_pan_gst.source_page,
     clause_ref: tender.clauses.identity_pan_gst.clause_ref,
+    is_atc_override: tender.clauses.identity_pan_gst.is_atc_override,
     quote: tender.clauses.identity_pan_gst.quote,
+    takeaway:
+      identityStatus === "PASS"
+        ? `${panText} · Verified`
+        : !panDoc && !gstDoc
+        ? "Missing PAN & GST certificates in Vault"
+        : !panDoc
+        ? "Missing PAN Card in Vault"
+        : !gstDoc
+        ? "Missing GST Certificate in Vault"
+        : !gstChecksumOk
+        ? "GSTIN check digit mismatch"
+        : "PAN / GSTIN mismatch across Vault",
+    requirement_summary: "Active company PAN and GSTIN matching legal entity profile.",
+    vault_summary:
+      panDoc && gstDoc
+        ? `PAN ${panText} · GSTIN ${gstText}${gstChecksumOk ? "" : " (check digit issue)"}`
+        : `${panDoc ? `PAN ${panText}` : "PAN missing"} · ${gstDoc ? `GSTIN ${gstText}` : "GST certificate missing"}`,
     deterministic_formula:
       "pan_doc.pan == company.pan AND gstin[2:12] == company.pan AND gstin check digit valid",
-    evaluated_values: `PAN=${company.pan} | GSTIN=${company.gstin} (PAN segment=${company.gstin.slice(2, 12)}) | Check digit ${gstChecksumOk ? "valid" : "INVALID"}`,
+    evaluated_values: `PAN=${panText} | GSTIN=${gstText} (PAN segment=${company.gstin.slice(2, 12) || "none"}) | Check digit ${gstChecksumOk ? "valid" : "INVALID"}`,
+    fix_action: identityStatus !== "PASS" ? "update_identity" : undefined,
     explanation_en:
       panMatches && gstMatches && !gstChecksumOk
-        ? `PAN and GSTIN match, but the GSTIN's last character (its check digit) does not fit the first 14. That almost always means a typo: compare it with your GST certificate.`
+        ? `PAN and GSTIN match, but the GSTIN's last character (its check digit) does not fit the first 14. Compare it with your GST certificate.`
         : panMatches && gstMatches
-        ? `PAN (${company.pan}) and GSTIN (${company.gstin}) match the registered company record, and the GSTIN check digit is valid.`
-        : `PAN or GSTIN mismatch between vault documents and company profile. Verify records before submission.`,
+        ? `PAN (${panText}) and GSTIN (${gstText}) match the registered company record, and the GSTIN check digit is valid.`
+        : `Upload valid PAN and GSTIN certificates matching your company profile before submission.`,
     explanation_kn:
       panMatches && gstMatches && !gstChecksumOk
-        ? `PAN ಮತ್ತು GSTIN ಹೊಂದಿಕೆಯಾಗುತ್ತವೆ, ಆದರೆ GSTIN ನ ಕೊನೆಯ ಅಕ್ಷರ (ಚೆಕ್ ಡಿಜಿಟ್) ಸರಿಯಿಲ್ಲ. ಇದು ಸಾಮಾನ್ಯವಾಗಿ ಟೈಪಿಂಗ್ ತಪ್ಪು: ನಿಮ್ಮ GST ಪ್ರಮಾಣಪತ್ರದೊಂದಿಗೆ ಹೋಲಿಸಿ.`
+        ? `PAN ಮತ್ತು GSTIN ಹೊಂದಿಕೆಯಾಗುತ್ತವೆ, ಆದರೆ GSTIN ನ ಕೊನೆಯ ಅಕ್ಷರ (ಚೆಕ್ ಡಿಜಿಟ್) ಸರಿಯಿಲ್ಲ. ನಿಮ್ಮ GST ಪ್ರಮಾಣಪತ್ರದೊಂದಿಗೆ ಹೋಲಿಸಿ.`
         : panMatches && gstMatches
-        ? `PAN (${company.pan}) ಮತ್ತು GSTIN (${company.gstin}) ಕಂಪನಿಯ ನೋಂದಾಯಿತ ವಿವರಗಳಿಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತವೆ.`
-        : `ವಾಲ್ಟ್ ದಾಖಲೆಗಳು ಮತ್ತು ಕಂಪನಿ ವಿವರಗಳಲ್ಲಿ PAN ಅಥವಾ GSTIN ವ್ಯತ್ಯಾಸವಿದೆ. ಸಲ್ಲಿಸುವ ಮೊದಲು ಪರಿಶೀಲಿಸಿ.`,
+        ? `PAN (${panText}) ಮತ್ತು GSTIN (${gstText}) ಕಂಪನಿಯ ನೋಂದಾಯಿತ ವಿವರಗಳಿಗೆ ಹೊಂದಿಕೆಯಾಗುತ್ತವೆ.`
+        : `ಸಲ್ಲಿಸುವ ಮೊದಲು ಕಂಪನಿ ವಿವರಗಳಿಗೆ ಹೊಂದಿಕೆಯಾಗುವ PAN ಮತ್ತು GSTIN ದಾಖಲೆಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.`,
     explanation_hi:
       panMatches && gstMatches && !gstChecksumOk
-        ? `PAN और GSTIN मेल खाते हैं, पर GSTIN का अंतिम अक्षर (चेक डिजिट) सही नहीं है। यह आमतौर पर टाइपिंग की गलती होती है: अपने GST प्रमाणपत्र से मिलाएँ।`
+        ? `PAN और GSTIN मेल खाते हैं, पर GSTIN का अंतिम अक्षर (चेक डिजिट) सही नहीं है। अपने GST प्रमाणपत्र से मिलाएँ।`
         : panMatches && gstMatches
-        ? `PAN (${company.pan}) और GSTIN (${company.gstin}) पंजीकृत कंपनी रिकॉर्ड से मेल खाते हैं।`
-        : `वॉल्ट दस्तावेज़ों और कंपनी प्रोफ़ाइल के बीच PAN या GSTIN में अंतर है। जमा करने से पहले सत्यापित करें।`,
+        ? `PAN (${panText}) और GSTIN (${gstText}) पंजीकृत कंपनी रिकॉर्ड से मेल खाते हैं।`
+        : `जमा करने से पहले कंपनी प्रोफ़ाइल से मेल खाने वाले PAN और GSTIN प्रमाणपत्र अपलोड करें।`,
   });
 
   // RULE 2: Udyam NIC Code Match
   const udyamDoc = docByType.get("udyam");
-  const activeNics = udyamDoc?.extracted_nic_codes ?? company.nic_codes;
+  const activeNics = udyamDoc?.extracted_nic_codes?.length
+    ? udyamDoc.extracted_nic_codes
+    : company.nic_codes;
   const matchedNics = tender.required_nic_codes.filter((n) =>
     activeNics.includes(n)
   );
   const noNicNamed = tender.required_nic_codes.length === 0;
   const nicPass = Boolean(udyamDoc) && (noNicNamed || matchedNics.length > 0);
+  const udyamDisplay = company.udyam_number?.trim()
+    ? `Udyam (${company.udyam_number.trim()})`
+    : "Udyam certificate";
 
   checks.push({
     rule_id: "RULE_UDYAM_NIC",
@@ -150,27 +179,48 @@ export function runDeterministicAudit(
     status: nicPass ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.udyam_nic.source_page,
     clause_ref: tender.clauses.udyam_nic.clause_ref,
+    is_atc_override: tender.clauses.udyam_nic.is_atc_override,
     quote: tender.clauses.udyam_nic.quote,
+    takeaway: nicPass
+      ? noNicNamed
+        ? "Udyam proof uploaded"
+        : `Matches NIC ${matchedNics.join(", ")}`
+      : !udyamDoc
+      ? "Udyam certificate not uploaded"
+      : `Needs NIC ${tender.required_nic_codes.join(" or ")}`,
+    requirement_summary: noNicNamed
+      ? "Active Udyam registration certificate for MSE benefits."
+      : `Udyam registration covering manufacturing NIC codes ${tender.required_nic_codes.join(", ")}.`,
+    vault_summary: !udyamDoc
+      ? "No Udyam certificate uploaded in Vault"
+      : activeNics.length > 0
+      ? `${udyamDisplay} · NIC ${activeNics.join(", ")}`
+      : `${udyamDisplay} · NIC codes not listed`,
     deterministic_formula:
       "len(set(vault.nic_codes) & set(tender.required_nic_codes)) > 0",
-    evaluated_values: `Company NIC: ${activeNics.join(", ")} | Required: ${noNicNamed ? "none named in bid" : tender.required_nic_codes.join(", ")}`,
+    evaluated_values: `Company NIC: ${activeNics.join(", ") || "none"} | Required: ${noNicNamed ? "none named in bid" : tender.required_nic_codes.join(", ")}`,
+    fix_action: !nicPass ? "update_udyam" : undefined,
     explanation_en: nicPass && noNicNamed
-      ? `This bid does not name NIC codes. Your Udyam (${company.udyam_number}) is in the Vault for the MSE proof.`
+      ? `This bid does not name specific NIC codes. Your ${udyamDisplay} is stored in the Vault for MSE proof.`
       : !udyamDoc
-      ? `No Udyam certificate in the Vault. Upload it: MSE benefits need it.`
+      ? `No Udyam certificate is uploaded in your Vault. Upload it to claim MSE benefits.`
       : nicPass
-      ? `Udyam (${company.udyam_number}) includes required manufacturing NIC codes (${matchedNics.join(", ")}).`
-      : `Registered NIC codes (${activeNics.join(", ")}) do not meet the tender requirement (${tender.required_nic_codes.join(", ")}).`,
+      ? `Your ${udyamDisplay} includes the required manufacturing NIC codes (${matchedNics.join(", ")}).`
+      : `Your registered NIC codes (${activeNics.length ? activeNics.join(", ") : "none recorded"}) do not cover the tender requirement (${tender.required_nic_codes.join(", ")}).`,
     explanation_kn: nicPass && noNicNamed
-      ? `ಈ ಬಿಡ್ ಯಾವುದೇ NIC ಕೋಡ್ ಹೆಸರಿಸಿಲ್ಲ. MSE ಪುರಾವೆಗಾಗಿ ನಿಮ್ಮ ಉದ್ಯಮ್ (${company.udyam_number}) ವಾಲ್ಟ್‌ನಲ್ಲಿದೆ.`
+      ? `ಈ ಬಿಡ್ ಯಾವುದೇ NIC ಕೋಡ್ ಹೆಸರಿಸಿಲ್ಲ. MSE ಪುರಾವೆಗಾಗಿ ನಿಮ್ಮ ${udyamDisplay} ವಾಲ್ಟ್‌ನಲ್ಲಿದೆ.`
+      : !udyamDoc
+      ? `ವಾಲ್ಟ್‌ನಲ್ಲಿ ಉದ್ಯಮ್ ಪ್ರಮಾಣಪತ್ರ ಕಂಡುಬಂದಿಲ್ಲ. MSE ಸೌಲಭ್ಯಗಳಿಗಾಗಿ ಅದನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.`
       : nicPass
-      ? `ಉದ್ಯಮ್ (${company.udyam_number}) ಅಗತ್ಯವಿರುವ ತಯಾರಿಕಾ NIC ಕೋಡ್‌ಗಳನ್ನು (${matchedNics.join(", ")}) ಒಳಗೊಂಡಿದೆ.`
-      : `ನೋಂದಾಯಿತ NIC ಕೋಡ್‌ಗಳು (${activeNics.join(", ")}) ಟೆಂಡರ್ ಅಗತ್ಯಕ್ಕೆ (${tender.required_nic_codes.join(", ")}) ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ.`,
+      ? `ನಿಮ್ಮ ${udyamDisplay} ಅಗತ್ಯವಿರುವ ತಯಾರಿಕಾ NIC ಕೋಡ್‌ಗಳನ್ನು (${matchedNics.join(", ")}) ಒಳಗೊಂಡಿದೆ.`
+      : `ನೋಂದಾಯಿತ NIC ಕೋಡ್‌ಗಳು (${activeNics.length ? activeNics.join(", ") : "ಯಾವುದೂ ಇಲ್ಲ"}) ಟೆಂಡರ್ ಅಗತ್ಯಕ್ಕೆ (${tender.required_nic_codes.join(", ")}) ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ.`,
     explanation_hi: nicPass && noNicNamed
-      ? `यह बिड कोई NIC कोड नहीं बताती। MSE प्रमाण के लिए आपका उद्यम (${company.udyam_number}) वॉल्ट में है।`
+      ? `यह बिड कोई विशेष NIC कोड नहीं बताती। MSE प्रमाण के लिए आपका ${udyamDisplay} वॉल्ट में है।`
+      : !udyamDoc
+      ? `वॉल्ट में उद्यम प्रमाणपत्र अपलोड नहीं है। MSE लाभ लेने के लिए इसे अपलोड करें।`
       : nicPass
-      ? `उद्यम (${company.udyam_number}) में आवश्यक विनिर्माण NIC कोड (${matchedNics.join(", ")}) शामिल हैं।`
-      : `पंजीकृत NIC कोड (${activeNics.join(", ")}) टेंडर की आवश्यकता (${tender.required_nic_codes.join(", ")}) से मेल नहीं खाते।`,
+      ? `आपका ${udyamDisplay} आवश्यक विनिर्माण NIC कोड (${matchedNics.join(", ")}) को पूरा करता है।`
+      : `पंजीकृत NIC कोड (${activeNics.length ? activeNics.join(", ") : "कोई दर्ज नहीं"}) टेंडर आवश्यकता (${tender.required_nic_codes.join(", ")}) से मेल नहीं खाते।`,
   });
 
   // RULE 3: Cross-Page ATC Override — OEM vs Reseller MSE EMD Exemption
@@ -225,17 +275,37 @@ export function runDeterministicAudit(
       };
   checks.push({
     rule_id: "RULE_ATC_OEM_EMD",
-    category: "ATC Override",
+    category: "EMD Eligibility",
     title: "OEM MSE EMD Exemption",
     status: emdStatus,
     source_page: emdPage,
     clause_ref: tender.clauses.mse_emd_atc.clause_ref,
     is_atc_override: tender.clauses.mse_emd_atc.is_atc_override,
     quote: tender.clauses.mse_emd_atc.quote,
+    takeaway: noEmd
+      ? "No EMD required"
+      : emdUnknown
+      ? "EMD value unreadable in PDF"
+      : !oemEligible
+      ? `Reseller excluded from ${emdRs} exemption`
+      : resellerNoClause
+      ? `Reseller may owe ${emdRs} EMD`
+      : `${emdRs} exempted as OEM`,
+    requirement_summary: noEmd
+      ? "No Earnest Money Deposit (EMD) required for this bid."
+      : emdUnknown
+      ? "Check whether this bid requires an EMD or grants an OEM exemption."
+      : tender.oem_only_mse_emd
+      ? `MSE EMD exemption (${emdRs}) restricted strictly to Manufacturing OEMs.`
+      : `MSE EMD (${emdRs}) — GeM rules grant exemption to manufacturing OEMs.`,
+    vault_summary:
+      company.seller_type === "manufacturer"
+        ? "Registered as MSE Manufacturing OEM"
+        : "Registered as Trader / Reseller",
     deterministic_formula:
       "EMD == 0 OR company.seller_type == 'manufacturer' (a bid's trader exclusion makes a reseller a blocker)",
     evaluated_values: `Seller Type: ${company.seller_type === "manufacturer" ? "OEM" : "Reseller"} | EMD: ${emdUnknown ? "not found" : emdRs} | Trader exclusion in bid: ${tender.oem_only_mse_emd ? "Yes" : "No"}`,
-    fix_action: emdStatus === "FAIL_FATAL" ? "switch_to_oem" : undefined,
+    fix_action: emdStatus === "FAIL_FATAL" || emdStatus === "VERIFY" ? "switch_to_oem" : undefined,
     ...emdText,
   });
 
@@ -248,6 +318,7 @@ export function runDeterministicAudit(
   const turnoverUnknown = unknown.has("min_turnover_lakhs");
   const mseExempt = Boolean(tender.mse_exempt_turnover_experience) && Boolean(docByType.get("udyam"));
   const noTurnoverAsked = !turnoverUnknown && tender.min_turnover_lakhs === 0;
+  const turnoverShortfall = Math.max(0, effectiveMinTurnover - company.avg_turnover_lakhs);
 
   checks.push({
     rule_id: "RULE_TURNOVER_MATH",
@@ -256,7 +327,29 @@ export function runDeterministicAudit(
     status: turnoverPass ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.turnover.source_page,
     clause_ref: tender.clauses.turnover.clause_ref,
+    is_atc_override: tender.clauses.turnover.is_atc_override,
     quote: tender.clauses.turnover.quote,
+    takeaway: mseExempt
+      ? "Exempted via Udyam MSE"
+      : turnoverUnknown
+      ? "Turnover threshold not found in PDF"
+      : noTurnoverAsked
+      ? "No turnover minimum required"
+      : turnoverPass
+      ? `₹${company.avg_turnover_lakhs.toFixed(2)}L meets ₹${effectiveMinTurnover.toFixed(2)}L`
+      : `₹${turnoverShortfall.toFixed(2)}L below threshold`,
+    requirement_summary: noTurnoverAsked
+      ? "No minimum average annual turnover specified."
+      : turnoverUnknown
+      ? "Confirm minimum 3-FY average annual turnover directly in the bid PDF."
+      : company.seller_type === "manufacturer" && tender.mse_turnover_relaxation_pct > 0
+      ? `Minimum ₹${effectiveMinTurnover.toFixed(2)}L 3-FY avg turnover (after ${tender.mse_turnover_relaxation_pct}% MSE relaxation from ₹${tender.min_turnover_lakhs.toFixed(2)}L).`
+      : `Minimum ₹${effectiveMinTurnover.toFixed(2)}L 3-FY average annual turnover.`,
+    vault_summary:
+      company.avg_turnover_lakhs > 0
+        ? `₹${company.avg_turnover_lakhs.toFixed(2)}L 3-FY average recorded`
+        : "No CA turnover recorded in Vault",
+    fix_action: !turnoverPass && !mseExempt && !noTurnoverAsked ? "update_turnover" : undefined,
     deterministic_formula:
       "company.avg_turnover >= tender.min_turnover * (1 - mse_relaxation)",
     evaluated_values: `₹${company.avg_turnover_lakhs.toFixed(2)}L >= ₹${effectiveMinTurnover.toFixed(2)}L (Base ₹${tender.min_turnover_lakhs.toFixed(2)}L)`,
@@ -297,13 +390,18 @@ export function runDeterministicAudit(
     const own = `₹${company.avg_turnover_lakhs.toFixed(2)}`;
     const need = `₹${oemMin.toFixed(2)}`;
     c.evaluated_values += ` | OEM average turnover asked: ${need}L`;
+    c.requirement_summary = `Minimum ${need}L OEM average turnover required across 3 FYs.`;
     if (company.seller_type === "reseller") {
       if (c.status === "PASS") c.status = "VERIFY";
+      c.takeaway = `Needs OEM proof (${need}L avg)`;
+      c.fix_action = "update_turnover";
       c.explanation_en += ` The bid also asks the OEM (the maker) for an average turnover of ${need} lakh: get proof of it with the OEM authorisation.`;
       c.explanation_kn += ` ಬಿಡ್ OEM (ತಯಾರಕ) ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟನ್ನೂ ಕೇಳುತ್ತದೆ: OEM ಅಧಿಕಾರ ಪತ್ರದೊಂದಿಗೆ ಅದರ ಪುರಾವೆ ಪಡೆಯಿರಿ.`;
       c.explanation_hi += ` बिड OEM (निर्माता) से ${need} लाख औसत टर्नओवर भी माँगती है: OEM ऑथराइज़ेशन के साथ उसका प्रमाण लें।`;
     } else if (company.avg_turnover_lakhs < oemMin) {
       if (c.status === "PASS") c.status = "VERIFY";
+      c.takeaway = `Verify OEM MSE relaxation (${need}L asked)`;
+      c.fix_action = "update_turnover";
       c.explanation_en += ` But the bid also asks the OEM for an average turnover of ${need} lakh. As the manufacturer you are the OEM, and your ${own} lakh is below it. The bid does not say whether the MSE relaxation covers OEM turnover too: ask the buyer through a GeM clarification before bidding.`;
       c.explanation_kn += ` ಆದರೆ ಬಿಡ್ OEM ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟು ಕೇಳುತ್ತದೆ. ತಯಾರಕರಾಗಿ ನೀವೇ OEM; ನಿಮ್ಮ ${own} ಲಕ್ಷ ಅದಕ್ಕಿಂತ ಕಡಿಮೆ. MSE ಸಡಿಲಿಕೆ OEM ವಹಿವಾಟಿಗೂ ಅನ್ವಯಿಸುತ್ತದೆಯೇ ಎಂದು ಬಿಡ್ ಹೇಳುವುದಿಲ್ಲ: ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.`;
       c.explanation_hi += ` पर बिड OEM से ${need} लाख औसत टर्नओवर भी माँगती है। निर्माता होने से आप ही OEM हैं, और आपका ${own} लाख उससे कम है। बिड यह नहीं बताती कि MSE छूट OEM टर्नओवर पर भी लागू है या नहीं: बिड से पहले खरीदार से पूछें।`;
@@ -320,6 +418,7 @@ export function runDeterministicAudit(
     !tender.requires_udin ||
     Boolean(caDoc?.udin_number && /^[0-9A-Z]{18}$/.test(caDoc.udin_number));
   const udinNotAsked = !tender.requires_udin;
+  const udinDisplay = caDoc?.udin_number?.trim() || "missing";
 
   checks.push({
     rule_id: "RULE_CA_UDIN",
@@ -328,17 +427,34 @@ export function runDeterministicAudit(
     status: udinValid ? "PASS" : "FAIL_FATAL",
     source_page: tender.clauses.udin.source_page,
     clause_ref: tender.clauses.udin.clause_ref,
+    is_atc_override: tender.clauses.udin.is_atc_override,
     quote: tender.clauses.udin.quote,
+    takeaway: udinNotAsked
+      ? "Not required in bid"
+      : udinValid
+      ? `UDIN ${udinDisplay}`
+      : !caDoc
+      ? "Missing CA turnover certificate"
+      : "Invalid or missing 18-digit UDIN",
+    requirement_summary: udinNotAsked
+      ? "No CA Turnover Certificate UDIN requested."
+      : "CA Audited Turnover Certificate carrying an 18-character ICAI UDIN.",
+    vault_summary: !caDoc
+      ? "No CA Turnover Certificate uploaded"
+      : caDoc.udin_number
+      ? `UDIN ${caDoc.udin_number} recorded`
+      : "CA certificate uploaded without UDIN",
+    fix_action: !udinValid ? "upload_udin" : undefined,
     deterministic_formula: "len(ca_doc.udin) == 18 and ca_doc.udin.isalnum()",
     evaluated_values: `UDIN: ${caDoc?.udin_number ?? "Missing"}`,
     explanation_en: udinValid
-      ? `Valid 18-character ICAI UDIN (${caDoc?.udin_number}) recorded on the CA Turnover Certificate.`
-      : `CA Turnover Certificate does not contain a valid 18-character ICAI UDIN.`,
+      ? `Valid 18-character ICAI UDIN (${udinDisplay}) recorded on the CA Turnover Certificate.`
+      : `CA Turnover Certificate in your Vault is missing a valid 18-character ICAI UDIN.`,
     explanation_kn: udinValid
-      ? `CA ವಹಿವಾಟು ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ 18-ಅಕ್ಷರಗಳ ICAI UDIN (${caDoc?.udin_number}) ದಾಖಲಾಗಿದೆ.`
+      ? `CA ವಹಿವಾಟು ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ 18-ಅಕ್ಷರಗಳ ICAI UDIN (${udinDisplay}) ದಾಖಲಾಗಿದೆ.`
       : `CA ವಹಿವಾಟು ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮಾನ್ಯವಾದ 18-ಅಕ್ಷರಗಳ ICAI UDIN ಕಂಡುಬಂದಿಲ್ಲ.`,
     explanation_hi: udinValid
-      ? `CA टर्नओवर प्रमाणपत्र पर मान्य 18-अक्षरों का ICAI UDIN (${caDoc?.udin_number}) दर्ज है।`
+      ? `CA टर्नओवर प्रमाणपत्र पर मान्य 18-अक्षरों का ICAI UDIN (${udinDisplay}) दर्ज है।`
       : `CA टर्नओवर प्रमाणपत्र में मान्य 18-अक्षरों का ICAI UDIN उपलब्ध नहीं है।`,
     ...(udinNotAsked
       ? {
@@ -348,7 +464,7 @@ export function runDeterministicAudit(
         }
       : udinValid
       ? {
-          explanation_en: `The CA certificate carries an 18-character UDIN (${caDoc?.udin_number}). GeM-Ready checks its format only: confirm it on the ICAI UDIN portal (udin.icai.org) before you upload.`,
+          explanation_en: `The CA certificate carries an 18-character UDIN (${udinDisplay}). GeM-Ready checks its format only: confirm it on the ICAI UDIN portal (udin.icai.org) before you upload.`,
         }
       : {}),
   });
@@ -380,11 +496,36 @@ export function runDeterministicAudit(
     status: woStatus,
     source_page: tender.clauses.past_experience.source_page,
     clause_ref: tender.clauses.past_experience.clause_ref,
+    is_atc_override: tender.clauses.past_experience.is_atc_override,
     quote: tender.clauses.past_experience.quote,
+    takeaway: nothingAsked
+      ? "Not asked in bid"
+      : expUnknown || orderUnknown
+      ? "Experience criteria unreadable in PDF"
+      : mseExempt && !woAmountPass
+      ? "Exempted via Udyam MSE"
+      : woStatus === "PASS"
+      ? `₹${woVal.toFixed(2)}L verified`
+      : woStatus === "VERIFY"
+      ? "CRAC verification pending in Vault"
+      : !woDoc
+      ? "No work order uploaded in Vault"
+      : `₹${woVal.toFixed(2)}L below ₹${tender.min_single_work_order_lakhs.toFixed(2)}L`,
+    requirement_summary: nothingAsked
+      ? "No past experience or similar work order required."
+      : `At least ${tender.min_experience_years} yrs experience and 1 verified work order ≥ ₹${tender.min_single_work_order_lakhs.toFixed(2)}L with CRAC.`,
+    vault_summary: !woDoc
+      ? `${company.years_in_operation} yrs experience · No work order uploaded`
+      : `₹${woVal.toFixed(2)}L work order · CRAC ${woDoc.verified_by_user ? "confirmed" : "unconfirmed"} (${company.years_in_operation} yrs)`,
     deterministic_formula:
       "years >= min_exp AND wo_value >= min_wo AND wo_doc.verified_by_user",
     evaluated_values: `Experience: ${company.years_in_operation}y (min ${tender.min_experience_years}y) | Order: ₹${woVal.toFixed(2)}L (min ₹${tender.min_single_work_order_lakhs.toFixed(2)}L) | Verified: ${woDoc?.verified_by_user ? "Yes" : "No"}`,
-    fix_action: woStatus === "VERIFY" ? "verify_work_order" : undefined,
+    fix_action:
+      woStatus === "VERIFY"
+        ? "verify_work_order"
+        : woStatus === "FAIL_FATAL"
+        ? "upload_work_order"
+        : undefined,
     explanation_en:
       woStatus === "PASS"
         ? `Work order (₹${woVal.toFixed(2)}L) and CRAC proof meet the ₹${tender.min_single_work_order_lakhs.toFixed(2)}L requirement and are verified.`
@@ -453,6 +594,23 @@ export function runDeterministicAudit(
     clause_ref: tender.clauses.iso_validity.clause_ref,
     is_atc_override: tender.clauses.iso_validity.is_atc_override,
     quote: tender.clauses.iso_validity.quote,
+    takeaway: isoNotAsked
+      ? "Not asked in bid"
+      : windowUnknown
+      ? "Verify bid validity dates"
+      : !isoDoc
+      ? "Missing ISO 9001 certificate"
+      : isoPass
+      ? `Valid +${isoDaysMargin}d past cutoff`
+      : `Expires ${Math.abs(isoDaysMargin)}d before ${formatDisplayDate(requiredCertValidUntil)}`,
+    requirement_summary: isoNotAsked
+      ? "No ISO 9001 certification required."
+      : `Valid ISO 9001:2015 certificate through ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days}d).`,
+    vault_summary: !isoDoc
+      ? "No ISO 9001 certificate in Vault"
+      : isoExpiry
+      ? `Expires ${formatDisplayDate(isoExpiry)}${isoDaysMargin < 0 ? ` (${Math.abs(isoDaysMargin)}d short)` : ""}`
+      : "Expiry date not set on ISO certificate",
     deterministic_formula:
       "iso.expiry_date >= (bid_end_date + bid_validity_days)",
     evaluated_values: `ISO Expiry: ${isoExpiry ? formatDisplayDate(isoExpiry) : "None"} | Required >= ${formatDisplayDate(requiredCertValidUntil)} (${isoDaysMargin >= 0 ? `+${isoDaysMargin}d` : `${isoDaysMargin}d`})`,
@@ -484,12 +642,15 @@ export function runDeterministicAudit(
   if (declCount === 0 && !declUnknown) {
     checks.push({
       rule_id: "RULE_MANDATORY_DECLARATIONS",
-      category: "ATC Annexures",
+      category: "Annexures",
       title: "Mandatory Tender Declarations",
       status: "PASS",
       source_page: tender.clauses.declarations.source_page,
       clause_ref: "Buyer ATC",
       quote: "No declaration or undertaking form found in the buyer's ATC.",
+      takeaway: "None requested",
+      requirement_summary: "No separate buyer undertaking forms found in ATC.",
+      vault_summary: "Nothing required to draft",
       deterministic_formula: "len(tender.mandatory_declarations) == 0",
       evaluated_values: "No declaration forms asked",
       explanation_en:
@@ -502,13 +663,24 @@ export function runDeterministicAudit(
   } else
   checks.push({
     rule_id: "RULE_MANDATORY_DECLARATIONS",
-    category: "ATC Annexures",
+    category: "Annexures",
     title: "Mandatory Tender Declarations",
     status: declarationsGenerated && !declUnknown ? "PASS" : "VERIFY",
     source_page: tender.clauses.declarations.source_page,
     clause_ref: tender.clauses.declarations.clause_ref,
     is_atc_override: tender.clauses.declarations.is_atc_override,
     quote: tender.clauses.declarations.quote,
+    takeaway: declUnknown
+      ? "Check ATC for annexure forms"
+      : declarationsGenerated
+      ? `${declCount}/${declCount} drafts prepared`
+      : `${declCount} annexure draft${declCount === 1 ? "" : "s"} pending`,
+    requirement_summary: declUnknown
+      ? "Verify required declaration annexures inside the bid ATC."
+      : `Signed copies of ${declCount} undertakings: ${declNames}.`,
+    vault_summary: declarationsGenerated
+      ? `All ${declCount} declaration drafts ready in Packet Builder`
+      : `0 of ${declCount} declarations drafted yet`,
     deterministic_formula:
       "all(d in assembled_packet for d in tender.mandatory_declarations)",
     evaluated_values: declarationsGenerated
@@ -538,7 +710,15 @@ export function runDeterministicAudit(
     status: declarationsGenerated ? "PASS" : "VERIFY",
     source_page: tender.clauses.packet_order.source_page,
     clause_ref: tender.clauses.packet_order.clause_ref,
+    is_atc_override: tender.clauses.packet_order.is_atc_override,
     quote: tender.clauses.packet_order.quote,
+    takeaway: declarationsGenerated
+      ? `${tender.packet_sequence.length} sections merged`
+      : `${tender.packet_sequence.length}-part PDF merge pending`,
+    requirement_summary: `Merge documents into one indexed PDF under ${tender.max_packet_mb ?? 10} MB in ${tender.packet_sequence.length}-part sequence.`,
+    vault_summary: declarationsGenerated
+      ? `${tender.packet_sequence.length} sections ordered and packet ready`
+      : `${tender.packet_sequence.length} sections awaiting Packet Builder merge`,
     deterministic_formula:
       "packet.order == tender.packet_sequence AND packet.size_mb <= 10.0",
     evaluated_values: declarationsGenerated

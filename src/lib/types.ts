@@ -152,6 +152,17 @@ export interface TenderSpec {
   };
 }
 
+export type AuditFixAction =
+  | "renew_iso"
+  | "verify_work_order"
+  | "open_packet_builder"
+  | "switch_to_oem"
+  | "update_identity"
+  | "update_udyam"
+  | "update_turnover"
+  | "upload_udin"
+  | "upload_work_order";
+
 export interface AuditCheckResult {
   rule_id: string;
   category: string;
@@ -161,12 +172,20 @@ export interface AuditCheckResult {
   clause_ref: string;
   is_atc_override?: boolean;
   quote: string;
+  /** Short single-line human takeaway shown beneath Blocker/Review checklist rows. */
+  takeaway?: string;
+  /** Clean plain-language requirement statement shown in Inspector (`Bid requires:`). */
+  requirement_summary?: string;
+  /** Clean readable company/Vault summary shown in Inspector (`Your Vault:`). */
+  vault_summary?: string;
+  /** Technical predicate displayed only when `View rule logic` is expanded. */
   deterministic_formula: string;
+  /** Raw field values displayed only when `View rule logic` is expanded. */
   evaluated_values: string;
   explanation_en: string;
   explanation_kn: string;
   explanation_hi: string;
-  fix_action?: "renew_iso" | "verify_work_order" | "open_packet_builder" | "switch_to_oem";
+  fix_action?: AuditFixAction;
 }
 
 export interface AuditReport {

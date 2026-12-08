@@ -3,10 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Lock,
   Loader2,
-  SearchX,
   Unlock,
 } from "lucide-react";
 import {
@@ -15,6 +15,7 @@ import {
   OverallVerdict,
   TenderSpec,
 } from "@/lib/types";
+import { cleanClauseRef } from "@/lib/auditFormat";
 import { closingLabel } from "./AuditSummaryBar";
 
 export interface TenderSummaryOption {
@@ -33,42 +34,41 @@ export { closingLabel };
 interface ComplianceMatrixProps {
   tender: TenderSpec;
   report: AuditReport;
-  searchQuery: string;
-  onClearSearch: () => void;
   activeRuleId: string | null;
   onSelectCheck: (check: AuditCheckResult) => void;
   isUnlocked: boolean;
   canUnlockBids?: boolean;
   onUnlockBid: (tier: "bid_299" | "pro_1999") => void;
+  renderMobileExpanded?: (check: AuditCheckResult) => React.ReactNode;
 }
-
-const SEVERITY_ORDER: Record<AuditCheckResult["status"], number> = {
-  FAIL_FATAL: 0,
-  VERIFY: 1,
-  PASS: 2,
-};
 
 export default function ComplianceMatrix({
   tender,
   report,
-  searchQuery,
-  onClearSearch,
   activeRuleId,
   onSelectCheck,
   isUnlocked,
   canUnlockBids = true,
   onUnlockBid,
+  renderMobileExpanded,
 }: ComplianceMatrixProps) {
-  const [filter, setFilter] = useState<"ALL" | "FAIL_FATAL" | "VERIFY" | "PASS">("ALL");
+  const [passedExpanded, setPassedExpanded] = useState(true);
   const [unlockTier, setUnlockTier] = useState<"bid_299" | "pro_1999">("bid_299");
   const [unlocking, setUnlocking] = useState(false);
   const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     return () => {
       if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
     };
   }, []);
+
+  // Scroll smoothly when Fix Blockers CTA focuses a rule
+  useEffect(() => {
+    if (!activeRuleId || !isUnlocked) return;
+    rowRefs.current[activeRuleId]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeRuleId, isUnlocked]);
 
   const handlePayToUnlock = () => {
     if (unlocking || !canUnlockBids) return;
@@ -80,92 +80,136 @@ export default function ComplianceMatrix({
     }, 650);
   };
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const blockers = report.checks.filter((c) => c.status === "FAIL_FATAL");
+  const reviews = report.checks.filter((c) => c.status === "VERIFY");
+  const passed = report.checks.filter((c) => c.status === "PASS");
 
-  // Strictly sort by severity: Blockers -> Pending -> Passed
-  const sortedChecks = [...report.checks].sort(
-    (a, b) => SEVERITY_ORDER[a.status] - SEVERITY_ORDER[b.status]
-  );
+  const renderIssueRow = (check: AuditCheckResult) => {
+    const isSelected = activeRuleId === check.rule_id;
+    const isBlocker = check.status === "FAIL_FATAL";
+    const cleanedClause = cleanClauseRef(check.clause_ref, check.is_atc_override);
+    const subtitleParts = [cleanedClause, check.takeaway].filter(Boolean);
 
-  const queryFiltered = normalizedQuery
-    ? sortedChecks.filter(
-        (c) =>
-          c.title.toLowerCase().includes(normalizedQuery) ||
-          c.category.toLowerCase().includes(normalizedQuery) ||
-          c.clause_ref.toLowerCase().includes(normalizedQuery) ||
-          c.quote.toLowerCase().includes(normalizedQuery) ||
-          c.explanation_en.toLowerCase().includes(normalizedQuery) ||
-          `p.${c.source_page}`.includes(normalizedQuery) ||
-          `page ${c.source_page}`.includes(normalizedQuery)
-      )
-    : sortedChecks;
+    return (
+      <div
+        key={check.rule_id}
+        ref={(el) => {
+          rowRefs.current[check.rule_id] = el;
+        }}
+      >
+        <button
+          type="button"
+          disabled={!isUnlocked}
+          onClick={() => onSelectCheck(check)}
+          aria-pressed={isSelected}
+          className={`group w-full text-left px-4 py-3 flex items-start justify-between gap-3 transition-colors ${
+            isSelected
+              ? isBlocker
+                ? "bg-[#FDF2F2]/85 shadow-[inset_3px_0_0_#B93829]"
+                : "bg-[#FEF6E7]/85 shadow-[inset_3px_0_0_#D97706]"
+              : "hover:bg-[#FAF7F0]"
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span
+              className={`mt-1.5 h-2.5 w-2.5 rounded-full shrink-0 ${
+                isBlocker ? "bg-[#B93829]" : "bg-[#D97706]"
+              }`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              {/* Line 1: Bold Check Title + single optional ATC badge */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[13px] font-bold leading-snug text-[#111312]">
+                  {check.title}
+                </span>
+                {check.is_atc_override && (
+                  <span className="rounded border border-[#F2CACA] bg-[#FDF2F2] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#B93829]">
+                    ATC
+                  </span>
+                )}
+              </div>
+              {/* Line 2: Concrete human takeaway + clean clause ref (never repeating p.X) */}
+              <div className="mt-0.5 text-[11px] text-[#5A574F] tabular-nums-ui truncate">
+                {subtitleParts.join(" · ")}
+              </div>
+            </div>
+          </div>
 
-  const visibleChecks = queryFiltered.filter((c) =>
-    filter === "ALL" ? true : c.status === filter
-  );
+          {/* Single right-aligned page indicator */}
+          <span
+            className={`mt-0.5 inline-flex items-center gap-0.5 text-xs tabular-nums-ui font-semibold shrink-0 transition ${
+              isSelected
+                ? isBlocker
+                  ? "text-[#B93829]"
+                  : "text-[#B45309]"
+                : "text-[#5A574F] group-hover:text-[#111312]"
+            }`}
+          >
+            p.{check.source_page}
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+
+        {renderMobileExpanded && isSelected && isUnlocked && (
+          <div className="border-t border-[#EFE8DC] bg-[#FAF7F0]/70 px-3 py-2.5 lg:hidden">
+            {renderMobileExpanded(check)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderPassedRow = (check: AuditCheckResult) => {
+    const isSelected = activeRuleId === check.rule_id;
+    return (
+      <div
+        key={check.rule_id}
+        ref={(el) => {
+          rowRefs.current[check.rule_id] = el;
+        }}
+      >
+        <button
+          type="button"
+          disabled={!isUnlocked}
+          onClick={() => onSelectCheck(check)}
+          aria-pressed={isSelected}
+          className={`group w-full text-left px-4 py-2 flex items-center justify-between gap-2 transition-colors ${
+            isSelected
+              ? "bg-[#EBF5EF]/80 shadow-[inset_3px_0_0_#1B4332]"
+              : "hover:bg-[#FAF7F0]"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-[#1B4332]/75 shrink-0" aria-hidden="true" />
+            <span
+              className={`text-xs truncate ${
+                isSelected ? "font-semibold text-[#111312]" : "font-medium text-[#454746]"
+              }`}
+            >
+              {check.title}
+            </span>
+          </div>
+          <span
+            className={`text-[11px] tabular-nums-ui shrink-0 ${
+              isSelected ? "font-semibold text-[#1B4332]" : "text-[#8C877C]"
+            }`}
+          >
+            p.{check.source_page}
+          </span>
+        </button>
+
+        {renderMobileExpanded && isSelected && isUnlocked && (
+          <div className="border-t border-[#EFE8DC] bg-[#FAF7F0]/70 px-3 py-2.5 lg:hidden">
+            {renderMobileExpanded(check)}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#E2DACB] bg-[#FDFBF7] shadow-2xs">
-      {/* Compact Filter Pill Strip */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE8DC] bg-[#FDFBF7] px-3.5 py-2.5 shrink-0 ${
-          !isUnlocked ? "blur-[4px] select-none pointer-events-none opacity-65" : ""
-        }`}
-      >
-        <div
-          className="inline-flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label="Filter compliance checks"
-        >
-          {[
-            { key: "ALL", label: `All ${report.checks.length}`, dot: null },
-            {
-              key: "FAIL_FATAL",
-              label: `Blockers ${report.fail_count}`,
-              dot: report.fail_count > 0 ? "bg-[#B93829]" : null,
-            },
-            {
-              key: "VERIFY",
-              label: `Pending ${report.verify_count}`,
-              dot: report.verify_count > 0 ? "bg-[#D97706]" : null,
-            },
-            { key: "PASS", label: `Passed ${report.pass_count}`, dot: null },
-          ].map((tab) => {
-            const active = filter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                disabled={!isUnlocked}
-                onClick={() => setFilter(tab.key as typeof filter)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs tabular-nums-ui font-semibold transition ${
-                  active
-                    ? "bg-[#1B4332] text-[#FAF7F0] shadow-2xs"
-                    : "border border-[#E2DACB] bg-[#FAF7F0] text-[#5A574F] hover:border-[#1B4332]/40 hover:text-[#111312]"
-                }`}
-              >
-                {tab.dot && (
-                  <span className={`h-2 w-2 rounded-full shrink-0 ${tab.dot}`} aria-hidden="true" />
-                )}
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {normalizedQuery && (
-          <button
-            type="button"
-            onClick={onClearSearch}
-            className="inline-flex items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-2.5 py-1 text-[11px] font-medium text-[#5A574F] hover:text-[#111312]"
-          >
-            <SearchX className="h-3 w-3" />
-            Clear
-          </button>
-        )}
-      </div>
-
-      {/* Scrollable Hairline Table (or Paywall Blur Overlay when locked) */}
       <div
         className={`relative flex-1 min-h-0 custom-scrollbar ${
           isUnlocked ? "overflow-y-auto" : "overflow-hidden"
@@ -177,107 +221,71 @@ export default function ComplianceMatrix({
             !isUnlocked ? "blur-[6px] select-none pointer-events-none opacity-65" : ""
           }`}
         >
-          {visibleChecks.length === 0 ? (
-            <div className="p-8 text-center text-xs text-[#5A574F]">
-              No compliance checks match your current filter.
-            </div>
-          ) : (
-            <table className="w-full border-collapse text-left">
-              <thead className="sr-only">
-                <tr>
-                  <th>Status</th>
-                  <th>Requirement &amp; Clause</th>
-                  <th>Page</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFE8DC]">
-                {visibleChecks.map((check) => {
-                  const isSelected = activeRuleId === check.rule_id;
-                  const dotColor =
-                    check.status === "FAIL_FATAL"
-                      ? "bg-[#B93829]"
-                      : check.status === "VERIFY"
-                      ? "bg-[#D97706]"
-                      : "bg-[#1B4332]";
+          {/* Section 1: BLOCKERS (Expanded, High Contrast) */}
+          {blockers.length > 0 && (
+            <section aria-label="Blockers">
+              <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[#F2CACA] bg-[#FDF2F2]/95 px-4 py-2 backdrop-blur-xs">
+                <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#B93829] tabular-nums-ui">
+                  <span className="h-2 w-2 rounded-full bg-[#B93829]" />
+                  Blockers ({blockers.length})
+                </span>
+                <span className="text-[10px] font-medium text-[#B93829]/80">
+                  Must resolve before bidding
+                </span>
+              </header>
+              <div className="divide-y divide-[#EFE8DC] border-b border-[#E2DACB]">
+                {blockers.map((c) => renderIssueRow(c))}
+              </div>
+            </section>
+          )}
 
-                  return (
-                    <tr
-                      key={check.rule_id}
-                      onClick={() => onSelectCheck(check)}
-                      tabIndex={isUnlocked ? 0 : -1}
-                      onKeyDown={(e) => {
-                        if (isUnlocked && (e.key === "Enter" || e.key === " ")) {
-                          e.preventDefault();
-                          onSelectCheck(check);
-                        }
-                      }}
-                      aria-selected={isSelected}
-                      className={`group cursor-pointer transition-colors ${
-                        isSelected
-                          ? "bg-[#EBF5EF]/75 shadow-[inset_3px_0_0_#1B4332]"
-                          : "hover:bg-[#FAF7F0]"
-                      }`}
-                    >
-                      <td className="w-8 pl-4 pr-1 py-3 align-middle">
-                        <span
-                          className={`inline-block h-2.5 w-2.5 rounded-full ${dotColor}`}
-                          title={
-                            check.status === "FAIL_FATAL"
-                              ? "Blocker"
-                              : check.status === "VERIFY"
-                              ? "Pending verification"
-                              : "Passed"
-                          }
-                        />
-                      </td>
+          {/* Section 2: NEEDS REVIEW (Expanded, Amber Contrast) */}
+          {reviews.length > 0 && (
+            <section aria-label="Needs Review">
+              <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[#F0D19B] bg-[#FEF6E7]/95 px-4 py-2 backdrop-blur-xs">
+                <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#B45309] tabular-nums-ui">
+                  <span className="h-2 w-2 rounded-full bg-[#D97706]" />
+                  Needs Review ({reviews.length})
+                </span>
+                <span className="text-[10px] font-medium text-[#B45309]/80">
+                  Confirm or prepare draft
+                </span>
+              </header>
+              <div className="divide-y divide-[#EFE8DC] border-b border-[#E2DACB]">
+                {reviews.map((c) => renderIssueRow(c))}
+              </div>
+            </section>
+          )}
 
-                      <td className="py-3 pr-2 align-middle">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`text-[13px] leading-snug ${
-                              isSelected
-                                ? "font-bold text-[#111312]"
-                                : "font-semibold text-[#111312]"
-                            }`}
-                          >
-                            {check.title}
-                          </span>
-                          {check.is_atc_override && (
-                            <span className="rounded bg-[#FDF2F2] border border-[#F2CACA] px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-[#B93829]">
-                              ATC
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-[#5A574F] tabular-nums-ui">
-                          {check.category} · {check.clause_ref}
-                        </div>
-                      </td>
-
-                      <td className="py-3 pl-2 pr-3.5 text-right align-middle whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[11px] tabular-nums-ui font-medium transition ${
-                              isSelected
-                                ? "border-[#B7DFC7] bg-[#FDFBF7] text-[#1B4332]"
-                                : "border-[#E2DACB] bg-[#FAF7F0] text-[#454746]"
-                            }`}
-                          >
-                            p.{check.source_page}
-                          </span>
-                          <ChevronRight
-                            className={`h-3.5 w-3.5 transition ${
-                              isSelected
-                                ? "text-[#1B4332] translate-x-0.5"
-                                : "text-[#8C877C] group-hover:text-[#111312]"
-                            }`}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          {/* Section 3: PASSED (Quieter single-line rows with Hide / Show collapse toggle) */}
+          {passed.length > 0 && (
+            <section aria-label="Passed Checks">
+              <header className="flex items-center justify-between border-b border-[#EFE8DC] bg-[#FAF7F0] px-4 py-2">
+                <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#1B4332] tabular-nums-ui">
+                  <span className="h-2 w-2 rounded-full bg-[#1B4332]" />
+                  Passed ({passed.length})
+                </span>
+                <button
+                  type="button"
+                  disabled={!isUnlocked}
+                  aria-expanded={passedExpanded}
+                  onClick={() => setPassedExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
+                >
+                  <span>{passedExpanded ? "Hide" : "Show"}</span>
+                  {passedExpanded ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </header>
+              {passedExpanded && (
+                <div className="divide-y divide-[#F3EFE6] bg-[#FDFBF7]/60">
+                  {passed.map((c) => renderPassedRow(c))}
+                </div>
+              )}
+            </section>
           )}
         </div>
 
@@ -307,7 +315,7 @@ export default function ComplianceMatrix({
                     </strong>{" "}
                     and{" "}
                     <strong className="font-semibold text-[#B45309]">
-                      {report.verify_count} pending
+                      {report.verify_count} need review
                     </strong>{" "}
                     across {tender.total_pages} pages. Unlock once to inspect every clause, compare
                     with Vault, and assemble your packet for free.
@@ -316,8 +324,8 @@ export default function ComplianceMatrix({
 
                 <ul className="space-y-1 text-xs text-[#2C2E2B]">
                   {[
-                    "Every requirement table + EN / ಕನ್ನಡ / हिंदी guidance",
-                    "Exact bid page jumps & Vault comparison details",
+                    "Grouped Blocker & Review list + EN / ಕನ್ನಡ / हिंदी guidance",
+                    "Exact bid page jumps & plain-English Vault comparison",
                     "Permanent bid unlock + free PDF packet assembly",
                   ].map((line) => (
                     <li key={line} className="flex items-center gap-2">

@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runDeterministicAudit, addDaysISO } from "../src/lib/rulesEngine.ts";
+import { cleanClauseRef } from "../src/lib/auditFormat.ts";
 import { INITIAL_COMPANY, INITIAL_VAULT_DOCS, SAMPLE_TENDERS } from "../src/lib/mockData.ts";
 
 const bid = SAMPLE_TENDERS[0];
@@ -51,4 +52,20 @@ test("ISO must stay valid through bid end + validity, not just until bid end", (
   assert.equal(status(audit({ docs: withIso(addDaysISO(bid.bid_end_date, 5)) }), "RULE_ISO_EXPIRY_WINDOW"), "FAIL_FATAL");
   assert.equal(status(audit({ docs: withIso(endPlusValidity) }), "RULE_ISO_EXPIRY_WINDOW"), "PASS");
   assert.equal(status(audit({ tender: { unknown_fields: ["bid_end_date"] } }), "RULE_ISO_EXPIRY_WINDOW"), "VERIFY");
+});
+
+test("audit copy hygiene: cleanClauseRef strips page & ATC duplicates, and empty fields never emit ()", () => {
+  assert.equal(cleanClauseRef("ATC Cl. 14.3(b) & Cl. 24.1 (p.24)", true), "Cl. 14.3(b) & Cl. 24.1");
+  assert.equal(cleanClauseRef("ATC Sec IV, Cl. 14.3(a)", true), "Sec IV, Cl. 14.3(a)");
+  assert.equal(cleanClauseRef("Page 1 EMD Block"), "EMD Block");
+  assert.equal(cleanClauseRef("ATC Page 18"), "ATC");
+
+  const r = audit({ company: { udyam_number: "", pan: "", gstin: "" }, tender: { required_nic_codes: [] } });
+  for (const c of r.checks) {
+    assert.equal(c.explanation_en.includes("()"), false, `${c.rule_id} EN had ()`);
+    assert.equal(c.explanation_kn.includes("()"), false, `${c.rule_id} KN had ()`);
+    assert.equal(c.explanation_hi.includes("()"), false, `${c.rule_id} HI had ()`);
+    assert.ok(c.requirement_summary && c.requirement_summary.length > 0, `${c.rule_id} missing requirement_summary`);
+    assert.ok(c.vault_summary && c.vault_summary.length > 0, `${c.rule_id} missing vault_summary`);
+  }
 });
