@@ -10,7 +10,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  ChevronRight,
   FileCheck2,
   PenLine,
   Lock,
@@ -305,33 +304,6 @@ export default function PacketBuilderView({
     }
   };
 
-  const flowSteps = [
-    {
-      label: "Audit",
-      done: !hasBlockers,
-      active: false,
-      onClick: onBackToAudit,
-    },
-    {
-      label: "Vault",
-      done: readyItemCount >= 6,
-      active: false,
-      onClick: onGoToVault,
-    },
-    {
-      label: "Declarations",
-      done: reviewedDeclarations && eSignConfirmed,
-      active: !reviewedDeclarations || !eSignConfirmed,
-      onClick: () => selectDeclTab("bid_security"),
-    },
-    {
-      label: "Packet",
-      done: Boolean(downloadReady),
-      active: reviewedDeclarations && eSignConfirmed,
-      onClick: undefined,
-    },
-  ];
-
   const disabledReason = !isBidUnlocked
     ? "Unlock this bid audit first to access free packet assembly."
     : hasBlockers
@@ -342,36 +314,8 @@ export default function PacketBuilderView({
 
   return (
     <div className="space-y-4">
-      {/* 4-Step Flow Strip + Editorial Title */}
-      <div className="space-y-2.5">
-        <nav
-          aria-label="Workflow progress"
-          className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums-ui"
-        >
-          {flowSteps.map((st, idx) => (
-            <React.Fragment key={st.label}>
-              {idx > 0 && (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8C877C]" />
-              )}
-              <button
-                type="button"
-                disabled={!st.onClick}
-                onClick={st.onClick}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                  st.active
-                    ? "bg-[#202422] text-[#FAF7F0]"
-                    : st.done
-                    ? "bg-[#EBF5EF] text-[#1B4332] border border-[#B7DFC7]"
-                    : "bg-[#EFE8DC] text-[#5A574F] hover:text-[#111312]"
-                }`}
-              >
-                {st.done && <Check className="h-3 w-3" />}
-                <span>{st.label}</span>
-              </button>
-            </React.Fragment>
-          ))}
-        </nav>
-
+      {/* Editorial Title */}
+      <div>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="text-xs font-medium text-[#5A574F] tabular-nums-ui">

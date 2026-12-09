@@ -168,7 +168,7 @@ export default function GemReadyPage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [targetPage, setTargetPage] = useState<number>(1);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(null);
-  const initialRuleSelectedRef = useRef(false);
+  const lastAutoTenderIdRef = useRef<string | null>(null);
 
   // Track which tenders have generated declarations via Packet Builder
   const [generatedTenderIds, setGeneratedTenderIds] = useState<
@@ -457,15 +457,13 @@ export default function GemReadyPage() {
     [auditReport.checks, activeRuleId]
   );
 
-  // Ensure initial load (and tender changes) always defaults to the highest-priority Blocker -> Review -> Check
+  // Auto-select the highest-priority Blocker -> Review -> Check on initial load or tender switch,
+  // while letting the user collapse all cards cleanly (`activeRuleId === null`).
   useEffect(() => {
     if (!hydrated || vaultLoading) return;
-    const matched = activeRuleId
-      ? auditReport.checks.find((c) => c.rule_id === activeRuleId)
-      : null;
 
-    if (!initialRuleSelectedRef.current) {
-      initialRuleSelectedRef.current = true;
+    if (lastAutoTenderIdRef.current !== activeTender.id) {
+      lastAutoTenderIdRef.current = activeTender.id;
       const priority =
         auditReport.checks.find((c) => c.status === "FAIL_FATAL") ??
         auditReport.checks.find((c) => c.status === "VERIFY") ??
@@ -473,11 +471,17 @@ export default function GemReadyPage() {
       if (priority) {
         setActiveRuleId(priority.rule_id);
         setTargetPage(priority.source_page);
+      } else {
+        setActiveRuleId(null);
+        setTargetPage(1);
       }
       return;
     }
 
-    if (!matched) {
+    if (
+      activeRuleId &&
+      !auditReport.checks.some((c) => c.rule_id === activeRuleId)
+    ) {
       const fallback =
         auditReport.checks.find((c) => c.status === "FAIL_FATAL") ??
         auditReport.checks.find((c) => c.status === "VERIFY") ??
@@ -487,7 +491,7 @@ export default function GemReadyPage() {
         setTargetPage(fallback.source_page);
       }
     }
-  }, [hydrated, vaultLoading, auditReport, activeRuleId]);
+  }, [hydrated, vaultLoading, activeTender.id, auditReport, activeRuleId]);
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);

@@ -16,7 +16,6 @@ import {
   Check,
   X,
   ArrowUpRight,
-  ChevronRight,
   SearchX,
   FileText,
   Database,
@@ -641,25 +640,10 @@ export default function MasterVaultView({
 
   return (
     <div className="space-y-5">
-      {/* Breadcrumb + Entity Heading + Single Derived Status Line */}
+      {/* Entity Heading + Single Derived Status Line */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <nav
-            aria-label="Breadcrumb"
-            className="flex items-center gap-1.5 text-xs font-medium text-[#5A574F]"
-          >
-            <button
-              type="button"
-              onClick={onGoToAudit}
-              className="hover:text-[#1B4332] hover:underline transition"
-            >
-              Audit
-            </button>
-            <ChevronRight className="h-3.5 w-3.5 text-[#8C877C]" />
-            <span className="font-semibold text-[#111312]">Master Vault</span>
-          </nav>
-
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#111312]">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#111312]">
             {company.legal_name}
           </h1>
 
