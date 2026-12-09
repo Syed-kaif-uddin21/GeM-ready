@@ -12,13 +12,15 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  HelpCircle,
   ChevronsUpDown,
   Check,
   SearchX,
   Lock,
   Loader2,
   Unlock,
+  X,
+  RotateCcw,
+  UserCheck,
 } from "lucide-react";
 import {
   AuditCheckResult,
@@ -31,6 +33,15 @@ import {
 import { REFERENCE_TODAY } from "@/lib/mockData";
 import { diffDaysISO, formatDisplayDate } from "@/lib/rulesEngine";
 import { representationDeadline, representationDraft } from "@/lib/atcReview";
+import { nextStep } from "@/lib/nextStep";
+import {
+  ReviewRound,
+  SellerCheck,
+  STATUS_WORD,
+  changesBetween,
+  changesSince,
+  loopState,
+} from "@/lib/reviewLoop";
 
 export interface TenderSummaryOption {
   id: string;
@@ -60,13 +71,20 @@ interface ComplianceMatrixProps {
   searchQuery: string;
   onClearSearch: () => void;
   activeRuleId: string | null;
-  onJumpToClause: (check: AuditCheckResult) => void;
+  /** openPdf false: point the source view at the clause without opening the phone PDF drawer. */
+  onJumpToClause: (check: AuditCheckResult, opts?: { openPdf?: boolean }) => void;
   onQuickFix: (action: NonNullable<AuditCheckResult["fix_action"]>) => void;
   onOpenPacketBuilder: () => void;
   isUnlocked: boolean;
   onUnlockBid: (tier: "bid_299" | "pro_1999") => void;
   /** The seller, to sign a representation draft. */
   company?: CompanyProfile;
+  /** Re-check rounds for this bid, oldest first (upload → review → fix → re-check). */
+  rounds?: ReviewRound[];
+  onRecheck?: () => void;
+  /** Pending items the seller has marked as checked, with their note. */
+  sellerChecks?: Record<string, SellerCheck>;
+  onSellerCheck?: (ruleId: string, note: string | null) => void;
 }
 
 const SEVERITY_ORDER: Record<AuditCheckResult["status"], number> = {
@@ -90,6 +108,10 @@ export default function ComplianceMatrix({
   isUnlocked,
   onUnlockBid,
   company,
+  rounds = [],
+  onRecheck,
+  sellerChecks = {},
+  onSellerCheck,
 }: ComplianceMatrixProps) {
   const [draftOpen, setDraftOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -105,15 +127,29 @@ export default function ComplianceMatrix({
         designation: company?.signatory_designation,
       })
     : "";
+  // The side panel: one check at a time, opened from its row in the results table.
+  const [openRuleId, setOpenRuleId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
   useEffect(() => {
     setDraftOpen(false);
     setCopied(false);
+    setOpenRuleId(null);
   }, [tender.id]);
+  useEffect(() => {
+    setNoteDraft("");
+  }, [openRuleId]);
+  useEffect(() => {
+    if (!openRuleId) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenRuleId(null);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [openRuleId]);
   const [filter, setFilter] = useState<"ALL" | "FAIL_FATAL" | "VERIFY" | "PASS">(
     "ALL"
   );
   const [passedExpanded, setPassedExpanded] = useState(false);
-  const [expandedWhy, setExpandedWhy] = useState<Record<string, boolean>>({});
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [unlockTier, setUnlockTier] = useState<"bid_299" | "pro_1999">("bid_299");
   const [unlocking, setUnlocking] = useState(false);
@@ -251,166 +287,66 @@ export default function ComplianceMatrix({
 
   const firstBlocker = sortedChecks.find((c) => c.status === "FAIL_FATAL");
 
+  // "Resolve blockers" opens the first blocker in the side panel: what to do, then the clause.
   const handleResolvePrimaryBlocker = () => {
     if (!firstBlocker) return;
     setFilter("ALL");
-    onJumpToClause(firstBlocker);
-    if (firstBlocker.fix_action) {
-      onQuickFix(firstBlocker.fix_action);
-    } else {
-      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    setOpenRuleId(firstBlocker.rule_id);
+    onJumpToClause(firstBlocker, { openPdf: false });
   };
 
-  const renderCheckCard = (check: AuditCheckResult) => {
-    const isSelected = activeRuleId === check.rule_id;
-    const isWhyOpen = Boolean(expandedWhy[check.rule_id]);
+  // Upload → review → fix → re-check, until nothing is left.
+  const loop = loopState(report, sellerChecks);
+  const lastRound = rounds[rounds.length - 1];
+  const notRechecked = changesSince(lastRound, report);
+  const lastChanges = changesBetween(rounds[rounds.length - 2], lastRound, report);
+  const openChecks = sortedChecks.filter((c) => c.status !== "PASS");
+  const openedCheck = openRuleId ? report.checks.find((c) => c.rule_id === openRuleId) ?? null : null;
+  const nextIssue = openedCheck
+    ? openChecks[(openChecks.findIndex((c) => c.rule_id === openedCheck.rule_id) + 1) % Math.max(openChecks.length, 1)]
+    : undefined;
 
-    const statusStyles =
-      check.status === "PASS"
-        ? {
-            card: isSelected
-              ? "border-[#1B4332] ring-2 ring-[#1B4332]/15"
-              : "border-[#E2DACB] hover:border-[#1B4332]/40",
-            badge: "bg-[#EBF5EF] text-[#1B4332] border-[#B7DFC7]",
-            quoteBorder: "border-l-[#1B4332]",
-            label: "PASS",
-            icon: <CheckCircle2 className="h-3.5 w-3.5 text-[#1B4332]" />,
-          }
-        : check.status === "FAIL_FATAL"
-        ? {
-            card: isSelected
-              ? "border-[#B93829] ring-2 ring-[#B93829]/15"
-              : "border-[#EAC6C6] hover:border-[#B93829]/55",
-            badge: "bg-[#FDF2F2] text-[#B93829] border-[#F2CACA]",
-            quoteBorder: "border-l-[#B93829]",
-            label: "BLOCKER",
-            icon: <XCircle className="h-3.5 w-3.5 text-[#B93829]" />,
-          }
-        : {
-            card: isSelected
-              ? "border-[#D97706] ring-2 ring-[#D97706]/15"
-              : "border-[#E8D5B0] hover:border-[#D97706]/55",
-            badge: "bg-[#FEF6E7] text-[#B45309] border-[#F0D19B]",
-            quoteBorder: "border-l-[#D97706]",
-            label: "PENDING",
-            icon: <AlertCircle className="h-3.5 w-3.5 text-[#B45309]" />,
-          };
+  const statusMeta = (check: AuditCheckResult) =>
+    check.status === "PASS"
+      ? {
+          badge: "bg-[#EBF5EF] text-[#1B4332] border-[#B7DFC7]",
+          box: "border-[#B7DFC7] bg-[#EBF5EF]",
+          quoteBorder: "border-l-[#1B4332]",
+          row: "hover:bg-[#F3F7F2]",
+          label: "PASS",
+          icon: <CheckCircle2 className="h-3.5 w-3.5 text-[#1B4332]" />,
+        }
+      : check.status === "FAIL_FATAL"
+      ? {
+          badge: "bg-[#FDF2F2] text-[#B93829] border-[#F2CACA]",
+          box: "border-[#F2CACA] bg-[#FDF2F2]",
+          quoteBorder: "border-l-[#B93829]",
+          row: "hover:bg-[#FBF1EF]",
+          label: "BLOCKER",
+          icon: <XCircle className="h-3.5 w-3.5 text-[#B93829]" />,
+        }
+      : {
+          badge: "bg-[#FEF6E7] text-[#B45309] border-[#F0D19B]",
+          box: "border-[#F0D19B] bg-[#FEF6E7]",
+          quoteBorder: "border-l-[#D97706]",
+          row: "hover:bg-[#FDF6EA]",
+          label: "PENDING",
+          icon: <AlertCircle className="h-3.5 w-3.5 text-[#B45309]" />,
+        };
 
-    return (
-      <article
-        key={check.rule_id}
-        onClick={() => onJumpToClause(check)}
-        className={`cursor-pointer rounded-2xl border bg-[#FDFBF7] p-4 transition ${statusStyles.card}`}
-      >
-        {/* Uniform Left Grid: Status row + Quiet Source Link */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide ${statusStyles.badge}`}
-            >
-              {statusStyles.icon}
-              {statusStyles.label}
-            </span>
-            <span className="text-[11px] font-medium text-[#5A574F]">
-              {check.category}
-            </span>
-            {check.is_atc_override && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#F2CACA] bg-[#FDF2F2] px-2 py-0.5 text-[10px] font-semibold text-[#B93829]">
-                <ShieldAlert className="h-3 w-3" />
-                ATC Override
-              </span>
-            )}
-            <span className="rounded-full border border-[#E2DACB] bg-[#EFE8DC]/75 px-2 py-0.5 text-[10px] tabular-nums-ui font-medium text-[#334155]">
-              Source: p.{check.source_page}
-            </span>
-          </div>
+  const isSellerChecked = (check: AuditCheckResult) =>
+    check.status === "VERIFY" && Boolean(sellerChecks[check.rule_id]?.note.trim());
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onJumpToClause(check);
-            }}
-            className="inline-flex items-center gap-1 text-xs tabular-nums-ui font-semibold text-[#1B4332] hover:underline shrink-0 whitespace-nowrap"
-          >
-            View p.{check.source_page} · {check.clause_ref}
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
+  const openCheck = (check: AuditCheckResult) => {
+    setOpenRuleId(check.rule_id);
+    // The side panel comes first; on a phone the PDF opens only from its "View" button.
+    onJumpToClause(check, { openPdf: false });
+  };
 
-        {/* Title (flush left with badges & copy) */}
-        <h2 className="mt-2 font-display text-[17px] font-semibold leading-snug text-[#111312]">
-          {check.title}
-        </h2>
-
-        {/* Plain-Language Guidance */}
-        <p className="mt-1.5 text-[13px] leading-relaxed text-[#2C2E2B] tabular-nums-ui">
-          {getExplanation(check)}
-        </p>
-
-        {/* High-Contrast Upright Clause Quote */}
-        <div
-          className={`mt-2.5 rounded-r-xl border border-[#E2DACB] border-l-[3px] ${statusStyles.quoteBorder} bg-[#F5F0E6] px-3 py-2`}
-        >
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] tabular-nums-ui mb-0.5">
-            Source · p.{check.source_page} ({check.clause_ref})
-          </div>
-          <p className="text-xs leading-relaxed text-[#1F2421]">
-            &ldquo;{check.quote}&rdquo;
-          </p>
-        </div>
-
-        {/* Card Actions Row */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFE8DC]">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setExpandedWhy((prev) => ({
-                ...prev,
-                [check.rule_id]: !prev[check.rule_id],
-              }));
-            }}
-            className="inline-flex min-h-[34px] items-center gap-1.5 text-xs font-medium text-[#5A574F] hover:text-[#111312] transition"
-          >
-            <HelpCircle className="h-3.5 w-3.5 text-[#1B4332]" />
-            {isWhyOpen ? "Hide details" : "Why this result?"}
-          </button>
-
-          {check.fix_action && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onQuickFix(check.fix_action!);
-              }}
-              className="inline-flex min-h-[38px] sm:min-h-[34px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3.5 py-1.5 text-xs font-semibold text-[#1B4332] hover:bg-[#1B4332] hover:text-[#FAF7F0] hover:border-[#1B4332] transition"
-            >
-              {fixButtonLabel[check.fix_action]}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Inline Plain-Language Evaluation Breakdown */}
-        {isWhyOpen && (
-          <div className="mt-2.5 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-3 text-xs tabular-nums-ui space-y-1.5">
-            <div className="flex flex-wrap gap-1.5">
-              <span className="font-semibold text-[#5A574F]">Condition:</span>
-              <span className="text-[#111312]">
-                {check.deterministic_formula}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <span className="font-semibold text-[#5A574F]">Evaluated:</span>
-              <span className="font-medium text-[#1B4332]">
-                {check.evaluated_values}
-              </span>
-            </div>
-          </div>
-        )}
-
+  // Buyer clauses that may break GeM's banned list, or that differ from the bid details: each one,
+  // and one representation (on the first check that has items) for the seller to send themselves.
+  const atcBlock = (check: AuditCheckResult) => (
+    <>
         {/* Buyer clauses that may break GeM's banned list, or that differ from the bid details: each one,
             and one representation (on the first card that has items) for the seller to send themselves */}
         {tender.atc_review &&
@@ -506,7 +442,179 @@ export default function ComplianceMatrix({
             )}
           </div>
         )}
-      </article>
+    </>
+  );
+
+  /** One row of the results table. Clicking it opens the side panel and turns the PDF to the clause. */
+  const renderRow = (check: AuditCheckResult) => {
+    const m = statusMeta(check);
+    const isOpen = openRuleId === check.rule_id;
+    return (
+      <tr
+        key={check.rule_id}
+        tabIndex={0}
+        aria-label={`${m.label}: ${check.title}. Open what to do.`}
+        onClick={() => openCheck(check)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openCheck(check);
+          }
+        }}
+        className={`cursor-pointer border-b border-[#EFE8DC] align-top transition focus:outline-none focus-visible:bg-[#EFE8DC] ${m.row} ${
+          isOpen || activeRuleId === check.rule_id ? "bg-[#EFE8DC]/70" : ""
+        }`}
+      >
+        <td className="py-2.5 pl-3 pr-2 whitespace-nowrap">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide ${m.badge}`}
+          >
+            {m.icon}
+            {m.label}
+          </span>
+          {isSellerChecked(check) && (
+            <div className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-[#1B4332]">
+              <UserCheck className="h-3 w-3" />
+              Checked by you
+            </div>
+          )}
+        </td>
+        <td className="py-2.5 pr-2">
+          <div className="text-[13px] font-semibold leading-snug text-[#111312]">{check.title}</div>
+          <div className="mt-0.5 text-[11px] text-[#5A574F]">
+            {check.category}
+            {check.is_atc_override ? " · ATC" : ""}
+          </div>
+        </td>
+        <td className="hidden sm:table-cell py-2.5 pr-2 text-[12px] leading-snug text-[#2C2E2B]">
+          <span className="line-clamp-2">{nextStep(check)}</span>
+        </td>
+        <td className="py-2.5 pr-3 text-right text-[11px] tabular-nums-ui font-semibold text-[#1B4332] whitespace-nowrap">
+          p.{check.source_page}
+        </td>
+      </tr>
+    );
+  };
+
+  /** The side panel: what to do first, the clause second, then why and how it was checked. */
+  const renderDetail = (check: AuditCheckResult) => {
+    const m = statusMeta(check);
+    const mine = sellerChecks[check.rule_id];
+    return (
+      <div className="space-y-4">
+        <section className={`rounded-xl border px-3.5 py-3 ${m.box}`}>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
+            What to do
+          </div>
+          <p className="mt-1 font-display text-[17px] font-semibold leading-snug text-[#111312]">
+            {nextStep(check)}
+          </p>
+          {check.fix_action && (
+            <button
+              type="button"
+              onClick={() => onQuickFix(check.fix_action!)}
+              className="mt-2.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#1B4332] px-3.5 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
+            >
+              {fixButtonLabel[check.fix_action]}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </section>
+
+        <section>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] tabular-nums-ui">
+              The clause · p.{check.source_page} ({check.clause_ref})
+            </div>
+            <button
+              type="button"
+              onClick={() => onJumpToClause(check)}
+              className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums-ui font-semibold text-[#1B4332] hover:underline"
+            >
+              View p.{check.source_page}
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div
+            className={`mt-1.5 rounded-r-xl border border-[#E2DACB] border-l-[3px] ${m.quoteBorder} bg-[#F5F0E6] px-3 py-2`}
+          >
+            <p className="text-xs leading-relaxed text-[#1F2421]">&ldquo;{check.quote}&rdquo;</p>
+          </div>
+        </section>
+
+        <section>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">Why</div>
+          <p className="mt-1 text-[13px] leading-relaxed text-[#2C2E2B] tabular-nums-ui">
+            {getExplanation(check)}
+          </p>
+        </section>
+
+        <section className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-3 text-xs tabular-nums-ui space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
+            How it was checked
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <span className="font-semibold text-[#5A574F]">Condition:</span>
+            <span className="text-[#111312]">{check.deterministic_formula}</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <span className="font-semibold text-[#5A574F]">Evaluated:</span>
+            <span className="font-medium text-[#1B4332]">{check.evaluated_values}</span>
+          </div>
+        </section>
+
+        {atcBlock(check)}
+
+        {check.status === "VERIFY" && onSellerCheck && (
+          <section className="rounded-xl border border-[#D7CEBC] bg-[#FDFBF7] p-3 space-y-2">
+            {mine?.note.trim() ? (
+              <>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1B4332]">
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Checked by you
+                </div>
+                <p className="text-xs text-[#2C2E2B]">&ldquo;{mine.note}&rdquo;</p>
+                <p className="text-[11px] text-[#5A574F]">
+                  It stays pending in the audit: this is your call, not a pass.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSellerCheck(check.rule_id, null)}
+                  className="text-xs font-semibold text-[#5A574F] hover:text-[#111312] underline"
+                >
+                  Undo
+                </button>
+              </>
+            ) : (
+              <>
+                <label htmlFor="seller-check-note" className="block text-xs font-semibold text-[#111312]">
+                  Settled it? Mark it as checked
+                </label>
+                <p className="text-[11px] text-[#5A574F]">
+                  Say how, for example &ldquo;Buyer replied on GeM: the relaxation applies&rdquo;. It stays pending in
+                  the audit.
+                </p>
+                <textarea
+                  id="seller-check-note"
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  rows={2}
+                  className="w-full rounded-lg border border-[#D7CEBC] bg-[#FAF7F0] p-2 text-xs text-[#111312] focus:border-[#1B4332] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!noteDraft.trim()}
+                  onClick={() => onSellerCheck(check.rule_id, noteDraft.trim())}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#1B4332] px-3 py-1 text-xs font-semibold text-[#1B4332] hover:bg-[#1B4332] hover:text-[#FAF7F0] transition disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Mark as checked
+                </button>
+              </>
+            )}
+          </section>
+        )}
+      </div>
     );
   };
 
@@ -515,7 +623,7 @@ export default function ComplianceMatrix({
     tender.buyer_name.split("(")[0].trim();
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#E2DACB] bg-[#FAF7F0]">
+    <div className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-[#E2DACB] bg-[#FAF7F0]">
       {/* Bid Header: Combobox Switcher + Compact Title + Deadline Strip + Readiness Progress */}
       <div className="border-b border-[#E2DACB] bg-[#FDFBF7] px-4 sm:px-5 py-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -805,40 +913,110 @@ export default function ComplianceMatrix({
               : ""
           }`}
         >
-          {primaryChecks.map((check) => renderCheckCard(check))}
-
-          {collapsedPassedChecks.length > 0 && (
-            <div className="rounded-2xl border border-[#E2DACB] bg-[#FDFBF7] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setPassedExpanded((v) => !v)}
-                aria-expanded={passedExpanded}
-                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#FAF7F0] transition"
-              >
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-[#1B4332] shrink-0" />
-                  <span className="text-xs font-semibold text-[#111312] tabular-nums-ui">
-                    Passed checks ({collapsedPassedChecks.length})
-                  </span>
-                  <span className="text-[11px] text-[#5A574F] hidden sm:inline">
-                    — verified against Master Vault
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#5A574F]">
-                  {passedExpanded ? "Collapse" : "Show"}
-                  {passedExpanded ? (
-                    <ChevronDown className="h-4 w-4" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4" />
-                  )}
-                </span>
-              </button>
-
-              {passedExpanded && (
-                <div className="border-t border-[#E2DACB] bg-[#FAF7F0]/60 p-3 space-y-2.5">
-                  {collapsedPassedChecks.map((check) => renderCheckCard(check))}
-                </div>
+          {/* Review loop: where the seller is, and what the last re-check changed */}
+          <div className="rounded-2xl border border-[#E2DACB] bg-[#FDFBF7] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ol className="flex flex-wrap items-center gap-1 text-[11px] font-semibold" aria-label="Review loop">
+                {[
+                  { label: "Upload", done: true, now: false },
+                  { label: "Review", done: rounds.length > 0, now: rounds.length === 0 },
+                  { label: "Fix", done: loop.stage === "ready", now: loop.stage !== "ready" && notRechecked.length === 0 },
+                  { label: "Re-check", done: loop.stage === "ready" && notRechecked.length === 0, now: notRechecked.length > 0 },
+                ].map((st, i) => (
+                  <li key={st.label} className="flex items-center gap-1">
+                    {i > 0 && <ChevronRight className="h-3 w-3 text-[#B9B0A0]" aria-hidden="true" />}
+                    <span
+                      aria-current={st.now ? "step" : undefined}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                        st.now
+                          ? "bg-[#1B4332] text-[#FAF7F0]"
+                          : st.done
+                          ? "bg-[#EBF5EF] text-[#1B4332]"
+                          : "bg-[#EFE8DC] text-[#5A574F]"
+                      }`}
+                    >
+                      {st.done && !st.now && <Check className="h-3 w-3" />}
+                      {st.label}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {onRecheck && (
+                <button
+                  type="button"
+                  onClick={onRecheck}
+                  disabled={notRechecked.length === 0}
+                  title={notRechecked.length === 0 ? `Nothing has changed since round ${lastRound?.n ?? 1}` : undefined}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-[#1B4332] px-3 py-1 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:bg-[#EFE8DC] disabled:text-[#8C877C]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Re-check{notRechecked.length > 0 ? ` (${notRechecked.length} change${notRechecked.length === 1 ? "" : "s"})` : ""}
+                </button>
               )}
+            </div>
+            <p className="text-xs leading-relaxed text-[#2C2E2B] tabular-nums-ui">
+              <span className="font-semibold text-[#111312]">Round {lastRound?.n ?? 1}.</span>{" "}
+              {loop.stage === "fix_blockers"
+                ? `${loop.blockers} blocker${loop.blockers === 1 ? "" : "s"} to fix${
+                    loop.openPending ? ` and ${loop.openPending} pending` : ""
+                  }. Open a row to see what to do, fix it, then re-check.`
+                : loop.stage === "settle_pending"
+                ? `No blockers. ${loop.openPending} pending item${loop.openPending === 1 ? "" : "s"} to settle: do what each row says, then mark it as checked.`
+                : `All clear${
+                    loop.sellerChecked ? ` (${loop.sellerChecked} pending item${loop.sellerChecked === 1 ? " is" : "s are"} your own call)` : ""
+                  }. Assemble the packet, review it, sign with your own DSC and upload it on GeM yourself.`}
+            </p>
+            {notRechecked.length > 0 ? (
+              <p className="text-[11px] text-[#B45309]">
+                Changed since round {lastRound?.n ?? 1}, not re-checked yet:{" "}
+                {notRechecked.map((c) => `${c.title} (${STATUS_WORD[c.from]} → ${STATUS_WORD[c.to]})`).join("; ")}
+              </p>
+            ) : lastChanges.length > 0 ? (
+              <p className="text-[11px] text-[#1B4332]">
+                Round {lastRound!.n} vs round {lastRound!.n - 1}:{" "}
+                {lastChanges.map((c) => `${c.title} (${STATUS_WORD[c.from]} → ${STATUS_WORD[c.to]})`).join("; ")}
+              </p>
+            ) : null}
+          </div>
+
+          {/* Results table: one row per check, worst first. A row opens the side panel. */}
+          {(primaryChecks.length > 0 || collapsedPassedChecks.length > 0) && (
+            <div className="overflow-hidden rounded-2xl border border-[#E2DACB] bg-[#FDFBF7]">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[#E2DACB] bg-[#F5F0E6] text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
+                    <th scope="col" className="py-2 pl-3 pr-2 font-semibold">Status</th>
+                    <th scope="col" className="py-2 pr-2 font-semibold">Check</th>
+                    <th scope="col" className="hidden sm:table-cell py-2 pr-2 font-semibold">What to do</th>
+                    <th scope="col" className="py-2 pr-3 text-right font-semibold">Page</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {primaryChecks.map((check) => renderRow(check))}
+                  {collapsedPassedChecks.length > 0 && (
+                    <tr className="border-b border-[#EFE8DC]">
+                      <td colSpan={4} className="p-0">
+                        <button
+                          type="button"
+                          onClick={() => setPassedExpanded((v) => !v)}
+                          aria-expanded={passedExpanded}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-[#FAF7F0] transition"
+                        >
+                          <span className="flex items-center gap-2 text-xs font-semibold text-[#111312] tabular-nums-ui">
+                            <CheckCircle2 className="h-4 w-4 text-[#1B4332] shrink-0" />
+                            Passed checks ({collapsedPassedChecks.length})
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#5A574F]">
+                            {passedExpanded ? "Hide" : "Show"}
+                            {passedExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                          </span>
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                  {passedExpanded && collapsedPassedChecks.map((check) => renderRow(check))}
+                </tbody>
+              </table>
             </div>
           )}
 
@@ -957,6 +1135,71 @@ export default function ComplianceMatrix({
           </div>
         )}
       </div>
+
+      {/* Side panel for one check: what to do first, the clause second. On a phone it is pinned to the
+          screen, above the bottom bar and below the PDF drawer that its "View" button opens. */}
+      {openedCheck && isUnlocked && (
+        <>
+          <div
+            className="fixed inset-0 z-[44] bg-[#111312]/20 lg:absolute lg:z-30"
+            onClick={() => setOpenRuleId(null)}
+            aria-hidden="true"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`What to do: ${openedCheck.title}`}
+            className="fixed inset-y-0 right-0 z-[45] flex w-full sm:w-[92%] max-w-[560px] flex-col border-l border-[#D7CEBC] bg-[#FDFBF7] shadow-2xl lg:absolute lg:z-40"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-[#E2DACB] px-4 py-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide ${statusMeta(openedCheck).badge}`}
+                  >
+                    {statusMeta(openedCheck).icon}
+                    {statusMeta(openedCheck).label}
+                  </span>
+                  <span className="text-[11px] font-medium text-[#5A574F]">{openedCheck.category}</span>
+                  {openedCheck.is_atc_override && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#F2CACA] bg-[#FDF2F2] px-2 py-0.5 text-[10px] font-semibold text-[#B93829]">
+                      <ShieldAlert className="h-3 w-3" />
+                      ATC
+                    </span>
+                  )}
+                </div>
+                <h2 className="mt-1 font-display text-[18px] font-semibold leading-snug text-[#111312]">
+                  {openedCheck.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenRuleId(null)}
+                aria-label="Close"
+                className="rounded-full p-1.5 text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4">{renderDetail(openedCheck)}</div>
+            <div className="flex items-center justify-between gap-2 border-t border-[#E2DACB] px-4 py-2.5">
+              <span className="text-[11px] text-[#5A574F] tabular-nums-ui">
+                {openChecks.length} item{openChecks.length === 1 ? "" : "s"} left to fix or settle
+              </span>
+              {nextIssue && nextIssue.rule_id !== openedCheck.rule_id && (
+                <button
+                  type="button"
+                  onClick={() => openCheck(nextIssue)}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-xs font-semibold text-[#1B4332] hover:border-[#1B4332] transition"
+                >
+                  Next item
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </aside>
+        </>
+      )}
 
       {/* Sticky Bottom Action Bar */}
       <div className="border-t border-[#E2DACB] bg-[#FDFBF7] px-4 py-3">

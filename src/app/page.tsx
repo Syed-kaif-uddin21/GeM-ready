@@ -55,6 +55,7 @@ import {
   type SyncMode,
 } from "@/lib/sync";
 import type { AuditRun } from "@/lib/server/repo";
+import { ReviewRound, SellerCheck, snapshot } from "@/lib/reviewLoop";
 import ComplianceMatrix, {
   TenderSummaryOption,
 } from "@/components/ComplianceMatrix";
@@ -156,6 +157,9 @@ export default function GemReadyPage() {
   const [syncMode, setSyncMode] = useState<SyncMode>("checking");
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [auditRuns, setAuditRuns] = useState<AuditRun[]>([]);
+  // Upload → review → fix → re-check: rounds and the seller's own notes, per bid, for this session.
+  const [reviewRounds, setReviewRounds] = useState<Record<string, ReviewRound[]>>({});
+  const [sellerChecks, setSellerChecks] = useState<Record<string, Record<string, SellerCheck>>>({});
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applySaved = (saved: Partial<SavedState>) => {
@@ -287,6 +291,35 @@ export default function GemReadyPage() {
     [company, vaultDocs, activeTender, generatedTenderIds]
   );
 
+  // Round 1 is the first time the seller sees an unlocked bid's results.
+  useEffect(() => {
+    if (!isActiveBidUnlocked) return;
+    setReviewRounds((prev) =>
+      prev[activeTender.id]?.length
+        ? prev
+        : { ...prev, [activeTender.id]: [snapshot(auditReport, 1, new Date().toISOString())] }
+    );
+  }, [activeTender.id, isActiveBidUnlocked, auditReport]);
+
+  const handleRecheck = () => {
+    setReviewRounds((prev) => {
+      const list = prev[activeTender.id] ?? [];
+      return {
+        ...prev,
+        [activeTender.id]: [...list, snapshot(auditReport, list.length + 1, new Date().toISOString())],
+      };
+    });
+  };
+
+  const handleSellerCheck = (ruleId: string, note: string | null) => {
+    setSellerChecks((prev) => {
+      const forBid = { ...(prev[activeTender.id] ?? {}) };
+      if (note) forBid[ruleId] = { note, at: new Date().toISOString() };
+      else delete forBid[ruleId];
+      return { ...prev, [activeTender.id]: forBid };
+    });
+  };
+
   const tenderOptions: TenderSummaryOption[] = useMemo(
     () =>
       allTenders.map((t) => {
@@ -413,10 +446,10 @@ export default function GemReadyPage() {
     }, 0);
   };
 
-  const handleJumpToClause = (check: AuditCheckResult) => {
+  const handleJumpToClause = (check: AuditCheckResult, opts?: { openPdf?: boolean }) => {
     setActiveRuleId(check.rule_id);
     setTargetPage(check.source_page);
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+    if (opts?.openPdf !== false && typeof window !== "undefined" && window.innerWidth < 1024) {
       openMobilePdfDrawer();
     }
   };
@@ -1038,6 +1071,10 @@ export default function GemReadyPage() {
                   isUnlocked={isActiveBidUnlocked}
                   onUnlockBid={handleUnlockBid}
                   company={company}
+                  rounds={reviewRounds[activeTender.id] ?? []}
+                  onRecheck={handleRecheck}
+                  sellerChecks={sellerChecks[activeTender.id] ?? {}}
+                  onSellerCheck={handleSellerCheck}
                 />
               </div>
 
