@@ -106,6 +106,7 @@ _ROWS: dict[str, tuple[str, str, str, str, list[str]]] = {
     "I5": ("Buyer ATC", "Watch for buyer clarification requests", "reminder", "V", ["DGMS", "GTC"]),
     "J1": ("Packet", "Every listed document has a file", "auto", "V", ["DGMS", "IITK"]),
     "J2": ("Packet", "Upload size limit (none found for seller uploads)", "reminder", "U", []),
+    "I6": ("Buyer ATC", "Every buyer clause is checked, covered or listed for the seller", "auto", "V", ["IITK", "DGMS"]),
 }
 
 CATALOGUE: dict[str, dict] = {

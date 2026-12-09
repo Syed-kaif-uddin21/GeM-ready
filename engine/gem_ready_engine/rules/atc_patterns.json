@@ -1,0 +1,731 @@
+{
+ "version": "2026-12-09",
+ "about": "Clause patterns for the buyer's ATC. Each turns a matching clause into a requirement of one generic kind. A pattern is a recogniser, not a legal claim: the requirement's authority is the buyer's own clause, quoted with its page. Every pattern must match its examples (engine/tests).",
+ "patterns": [
+  {
+   "id": "turnover_oem",
+   "group": "turnover",
+   "kind": "min_turnover",
+   "title": "OEM average turnover of {amount} {unit}",
+   "regex": "turnover[^.;]{0,120}?(?:rs\\.?|inr|₹)\\s*(?P<amount>[\\d,]+(?:\\.\\d+)?)\\s*(?P<unit>crores?|cr\\b|lakhs?|lacs?)?",
+   "params": {
+    "who": "oem"
+   },
+   "catalogue": "C3",
+   "examples": [
+    "The OEM must have an average annual turnover of Rs 5 Crore in the last three years."
+   ],
+   "require": "\\bOEMs?\\b|original\\s+equipment\\s+manufacturer"
+  },
+  {
+   "id": "turnover_bidder",
+   "group": "turnover",
+   "kind": "min_turnover",
+   "title": "Average annual turnover of {amount} {unit}",
+   "regex": "turnover[^.;]{0,120}?(?:rs\\.?|inr|₹)\\s*(?P<amount>[\\d,]+(?:\\.\\d+)?)\\s*(?P<unit>crores?|cr\\b|lakhs?|lacs?)?",
+   "params": {
+    "who": "bidder"
+   },
+   "catalogue": "C1",
+   "examples": [
+    "The bidder shall have a minimum average annual turnover of INR 50 Lakhs during the last 3 financial years."
+   ]
+  },
+  {
+   "id": "net_worth",
+   "group": "net_worth",
+   "kind": "net_worth",
+   "title": "Net worth",
+   "regex": "net[\\s-]*worth(?:[^.;]{0,80}?(?:rs\\.?|inr|₹)\\s*(?P<amount>[\\d,]+(?:\\.\\d+)?)\\s*(?P<unit>crores?|cr\\b|lakhs?|lacs?)?)?",
+   "params": {},
+   "catalogue": "C7",
+   "examples": [
+    "The bidder must have a positive net worth as per the latest audited balance sheet."
+   ]
+  },
+  {
+   "id": "experience_years",
+   "group": "experience",
+   "kind": "min_years",
+   "title": "{years} years of experience",
+   "regex": "(?P<years>\\d{1,2})\\s*(?:\\(\\w+\\)\\s*)?(?:years?|yrs?)\\s+(?:of\\s+)?(?:\\w+\\s+){0,3}?experience",
+   "params": {},
+   "catalogue": "D1",
+   "examples": [
+    "Bidder should have 5 years of experience in supply of similar items."
+   ]
+  },
+  {
+   "id": "experience_years_2",
+   "group": "experience",
+   "kind": "min_years",
+   "title": "{years} years of experience",
+   "regex": "experience\\s+of\\s+(?:at\\s+least\\s+|minimum\\s+|min\\.?\\s+)?(?P<years>\\d{1,2})\\s*(?:years?|yrs?)",
+   "params": {},
+   "catalogue": "D1",
+   "examples": [
+    "The firm must have experience of minimum 3 years in this field."
+   ]
+  },
+  {
+   "id": "docs_turnover",
+   "group": "turnover",
+   "kind": "covered",
+   "title": "Turnover proof",
+   "regex": "\\b(?:bidder|oem)\\s+(?:average\\s+)?(?:annual\\s+)?turnover\\b",
+   "params": {
+    "rule": "RULE_TURNOVER_MATH"
+   },
+   "catalogue": "C1",
+   "examples": [
+    "Bidder Turnover",
+    "OEM Annual Turnover"
+   ]
+  },
+  {
+   "id": "docs_experience",
+   "group": "experience",
+   "kind": "covered",
+   "title": "Experience and past performance proof",
+   "regex": "experience\\s+criteria|past\\s+performance",
+   "params": {
+    "rule": "RULE_PAST_WORK_ORDER"
+   },
+   "catalogue": "D1",
+   "examples": [
+    "Experience Criteria",
+    "Past Performance"
+   ]
+  },
+  {
+   "id": "iso",
+   "group": "iso",
+   "kind": "certificate",
+   "title": "ISO {std} certificate",
+   "regex": "\\bISO\\s*[-:/]?\\s*(?P<std>9001|14001|45001|27001|13485|22000|50001|17025|20000)",
+   "params": {
+    "names": [
+     "ISO {std}"
+    ],
+    "doc_types": [
+     "iso"
+    ],
+    "number": "{std}"
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Bidder must upload a valid ISO 14001 certificate.",
+    "OEM shall be ISO 9001:2015 certified."
+   ]
+  },
+  {
+   "id": "bis",
+   "group": "bis",
+   "kind": "certificate",
+   "title": "BIS licence",
+   "regex": "\\bBIS\\b[^.;]{0,40}?(?:licen[cs]e|certificat|mark|registration)|\\bISI\\s+mark|\\bIS\\s*[:-]?\\s*\\d{3,5}\\b",
+   "params": {
+    "names": [
+     "BIS",
+     "ISI"
+    ],
+    "doc_types": [
+     "bis"
+    ]
+   },
+   "catalogue": "E2",
+   "examples": [
+    "The product shall carry ISI mark and a valid BIS licence must be uploaded."
+   ]
+  },
+  {
+   "id": "nabl",
+   "group": "nabl",
+   "kind": "certificate",
+   "title": "NABL accreditation or test report",
+   "regex": "\\bNABL\\b",
+   "params": {
+    "names": [
+     "NABL"
+    ],
+    "doc_types": [
+     "nabl"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Test report from a NABL accredited lab shall be submitted."
+   ]
+  },
+  {
+   "id": "ce_mark",
+   "group": "ce_mark",
+   "kind": "certificate",
+   "title": "CE certificate",
+   "regex": "\\bCE\\s+(?:mark|certif)",
+   "params": {
+    "names": [
+     "CE"
+    ],
+    "doc_types": [
+     "ce_mark"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "The equipment must have CE certification."
+   ]
+  },
+  {
+   "id": "bee",
+   "group": "bee",
+   "kind": "certificate",
+   "title": "BEE star rating",
+   "regex": "\\bBEE\\b|\\bstar\\s+rating",
+   "params": {
+    "names": [
+     "BEE",
+     "star"
+    ],
+    "doc_types": [
+     "bee"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Air conditioners must have a BEE 5 star rating."
+   ]
+  },
+  {
+   "id": "rohs",
+   "group": "rohs",
+   "kind": "certificate",
+   "title": "RoHS compliance",
+   "regex": "\\bRoHS\\b",
+   "params": {
+    "names": [
+     "RoHS"
+    ],
+    "doc_types": [
+     "rohs"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Product shall be RoHS compliant and certificate to be attached."
+   ]
+  },
+  {
+   "id": "type_test",
+   "group": "type_test",
+   "kind": "document",
+   "title": "Type test report",
+   "regex": "type\\s+test(?:ing)?\\s+(?:report|certificate)",
+   "params": {
+    "names": [
+     "type test"
+    ],
+    "doc_types": [
+     "type_test"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Type test report from CPRI must be uploaded."
+   ]
+  },
+  {
+   "id": "drug_licence",
+   "group": "drug_licence",
+   "kind": "document",
+   "title": "Drug licence",
+   "regex": "\\bdrug\\s+licen[cs]e|\\bCDSCO\\b",
+   "params": {
+    "names": [
+     "drug licence",
+     "CDSCO"
+    ],
+    "doc_types": [
+     "drug_licence"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Valid drug licence is mandatory."
+   ]
+  },
+  {
+   "id": "fssai",
+   "group": "fssai",
+   "kind": "document",
+   "title": "FSSAI licence",
+   "regex": "\\bFSSAI\\b",
+   "params": {
+    "names": [
+     "FSSAI"
+    ],
+    "doc_types": [
+     "fssai"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Bidder must hold a valid FSSAI licence."
+   ]
+  },
+  {
+   "id": "pollution",
+   "group": "pollution",
+   "kind": "document",
+   "title": "Pollution control board consent",
+   "regex": "pollution\\s+control\\s+board|\\b[CS]PCB\\b|consent\\s+to\\s+operate",
+   "params": {
+    "names": [
+     "pollution",
+     "PCB",
+     "consent to operate"
+    ],
+    "doc_types": [
+     "pollution"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Consent to operate from the State Pollution Control Board shall be submitted."
+   ]
+  },
+  {
+   "id": "epf_esic",
+   "group": "epf_esic",
+   "kind": "document",
+   "title": "EPF and ESIC registration",
+   "regex": "\\b(?:EPFO?|ESIC?)\\b|provident\\s+fund",
+   "params": {
+    "names": [
+     "EPF",
+     "ESIC",
+     "provident fund"
+    ],
+    "doc_types": [
+     "epf_esic"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Bidder must have valid EPF and ESIC registration."
+   ]
+  },
+  {
+   "id": "labour_licence",
+   "group": "labour_licence",
+   "kind": "document",
+   "title": "Labour licence",
+   "regex": "labou?r\\s+licen[cs]e",
+   "params": {
+    "names": [
+     "labour licence",
+     "labor license"
+    ],
+    "doc_types": [
+     "labour_licence"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "The contractor shall possess a valid labour licence."
+   ]
+  },
+  {
+   "id": "psara",
+   "group": "psara",
+   "kind": "document",
+   "title": "PSARA licence",
+   "regex": "\\bPSARA\\b|private\\s+security\\s+agenc",
+   "params": {
+    "names": [
+     "PSARA"
+    ],
+    "doc_types": [
+     "psara"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Security agency must have a PSARA licence for the state."
+   ]
+  },
+  {
+   "id": "trade_licence",
+   "group": "trade_licence",
+   "kind": "document",
+   "title": "Trade licence",
+   "regex": "trade\\s+licen[cs]e|shops?\\s+(?:and|&)\\s+establishments?",
+   "params": {
+    "names": [
+     "trade licence",
+     "shop and establishment"
+    ],
+    "doc_types": [
+     "trade_licence"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Copy of trade licence to be uploaded."
+   ]
+  },
+  {
+   "id": "factory_licence",
+   "group": "factory_licence",
+   "kind": "document",
+   "title": "Factory licence",
+   "regex": "factory\\s+licen[cs]e",
+   "params": {
+    "names": [
+     "factory licence"
+    ],
+    "doc_types": [
+     "factory_licence"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Manufacturer must furnish a factory licence."
+   ]
+  },
+  {
+   "id": "balance_sheet",
+   "group": "balance_sheet",
+   "kind": "document",
+   "title": "Audited balance sheets",
+   "regex": "audited\\s+(?:balance\\s+sheets?|financial\\s+statements?|accounts)",
+   "params": {
+    "names": [
+     "balance sheet",
+     "audited"
+    ],
+    "doc_types": [
+     "balance_sheet"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Audited balance sheets of the last three years are to be submitted."
+   ]
+  },
+  {
+   "id": "itr",
+   "group": "itr",
+   "kind": "document",
+   "title": "Income tax returns",
+   "regex": "income\\s+tax\\s+returns?|\\bITRs?\\b",
+   "params": {
+    "names": [
+     "ITR",
+     "income tax return"
+    ],
+    "doc_types": [
+     "itr"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Copies of ITR for the last 3 years must be uploaded."
+   ]
+  },
+  {
+   "id": "oem_authorisation",
+   "group": "oem_authorisation",
+   "kind": "covered",
+   "title": "OEM authorisation",
+   "regex": "(?:OEM|manufacturer'?s?)\\s+authori[sz]ation|\\bMAF\\b|authori[sz]ation\\s+(?:letter|certificate)\\s+from\\s+(?:the\\s+)?(?:OEM|manufacturer)",
+   "params": {
+    "rule": "RULE_OEM_AUTHORISATION",
+    "manufacturer_ok": true
+   },
+   "catalogue": "F1",
+   "examples": [
+    "Resellers must upload the OEM authorisation certificate."
+   ]
+  },
+  {
+   "id": "pan_gst",
+   "group": "pan_gst",
+   "kind": "covered",
+   "title": "PAN and GST copies",
+   "regex": "\\b(?:PAN|GSTIN|GST)\\s+(?:card|certificate|registration|copy|number)",
+   "params": {
+    "rule": "RULE_IDENTITY_PAN_GST"
+   },
+   "catalogue": "A3",
+   "examples": [
+    "Copy of PAN card and GST registration certificate."
+   ]
+  },
+  {
+   "id": "udyam",
+   "group": "udyam",
+   "kind": "covered",
+   "title": "Udyam certificate",
+   "regex": "\\b(?:Udyam|UAM|NSIC)\\b|\\bMSME\\s+(?:registration|certificate)",
+   "params": {
+    "rule": "RULE_UDYAM_NIC"
+   },
+   "catalogue": "A5",
+   "examples": [
+    "MSE bidders shall upload the Udyam registration certificate."
+   ]
+  },
+  {
+   "id": "ca_cert",
+   "group": "ca_cert",
+   "kind": "covered",
+   "title": "CA certificate",
+   "regex": "(?:chartered\\s+accountant|\\bCA\\b)'?s?\\s+certificate|\\bUDIN\\b",
+   "params": {
+    "rule": "RULE_CA_UDIN"
+   },
+   "catalogue": "C5",
+   "examples": [
+    "Turnover must be certified by a Chartered Accountant certificate with UDIN."
+   ]
+  },
+  {
+   "id": "completion_certs",
+   "group": "completion_certs",
+   "kind": "covered",
+   "title": "Completion or performance certificates",
+   "regex": "(?:completion|performance|satisfactory\\s+performance)\\s+certificates?",
+   "params": {
+    "rule": "RULE_PAST_WORK_ORDER"
+   },
+   "catalogue": "D3",
+   "examples": [
+    "Completion certificates from the clients must be attached."
+   ]
+  },
+  {
+   "id": "make_in_india",
+   "group": "make_in_india",
+   "kind": "covered",
+   "title": "Make in India declaration",
+   "regex": "make\\s+in\\s+india|local\\s+content|\\bclass[-\\s]?I\\b",
+   "params": {
+    "rule": "RULE_MAKE_IN_INDIA"
+   },
+   "catalogue": "G1",
+   "examples": [
+    "Bidder must declare local content as per the Make in India order."
+   ]
+  },
+  {
+   "id": "mse_terms",
+   "group": "mse_terms",
+   "kind": "covered",
+   "title": "MSE exemption terms",
+   "regex": "\\b(?:MSEs?|start-?ups?)\\b[^.;]{0,80}?\\b(?:exempt\\w*|relax\\w*|preference)|\\b(?:exempt\\w*|relax\\w*|preference)\\b[^.;]{0,80}?\\b(?:MSEs?|start-?ups?)\\b",
+   "params": {
+    "rule": "RULE_ATC_FIELD_CONFLICTS"
+   },
+   "catalogue": "I2",
+   "examples": [
+    "No exemption from turnover is given to MSEs for this bid."
+   ]
+  },
+  {
+   "id": "integrity_pact",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Integrity pact",
+   "regex": "integrity\\s+pact",
+   "params": {
+    "names": [
+     "integrity pact"
+    ]
+   },
+   "catalogue": "H3",
+   "examples": [
+    "Bidders shall sign the integrity pact attached with the bid."
+   ]
+  },
+  {
+   "id": "non_debarment",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Non-debarment / non-blacklisting declaration",
+   "regex": "black[-\\s]?list\\w*|debar\\w*",
+   "params": {
+    "names": [
+     "blacklist",
+     "debar"
+    ]
+   },
+   "catalogue": "H2",
+   "examples": [
+    "An undertaking that the firm is not blacklisted by any government department must be submitted."
+   ]
+  },
+  {
+   "id": "land_border",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Land-border declaration",
+   "regex": "land\\s+border|bordering\\s+countr\\w*|GFR\\s*144",
+   "params": {
+    "names": [
+     "land border"
+    ]
+   },
+   "catalogue": "G5",
+   "examples": [
+    "Certificate regarding compliance with the land border clause (GFR 144 xi) is required."
+   ]
+  },
+  {
+   "id": "declaration",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Declaration or undertaking",
+   "regex": "\\b(?:undertaking|self[-\\s]?declaration|declaration|affidavit|self[-\\s]?certificat\\w*)\\b",
+   "params": {
+    "names": []
+   },
+   "catalogue": "H1",
+   "examples": [
+    "Bidder shall submit an undertaking on its letterhead that it will supply genuine spares."
+   ]
+  },
+  {
+   "id": "local_office",
+   "group": "location",
+   "kind": "location",
+   "title": "Office or service centre in a named place",
+   "regex": "(?:service\\s+(?:centre|center)|\\boffice\\b|\\bbranch\\b|workshop|warehouse|depot|service\\s+facility)[^.;]{0,80}?\\b(?:in|at|within)\\b",
+   "params": {},
+   "catalogue": "I6",
+   "examples": [
+    "The bidder must have a service centre in Karnataka."
+   ]
+  },
+  {
+   "id": "past_govt_buyers",
+   "group": "past_buyers",
+   "kind": "past_buyers",
+   "title": "Supplies to {count} government buyers",
+   "regex": "(?:supplied|executed|completed|supply)[^.;]{0,80}?(?:at\\s+least|minimum|min\\.?)?\\s*(?P<count>\\d{1,2}|one|two|three|four|five|six)\\s+(?:different\\s+)?(?:central\\s+|state\\s+)?(?:government|govt\\.?|PSUs?|public\\s+sector)",
+   "params": {},
+   "catalogue": "D4",
+   "examples": [
+    "The bidder should have supplied similar items to at least three government departments."
+   ]
+  },
+  {
+   "id": "warranty",
+   "group": "warranty",
+   "kind": "seller_confirm",
+   "title": "Warranty of {n} {unit}",
+   "regex": "warranty[^.;]{0,60}?(?P<n>\\d{1,2})\\s*(?P<unit>years?|months?)",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Comprehensive onsite warranty of 3 years is required."
+   ]
+  },
+  {
+   "id": "delivery",
+   "group": "delivery",
+   "kind": "seller_confirm",
+   "title": "Delivery within {n} days",
+   "regex": "deliver(?:y|ed)[^.;]{0,60}?within\\s+(?P<n>\\d{1,3})\\s*days",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Delivery must be completed within 30 days of the order."
+   ]
+  },
+  {
+   "id": "installation",
+   "group": "installation",
+   "kind": "seller_confirm",
+   "title": "Installation and commissioning",
+   "regex": "install\\w*[^.;]{0,40}?commission\\w*",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Installation and commissioning shall be done by the seller at site."
+   ]
+  },
+  {
+   "id": "samples",
+   "group": "samples",
+   "kind": "seller_confirm",
+   "title": "Samples",
+   "regex": "\\bsamples?\\b[^.;]{0,60}?(?:submit\\w*|send|provid\\w*|deliver\\w*)|(?:submit\\w*|send|provid\\w*)[^.;]{0,30}?\\bsamples?\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Samples shall be submitted within 7 days of bid opening."
+   ]
+  },
+  {
+   "id": "site_visit",
+   "group": "site_visit",
+   "kind": "seller_confirm",
+   "title": "Site visit or demonstration",
+   "regex": "\\bsite\\s+visit|pre[-\\s]?bid\\s+meeting|\\bdemonstration\\b|\\bdemo\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Bidders must attend a demonstration of the product if called."
+   ]
+  },
+  {
+   "id": "training",
+   "group": "training",
+   "kind": "seller_confirm",
+   "title": "Training",
+   "regex": "\\btraining\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Training of staff shall be provided free of cost."
+   ]
+  },
+  {
+   "id": "amc",
+   "group": "amc",
+   "kind": "seller_confirm",
+   "title": "AMC or CMC",
+   "regex": "\\b(?:AMC|CMC)\\b|annual\\s+maintenance",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "CMC for 5 years after warranty must be quoted."
+   ]
+  },
+  {
+   "id": "datasheet",
+   "group": "datasheet",
+   "kind": "seller_confirm",
+   "title": "Datasheet or brochure",
+   "regex": "data\\s*-?\\s*sheets?|brochures?|technical\\s+literature|technical\\s+leaflet",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Original OEM datasheet and brochure shall be uploaded."
+   ]
+  },
+  {
+   "id": "performance_security",
+   "group": "performance_security",
+   "kind": "seller_confirm",
+   "title": "Performance security of {pct}%",
+   "regex": "(?:e-?PBG|performance\\s+(?:bank\\s+)?(?:guarantee|security))[^.;]{0,60}?(?P<pct>\\d{1,2}(?:\\.\\d+)?)\\s*%",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Performance security of 5% of the order value is required."
+   ]
+  }
+ ]
+}

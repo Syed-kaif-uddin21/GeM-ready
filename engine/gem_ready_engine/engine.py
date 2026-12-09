@@ -2,15 +2,18 @@
 
 mode="parity"    the app's 11 checks exactly as src/lib/rulesEngine.ts runs them (for regression tests).
 mode="catalogue" (default) the same checks with the corrections from the sourced catalogue, plus every
-                 catalogue check the inputs allow, each carrying its sources and evidence grade.
+                 catalogue check the inputs allow, each carrying its sources and evidence grade. Given the bid's
+                 page texts, it also reads every buyer clause (requirements.py): clauses no fixed rule foresaw
+                 are matched to generic requirement kinds, or listed for the seller to confirm.
 """
 from __future__ import annotations
 
 from datetime import date
 from typing import Any
 
-from .catalogue_checks import apply_catalogue
+from .catalogue_checks import Ctx, apply_catalogue
 from .core import run_core_checks
+from .requirements import read_requirements
 from .util import add_days_iso
 
 
@@ -46,6 +49,8 @@ def run_audit(
     mode: str = "catalogue",
     today: str | None = None,
     confirmations: dict[str, str] | None = None,
+    bid_pages: list[str] | None = None,
+    custom_rules: list[dict] | None = None,
 ) -> dict[str, Any]:
     if mode not in ("parity", "catalogue"):
         raise ValueError(f"unknown mode {mode!r}")
@@ -55,9 +60,14 @@ def run_audit(
 
     today = today or date.today().isoformat()
     checks, checklist = apply_catalogue(checks, company, vault_docs, tender, declarations_generated, today, confirmations or {})
+    x = Ctx(company, vault_docs, tender, declarations_generated, today)
+    atc_checks, requirements, coverage = read_requirements(x, checks, bid_pages, custom_rules, confirmations)
+    checks = checks + atc_checks
     report = summarise(tender, checks, _required_until(tender))
     report["mode"] = "catalogue"
     report["today"] = today
     report["checklist"] = checklist
     report["open_confirmations"] = sum(i["status"] == "OPEN" for i in checklist)
+    report["atc_requirements"] = requirements
+    report["atc_coverage"] = coverage
     return report

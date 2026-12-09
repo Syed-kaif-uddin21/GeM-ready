@@ -41,7 +41,7 @@ def doc(vault, doc_type):
 
 class CatalogueTest(unittest.TestCase):
     def test_size_and_shape(self):
-        self.assertEqual(len(CATALOGUE), 59)
+        self.assertEqual(len(CATALOGUE), 60)
         for cid, c in CATALOGUE.items():
             self.assertIn(c["kind"], {"auto", "confirm", "reminder", "info"}, cid)
             self.assertIn(c["evidence"], {"V", "R", "U"}, cid)

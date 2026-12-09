@@ -36,13 +36,42 @@ price, signs or contacts GeM. The buyer evaluates the bid; GeM or a court settle
 
 The checklist does not change the verdict. The report counts the items still open in `open_confirmations`.
 
+## Clauses no fixed rule can foresee
+Every bid's buyer ATC is free text, and a hand-written check per clause can never keep up. So, given the bid's page texts (`bid_pages`), `requirements.py` handles them in three steps:
+1. **Read.** It splits the ATC into clauses, from the "Buyer Added" heading to GeM's Disclaimer (as the app does), and adds GeM's "Document required from seller" list.
+2. **Recognise.** It matches each clause against `rules/atc_patterns.json`, a library of 46 clause patterns kept as data. Each pattern turns a clause into one of a few generic requirement types:
+   - certificate, document or declaration;
+   - minimum turnover, years or net worth;
+   - office location;
+   - past government buyers;
+   - something only the seller can confirm;
+   - a clause another check already covers.
+3. **Evaluate.** One evaluator per type checks the requirement against the seller's records. The result becomes a check with the clause's page and quote.
+
+**Nothing is dropped silently:**
+- A clause that matches no pattern but reads as a requirement ("must", "shall", "to be submitted") is listed for the seller to confirm, quoted.
+- A clause with "preferably", "if any" or "need not" never fails a bid.
+- `atc_coverage` accounts for every clause: checked, covered, to confirm, confirmed by the seller, or information only.
+- The check "Buyer Clauses Only You Can Confirm" stays VERIFY until the seller confirms each open clause. A confirmation never clears a FAIL_FATAL: that needs the document.
+
+**Teach once, then reuse.** When a clause isn't recognised, a rule can be taught from its key phrase. For example:
+```
+python -m gem_ready_engine teach "legal metrology" --kind document --title "Legal Metrology licence" --names "legal metrology"
+```
+The rule is plain JSON. Pass it in `custom_rules` and every later bid that uses the phrase is checked automatically.
+
+**Rules for adding patterns:**
+- New patterns go into the JSON library without code changes.
+- The tests require every pattern to compile and to match its own example sentences.
+- A pattern only recognises a clause; the requirement's authority is the buyer's own clause, quoted with its page.
+
 ## Rules every check follows
 - A value the bid PDF did not give is VERIFY, never a guess.
 - Every check carries its bid page (or `null` when it rests on GeM's rules rather than the bid), clause and quote. In catalogue mode it also carries the catalogue entries it covers, their sources (URL and date), and an evidence grade: V (primary source), R (reported) or U (unverified). The grade is the weakest of its entries.
 - Verdict: NO_GO if any FAIL_FATAL, CONDITIONAL if any VERIFY, else GO, the same as the app.
 
 ## The catalogue
-`gem_ready_engine/catalogue.py` lists 59 checks in 10 areas, with 18 sources:
+`gem_ready_engine/catalogue.py` lists 60 checks in 10 areas, with 18 sources:
 - GeM's GTC 4.0 and seller FAQ
 - two real GeM bids
 - court judgments
@@ -55,9 +84,10 @@ Run `python -m gem_ready_engine catalogue` to list them all.
 cd engine
 python -m gem_ready_engine audit examples/sample_case.json --today 2026-12-09
 python -m gem_ready_engine audit examples/sample_case.json --mode parity
+python -m gem_ready_engine catalogue
 python -m unittest discover -s tests -t .
 ```
-`examples/sample_case.json` is the app's demo seller and its first sample bid; it is not a real bid. The parity test runs the TypeScript engine through Node (`tools/ts_audit.mjs`), and it is skipped if Node is not installed.
+`examples/sample_case.json` is the app's demo seller and its first sample bid, and `examples/sample_atc_pages.json` is a made-up ATC. Neither is a real bid. The parity test runs the TypeScript engine through Node (`tools/ts_audit.mjs`), and it is skipped if Node is not installed.
 
 ## Where bid values come from
 The engine does not read PDFs. `extractor.py` defines an `Extractor` interface and a `JsonExtractor` for a tender saved as JSON, such as the output of the app's regex extractor.
