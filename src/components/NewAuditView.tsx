@@ -27,7 +27,6 @@ interface NewAuditViewProps {
   company: CompanyProfile;
   vaultDocs: VaultDocument[];
   onAuditComplete: (payload: { tender: TenderSpec; pdfBytes: Uint8Array }) => void;
-  onBackToAudit: () => void;
 }
 
 const STEPS = [
@@ -60,7 +59,6 @@ export default function NewAuditView({
   company,
   vaultDocs,
   onAuditComplete,
-  onBackToAudit,
 }: NewAuditViewProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -176,17 +174,19 @@ export default function NewAuditView({
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          disabled={running}
-          onClick={result ? () => setResult(null) : onBackToAudit}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-1.5 text-xs font-semibold text-[#111312] hover:border-[#1B4332] hover:text-[#1B4332] transition disabled:opacity-50"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {result ? "Choose another PDF" : "Back to Audit"}
-        </button>
-      </div>
+      {result && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => setResult(null)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-1.5 text-xs font-semibold text-[#111312] hover:border-[#1B4332] hover:text-[#1B4332] transition disabled:opacity-50"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Choose another PDF
+          </button>
+        </div>
+      )}
 
       <div className="text-center space-y-2 pt-1">
         <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#1B4332]">

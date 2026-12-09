@@ -70,7 +70,7 @@ interface MasterVaultViewProps {
   highlightedDocType?: DocType | null;
 }
 
-type VaultFilter = "ALL" | "ATTENTION" | "EXPIRING" | "PENDING";
+type VaultFilter = "ALL" | "EXPIRING" | "PENDING";
 
 const DOC_TYPE_LABELS: Record<DocType, string> = {
   udyam: "Udyam Registration Certificate",
@@ -516,7 +516,6 @@ export default function MasterVaultView({
   const blockerDocs = evaluatedDocs.filter((e) => e.evalResult.status === "blocker");
 
   const filteredDocs = evaluatedDocs.filter(({ doc, evalResult, usedFor }) => {
-    if (filter === "ATTENTION" && !evalResult.needsAttention) return false;
     if (
       filter === "EXPIRING" &&
       evalResult.status !== "blocker" &&
@@ -1142,21 +1141,14 @@ export default function MasterVaultView({
             aria-label="Filter vault documents"
           >
             {[
-              { key: "ALL", label: `All (${health.total})`, hasDot: false },
-              {
-                key: "ATTENTION",
-                label: `Needs attention (${health.attentionCount})`,
-                hasDot: health.attentionCount > 0,
-              },
+              { key: "ALL", label: `All (${health.total})` },
               {
                 key: "EXPIRING",
                 label: `Expiring (${health.expiringOrCutoffCount})`,
-                hasDot: false,
               },
               {
                 key: "PENDING",
                 label: `Pending (${health.pendingCount})`,
-                hasDot: false,
               },
             ].map((tab) => (
               <button
@@ -1169,12 +1161,6 @@ export default function MasterVaultView({
                     : "text-[#5A574F] hover:text-[#111312]"
                 }`}
               >
-                {tab.hasDot && (
-                  <span
-                    className="h-2 w-2 rounded-full bg-[#B93829] shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
                 {tab.label}
               </button>
             ))}

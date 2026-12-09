@@ -1300,7 +1300,6 @@ export default function GemReadyPage() {
           <NewAuditView
             company={company}
             vaultDocs={vaultDocs}
-            onBackToAudit={() => switchTab("audit")}
             onAuditComplete={async ({ tender, pdfBytes }) => {
               if (tender.pdf_file_id) {
                 await putFile(tender.pdf_file_id, {
