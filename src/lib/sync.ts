@@ -5,7 +5,13 @@
  */
 import type { WorkspaceState, AuditRun, CatalogData } from "./server/repo";
 import type { VaultDocument } from "./types";
-import type { MembershipSummary } from "./rbac";
+
+export interface CompanyMembership {
+  companyId: string;
+  companyName: string;
+  userId: string;
+  jobTitle: string | null;
+}
 
 export type SyncMode = "checking" | "database" | "browser" | "error";
 
@@ -47,9 +53,8 @@ const headers = (): HeadersInit => {
 
 export interface MePayload {
   user: { id: string; email: string; fullName: string | null; emailConfirmed: boolean };
-  memberships: MembershipSummary[];
-  activeMembership: MembershipSummary | null;
-  permissions: string[];
+  memberships: CompanyMembership[];
+  activeMembership: CompanyMembership | null;
 }
 
 export async function fetchMe(): Promise<

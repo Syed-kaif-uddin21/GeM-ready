@@ -1,6 +1,6 @@
 /*
  * POST /api/vault/seed: loads the 6 generated sample Vault PDFs stored in Supabase Storage
- * (`gem-vault/samples/*.pdf`) into the authenticated caller's company workspace (vault:write).
+ * (`gem-vault/samples/*.pdf`) into the authenticated caller's company workspace.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { recordSecurityLogPg } from "@/lib/server/authRepo";
 import { failed, json } from "../../_shared";
 
 export async function POST(req: Request) {
-  const ctx = await openAuthed(req, "vault:write");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   try {
     let manifestDocs: VaultDocument[] = INITIAL_VAULT_DOCS;

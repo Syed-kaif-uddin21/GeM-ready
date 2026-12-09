@@ -1,6 +1,6 @@
 /*
- * Server-side authentication, multi-tenant company resolution, RBAC authorization,
- * and security payload guards for Next.js API routes.
+ * Server-side authentication and company workspace resolution
+ * for Next.js API routes.
  */
 import type { Sql } from "postgres";
 import { createClient } from "@/lib/supabase/server";
@@ -10,13 +10,9 @@ import {
   getOrCreateCompanyWorkspacePg,
   getUserMembershipsPg,
   hashIp,
-  recordSecurityLogPg,
+  type CompanyMembership,
 } from "./authRepo";
-import { hasPermission, type MembershipSummary, type Permission } from "../rbac";
-export {
-  requiredWorkspacePutPermissions,
-  verifyAllowedFileMagic,
-} from "./securityGuards";
+export { verifyAllowedFileMagic } from "./securityGuards";
 
 export const COMPANY_HEADER = "x-gem-ready-company";
 
@@ -24,8 +20,8 @@ export interface AuthenticatedContext {
   userId: string;
   email: string;
   accessToken: string | null;
-  membership: MembershipSummary;
-  memberships: MembershipSummary[];
+  membership: CompanyMembership;
+  memberships: CompanyMembership[];
   companyId: string;
   ws: string;
   sql: Sql;
@@ -121,13 +117,10 @@ export async function requireSessionUser(req: Request, verifyLiveUser = false): 
 }
 
 /**
- * Authenticates the caller, verifies active membership in their selected company,
- * enforces the required RBAC permission, and resolves the server-owned workspace UUID.
+ * Authenticates the caller, verifies ownership of their selected company,
+ * and resolves the server-owned workspace UUID.
  */
-export async function openAuthed(
-  req: Request,
-  requiredPermission?: Permission
-): Promise<AuthenticatedContext | Response> {
+export async function openAuthed(req: Request): Promise<AuthenticatedContext | Response> {
   if (req.method !== "GET" && req.method !== "HEAD") {
     const originErr = verifySameOrigin(req);
     if (originErr) return originErr;
@@ -144,32 +137,16 @@ export async function openAuthed(
   const memberships = await getUserMembershipsPg(sql, identity.userId);
   if (memberships.length === 0) {
     return Response.json(
-      { error: "no_company", detail: "Create a company profile or accept an invite first." },
+      { error: "no_company", detail: "Create a company profile first." },
       { status: 403 }
     );
   }
 
-  // Caller may hint which company they want among their verified memberships; never an unverified company.
+  // Caller may hint which company they want among their verified companies; never an unverified company.
   const requestedCompanyId = req.headers.get(COMPANY_HEADER)?.trim();
   const membership =
     (requestedCompanyId ? memberships.find((m) => m.companyId === requestedCompanyId) : undefined) ??
     memberships[0];
-
-  if (requiredPermission && !hasPermission(membership, requiredPermission)) {
-    await recordSecurityLogPg(sql, {
-      companyId: membership.companyId,
-      actorUserId: identity.userId,
-      action: "authz.denied",
-      targetType: "permission",
-      targetId: requiredPermission,
-      metadata: { role: membership.role, path: new URL(req.url).pathname, method: req.method },
-      ipHash: identity.ipHash,
-    }).catch(() => {});
-    return Response.json(
-      { error: "forbidden", detail: `Missing permission: ${requiredPermission}` },
-      { status: 403 }
-    );
-  }
 
   const ws = await getOrCreateCompanyWorkspacePg(sql, membership.companyId, identity.userId);
   return {

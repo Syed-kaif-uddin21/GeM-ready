@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ShieldCheck,
   FolderLock,
-  Users,
+  PackageCheck,
   Lock,
   Mail,
   ArrowRight,
@@ -193,12 +193,12 @@ function LoginForm() {
 
           <div className="space-y-4 max-w-md pt-2">
             <h1 className="font-display text-3xl sm:text-4xl font-semibold leading-tight text-[#FAF7F0]">
-              GeM Bid Compliance &amp; Team Vault
+              GeM Bid Compliance &amp; Master Vault
             </h1>
             <p className="text-sm leading-relaxed text-[#D4CBB9]">
               Create your company compliance workspace once. Catch hidden ATC blockers,
-              store GST/Udyam/ISO records privately in your company bucket, assemble ordered
-              packets, and grant controlled subrole access to your finance and tender team.
+              store GST/Udyam/ISO records privately in your company bucket, and assemble
+              ordered tender packets cleanly.
             </p>
           </div>
 
@@ -206,7 +206,7 @@ function LoginForm() {
             {[
               { icon: ShieldCheck, label: "Deterministic Bid Audit" },
               { icon: FolderLock, label: "Private Company Vault" },
-              { icon: Users, label: "Owner & Subrole Access" },
+              { icon: PackageCheck, label: "Ordered Bid Packets" },
             ].map((pill) => {
               const Icon = pill.icon;
               return (

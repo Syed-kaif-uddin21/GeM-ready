@@ -46,7 +46,6 @@ interface ComplianceMatrixProps {
   onVerifyPage: (check: AuditCheckResult) => void;
   onQuickFix: (action: AuditFixAction) => void;
   isUnlocked: boolean;
-  canUnlockBids?: boolean;
   onUnlockBid: (tier: "bid_299" | "pro_1999") => void;
   /** The seller, to sign a representation draft. */
   company?: CompanyProfile;
@@ -67,7 +66,6 @@ export default function ComplianceMatrix({
   onVerifyPage,
   onQuickFix,
   isUnlocked,
-  canUnlockBids = true,
   onUnlockBid,
   company,
 }: ComplianceMatrixProps) {
@@ -92,7 +90,7 @@ export default function ComplianceMatrix({
   }, []);
 
   const handlePayToUnlock = () => {
-    if (unlocking || !canUnlockBids) return;
+    if (unlocking) return;
     setUnlocking(true);
     if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
     unlockTimerRef.current = setTimeout(() => {
@@ -423,7 +421,6 @@ export default function ComplianceMatrix({
               <div className="grid grid-cols-2 gap-2 tabular-nums-ui">
                 <button
                   type="button"
-                  disabled={!canUnlockBids}
                   onClick={() => setUnlockTier("bid_299")}
                   className={`rounded-xl border p-2.5 text-left transition ${
                     unlockTier === "bid_299"
@@ -439,7 +436,6 @@ export default function ComplianceMatrix({
 
                 <button
                   type="button"
-                  disabled={!canUnlockBids}
                   onClick={() => setUnlockTier("pro_1999")}
                   className={`rounded-xl border p-2.5 text-left transition ${
                     unlockTier === "pro_1999"
@@ -454,30 +450,24 @@ export default function ComplianceMatrix({
                 </button>
               </div>
 
-              {canUnlockBids ? (
-                <button
-                  type="button"
-                  disabled={unlocking}
-                  onClick={handlePayToUnlock}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-[#1B4332] px-5 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition shadow-sm disabled:opacity-65"
-                >
-                  {unlocking ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin text-[#95D5B2]" />
-                      Confirming UPI payment...
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="h-3.5 w-3.5 text-[#95D5B2]" />
-                      Pay {unlockTier === "bid_299" ? "₹299" : "₹1,999"} (UPI) &amp; Unlock Bid
-                    </>
-                  )}
-                </button>
-              ) : (
-                <div className="rounded-xl border border-[#F0D19B] bg-[#FEF6E7] px-3 py-2 text-center text-[11px] font-medium text-[#B45309]">
-                  Bid unlocks require Company Owner, Admin, or Finance Guard permission.
-                </div>
-              )}
+              <button
+                type="button"
+                disabled={unlocking}
+                onClick={handlePayToUnlock}
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-[#1B4332] px-5 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition shadow-sm disabled:opacity-65"
+              >
+                {unlocking ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin text-[#95D5B2]" />
+                    Confirming UPI payment...
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="h-3.5 w-3.5 text-[#95D5B2]" />
+                    Pay {unlockTier === "bid_299" ? "₹299" : "₹1,999"} (UPI) &amp; Unlock Bid
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

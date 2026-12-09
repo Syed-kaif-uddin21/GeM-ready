@@ -55,7 +55,6 @@ test("pg: migrations create gem_ready schema tables with RLS, and running them a
     "audit_runs",
     "bid_unlocks",
     "companies",
-    "company_invitations",
     "company_memberships",
     "company_profiles",
     "meta",
@@ -221,10 +220,8 @@ test("pg: vault seed, storage metadata columns, and single-doc delete", async ()
   assert.equal(remaining.length, withBucket.length - 1);
 });
 
-test("pg: company onboarding, last-owner trigger guard, and cryptographic email-bound invites", async () => {
+test("pg: single-owner company onboarding and workspace resolution", async () => {
   const ownerId = "10000000-0000-4000-8000-000000000001";
-  const subuserId = "10000000-0000-4000-8000-000000000002";
-  const attackerId = "10000000-0000-4000-8000-000000000003";
 
   const { companyId, workspaceId } = await AuthRepo.createCompanyWithOwnerPg(sql, {
     userId: ownerId,
@@ -241,71 +238,9 @@ test("pg: company onboarding, last-owner trigger guard, and cryptographic email-
 
   const memberships = await AuthRepo.getUserMembershipsPg(sql, ownerId);
   assert.equal(memberships.length, 1);
-  assert.equal(memberships[0].role, "owner");
+  assert.equal(memberships[0].companyId, companyId);
+  assert.equal(memberships[0].companyName, "Sri Lakshmi Precision Engineering Pvt. Ltd.");
 
-  // Trigger must prevent demoting or deleting the sole active owner
-  await assert.rejects(
-    AuthRepo.updateMemberPg(sql, {
-      companyId,
-      actorUserId: ownerId,
-      targetUserId: ownerId,
-      role: "admin",
-      status: "active",
-      customPermissions: {},
-    }),
-    /last active company owner/
-  );
-  await assert.rejects(
-    AuthRepo.removeMemberPg(sql, { companyId, actorUserId: ownerId, targetUserId: ownerId }),
-    /last active company owner/
-  );
-
-  // Create subuser invite (plaintext token hashed in DB)
-  const inv = await AuthRepo.createInvitationPg(sql, {
-    companyId,
-    actorUserId: ownerId,
-    inviteeEmail: "ca@srilakshmi.in",
-    role: "finance_guard",
-    jobTitle: "Chartered Accountant",
-    customPermissions: { can_unlock_bids: true },
-  });
-  const storedHashRows = await sql`select token_hash from gem_ready.company_invitations where id = ${inv.invitationId}::uuid`;
-  assert.notEqual(storedHashRows[0].token_hash, inv.rawToken);
-  assert.equal(storedHashRows[0].token_hash, AuthRepo.hashInviteToken(inv.rawToken));
-
-  // Wrong user email cannot hijack another user's invite token
-  await assert.rejects(
-    AuthRepo.acceptInvitationPg(sql, {
-      rawToken: inv.rawToken,
-      userId: attackerId,
-      userEmail: "attacker@evil.com",
-    }),
-    /does not match/
-  );
-
-  // Intended user accepts cleanly and second reuse fails
-  const accepted = await AuthRepo.acceptInvitationPg(sql, {
-    rawToken: inv.rawToken,
-    userId: subuserId,
-    userEmail: "CA@srilakshmi.in",
-    fullName: "Meera CA",
-  });
-  assert.equal(accepted?.companyId, companyId);
-  assert.equal(accepted?.role, "finance_guard");
-
-  const reused = await AuthRepo.acceptInvitationPg(sql, {
-    rawToken: inv.rawToken,
-    userId: subuserId,
-    userEmail: "ca@srilakshmi.in",
-  });
-  assert.equal(reused, null, "single-use token cannot be replayed");
-
-  const team = await AuthRepo.listCompanyTeamPg(sql, companyId);
-  assert.equal(team.members.length, 2);
-  assert.equal(team.invitations.length, 0);
-
-  const logs = await AuthRepo.listSecurityLogsPg(sql, companyId);
-  assert.ok(logs.some((l) => l.action === "company.created"));
-  assert.ok(logs.some((l) => l.action === "team.invite_created"));
-  assert.ok(logs.some((l) => l.action === "team.invite_accepted"));
+  const resolvedWs = await AuthRepo.getOrCreateCompanyWorkspacePg(sql, companyId, ownerId);
+  assert.equal(resolvedWs, workspaceId);
 });

@@ -4,7 +4,7 @@ import { openAuthed } from "@/lib/server/authContext";
 import { failed, json, readJson } from "../_shared";
 
 export async function GET(req: Request) {
-  const ctx = await openAuthed(req, "audit:read");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   try {
     return json({ runs: await ctx.store.listAuditRuns(ctx.ws) });
@@ -14,7 +14,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const ctx = await openAuthed(req, "audit:run");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   const b = (await readJson(req)) as AuditRun | Response;
   if (b instanceof Response) return b;

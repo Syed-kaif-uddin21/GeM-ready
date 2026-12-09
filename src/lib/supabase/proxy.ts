@@ -5,7 +5,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PAGE_PREFIXES = ["/login", "/auth", "/invite"];
+const PUBLIC_PAGE_PREFIXES = ["/login", "/auth"];
 const PUBLIC_API_PREFIXES = ["/api/catalog"];
 
 function applySecurityHeaders(res: NextResponse): NextResponse {

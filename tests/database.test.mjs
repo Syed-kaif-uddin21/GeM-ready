@@ -40,7 +40,6 @@ test("migrations: schema version matches and running them again changes nothing"
     "audit_runs",
     "bid_unlocks",
     "companies",
-    "company_invitations",
     "company_memberships",
     "company_profiles",
     "meta",

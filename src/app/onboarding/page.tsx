@@ -4,28 +4,18 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2,
-  CheckCircle2,
   Loader2,
   LogOut,
   AlertCircle,
-  Users,
   ArrowRight,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { gstinCheckDigitOk, gstState } from "@/lib/docExtractor";
 
-interface PendingInvite {
-  id: string;
-  company_name: string;
-  role: string;
-  expires_at: string;
-}
-
 export default function OnboardingPage() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [userEmail, setUserEmail] = useState("");
-  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
 
   const [legalName, setLegalName] = useState("");
   const [pan, setPan] = useState("");
@@ -39,7 +29,6 @@ export default function OnboardingPage() {
   const [phone, setPhone] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
-  const [joiningInvite, setJoiningInvite] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,7 +45,6 @@ export default function OnboardingPage() {
         }
         setUserEmail(data.user?.email ?? "");
         if (data.user?.fullName) setSignatoryName(data.user.fullName);
-        setPendingInvites(data.pendingInvites ?? []);
         setChecking(false);
       })
       .catch(() => setChecking(false));
@@ -66,27 +54,6 @@ export default function OnboardingPage() {
     const supabase = createClient();
     await supabase.auth.signOut();
     router.replace("/login");
-  };
-
-  const handleAcceptEmailInvite = async () => {
-    setJoiningInvite(true);
-    setErrorMsg(null);
-    try {
-      const res = await fetch("/api/invitations/accept", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ autoMatchByEmail: true }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.detail ?? "Could not join company invitation.");
-        return;
-      }
-      router.replace("/");
-      router.refresh();
-    } finally {
-      setJoiningInvite(false);
-    }
   };
 
   const handleCreateCompany = async (e: React.FormEvent) => {
@@ -159,35 +126,6 @@ export default function OnboardingPage() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        {pendingInvites.length > 0 && (
-          <section className="rounded-3xl border border-[#B7DFC7] bg-[#EBF5EF] p-5 sm:p-6 space-y-3">
-            <div className="flex items-start gap-3">
-              <Users className="h-5 w-5 text-[#1B4332] shrink-0 mt-0.5" />
-              <div className="space-y-1 flex-1">
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#1B4332]">
-                  Pending Company Invitation Found
-                </div>
-                <h2 className="font-display text-xl font-semibold text-[#111312]">
-                  Join {pendingInvites[0].company_name} as {pendingInvites[0].role.replace("_", " ")}
-                </h2>
-                <p className="text-xs text-[#2C2E2B]">
-                  Your verified email ({userEmail}) was invited to an existing company workspace.
-                  Accept below instead of registering a separate company.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={joiningInvite}
-              onClick={() => void handleAcceptEmailInvite()}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1B4332] px-5 py-2 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
-            >
-              {joiningInvite ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-              Accept Invitation &amp; Open Workspace
-            </button>
-          </section>
-        )}
-
         <section className="editorial-card rounded-3xl p-6 sm:p-8 space-y-6">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EFE8DC] text-[#1B4332] shrink-0">
@@ -201,8 +139,8 @@ export default function OnboardingPage() {
                 Register Your Legal Entity
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-[#5A574F]">
-                You become the primary <strong>Owner</strong> of this company account and can
-                later assign subroles to compliance officers, CAs, and finance staff.
+                Set up your company details once to store Vault certificates, run bid audits, and
+                build GeM tender packets.
               </p>
             </div>
           </div>

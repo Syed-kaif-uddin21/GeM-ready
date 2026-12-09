@@ -1,5 +1,5 @@
 /*
- * /api/vault: company-scoped Vault CRUD enforced via authenticated RBAC session.
+ * /api/vault: company-scoped Vault CRUD enforced via authenticated session.
  */
 import { openAuthed } from "@/lib/server/authContext";
 import { recordSecurityLogPg } from "@/lib/server/authRepo";
@@ -7,7 +7,7 @@ import { deleteVaultObject } from "@/lib/server/supabaseStorage";
 import { failed, json } from "../_shared";
 
 export async function GET(req: Request) {
-  const ctx = await openAuthed(req, "vault:read");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   try {
     const docs = await ctx.store.listVault(ctx.ws);
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const ctx = await openAuthed(req, "vault:delete");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   const { searchParams } = new URL(req.url);
   const docId = searchParams.get("id");

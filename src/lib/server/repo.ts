@@ -211,6 +211,7 @@ const MIGRATIONS: string[] = [
    );
    ALTER TABLE workspaces ADD COLUMN company_id TEXT;
    ALTER TABLE workspaces ADD COLUMN created_by TEXT;`,
+  `DROP TABLE IF EXISTS company_invitations;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

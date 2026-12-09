@@ -8,7 +8,6 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPgSql } from "@/lib/server/pgPool";
 import {
-  acceptInvitationPg,
   getUserMembershipsPg,
   hashIp,
   recordSecurityLogPg,
@@ -106,19 +105,7 @@ export async function GET(request: NextRequest) {
       avatarUrl,
     }).catch(() => {});
 
-    let memberships = await getUserMembershipsPg(sql, user.id);
-
-    // If user arrives with a verified email (including Google OAuth) matching a pending invite, bind automatically
-    if (memberships.length === 0 && (user.email_confirmed_at || meta.email_verified === true) && !next.startsWith("/invite/")) {
-      await acceptInvitationPg(sql, {
-        userId: user.id,
-        userEmail: user.email,
-        fullName,
-        autoMatchByEmail: true,
-        ipHash,
-      }).catch(() => null);
-      memberships = await getUserMembershipsPg(sql, user.id);
-    }
+    const memberships = await getUserMembershipsPg(sql, user.id);
 
     if (memberships.length > 0) {
       await recordSecurityLogPg(sql, {
@@ -133,9 +120,6 @@ export async function GET(request: NextRequest) {
       return redirectWithCookies(`${origin}${next}`);
     }
 
-    if (next.startsWith("/invite/")) {
-      return redirectWithCookies(`${origin}${next}`);
-    }
     return redirectWithCookies(`${origin}/onboarding`);
   }
 

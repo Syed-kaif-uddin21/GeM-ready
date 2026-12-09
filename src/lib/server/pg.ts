@@ -30,7 +30,6 @@ const TABLES = [
   "user_profiles",
   "companies",
   "company_memberships",
-  "company_invitations",
   "security_audit_logs",
 ];
 
@@ -280,6 +279,12 @@ const PG_MIGRATIONS: string[][] = [
          end if;
        end loop;
      end $$`,
+  ],
+  [
+    // Migration 4: Remove team invitations and last-owner multi-user trigger
+    `drop table if exists gem_ready.company_invitations`,
+    `drop trigger if exists trg_guard_last_owner on gem_ready.company_memberships`,
+    `drop function if exists gem_ready.guard_last_owner()`,
   ],
 ];
 

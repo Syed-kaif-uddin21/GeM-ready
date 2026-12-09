@@ -19,16 +19,10 @@ import {
   Lock,
   RotateCcw,
   Database,
-  Users,
   LogOut,
   Loader2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import {
-  ROLE_LABELS,
-  hasPermission,
-  type MembershipSummary,
-} from "@/lib/rbac";
 import {
   INITIAL_COMPANY,
   INITIAL_VAULT_DOCS,
@@ -67,10 +61,10 @@ import {
   seedVaultInDb,
   setActiveCompanyId,
   workspaceId,
+  type CompanyMembership,
   type MePayload,
   type SyncMode,
 } from "@/lib/sync";
-import TeamAccessView from "@/components/TeamAccessView";
 import type { AuditRun } from "@/lib/server/repo";
 import ComplianceMatrix, {
   TenderSummaryOption,
@@ -82,7 +76,7 @@ import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
 
-type ActiveTab = "audit" | "vault" | "packet" | "intake" | "team";
+type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
 const LANG_OPTIONS: { code: Language; label: string }[] = [
   { code: "en", label: "EN" },
@@ -94,8 +88,8 @@ export default function GemReadyPage() {
   const router = useRouter();
   const [authChecking, setAuthChecking] = useState(true);
   const [authUser, setAuthUser] = useState<MePayload["user"] | null>(null);
-  const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
-  const [activeMembership, setActiveMembership] = useState<MembershipSummary | null>(null);
+  const [memberships, setMemberships] = useState<CompanyMembership[]>([]);
+  const [activeMembership, setActiveMembership] = useState<CompanyMembership | null>(null);
 
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("audit");
@@ -646,11 +640,6 @@ export default function GemReadyPage() {
     setActiveTab("audit");
   };
 
-  const canUnlockBids = hasPermission(activeMembership, "audit:unlock");
-  const canDeleteVault = hasPermission(activeMembership, "vault:delete");
-  const canWriteVault = hasPermission(activeMembership, "vault:write");
-  const canDeleteCompany = hasPermission(activeMembership, "company:delete");
-
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -730,12 +719,6 @@ export default function GemReadyPage() {
       label: "Packet",
       tooltip: "Assemble ordered technical bid packet",
       icon: PackageCheck,
-    },
-    {
-      id: "team",
-      label: "Team",
-      tooltip: "Company subroles, member access, and security logs",
-      icon: Users,
     },
   ];
 
@@ -1037,11 +1020,6 @@ export default function GemReadyPage() {
                 <span className="hidden md:inline max-w-[140px] truncate">
                   {company.legal_name.split(" ").slice(0, 2).join(" ")}
                 </span>
-                {activeMembership && (
-                  <span className="hidden xl:inline rounded-full bg-[#EBF5EF] border border-[#B7DFC7] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
-                    {ROLE_LABELS[activeMembership.role]}
-                  </span>
-                )}
                 <ChevronDown className="h-3.5 w-3.5 text-[#5A574F]" />
               </button>
 
@@ -1059,7 +1037,7 @@ export default function GemReadyPage() {
                         {authUser?.email ?? ""}
                       </div>
                       <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#EBF5EF] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
-                        {activeMembership ? ROLE_LABELS[activeMembership.role] : "Member"} · PAN {company.pan}
+                        PAN {company.pan}
                       </div>
                     </div>
                   </div>
@@ -1080,7 +1058,6 @@ export default function GemReadyPage() {
                           }`}
                         >
                           <span className="truncate">{m.companyName}</span>
-                          <span className="text-[10px] opacity-75">{ROLE_LABELS[m.role]}</span>
                         </button>
                       ))}
                     </div>
@@ -1127,16 +1104,6 @@ export default function GemReadyPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        switchTab("team");
-                        setAccountOpen(false);
-                      }}
-                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
-                    >
-                      Team &amp; Subroles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
                         setArchModalOpen(true);
                         setAccountOpen(false);
                       }}
@@ -1144,28 +1111,24 @@ export default function GemReadyPage() {
                     >
                       How it works
                     </button>
-                    {canDeleteCompany && (
-                      <button
-                        type="button"
-                        onClick={handleResetDemo}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Reset workspace data
-                      </button>
-                    )}
-                    {canUnlockBids && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleResetLocks();
-                          setAccountOpen(false);
-                        }}
-                        className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
-                      >
-                        Reset Demo Locks
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleResetDemo}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset workspace data
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleResetLocks();
+                        setAccountOpen(false);
+                      }}
+                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                    >
+                      Reset Demo Locks
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
@@ -1227,7 +1190,6 @@ export default function GemReadyPage() {
                   onVerifyPage={handleVerifyPage}
                   onQuickFix={handleQuickFix}
                   isUnlocked={isActiveBidUnlocked}
-                  canUnlockBids={canUnlockBids}
                   onUnlockBid={handleUnlockBid}
                   company={company}
                 />
@@ -1251,9 +1213,7 @@ export default function GemReadyPage() {
                     darkChrome
                     hideInlineBanner={false}
                     onCloseDrawer={closePdfDrawer}
-                    onUnlockClick={() => {
-                      if (canUnlockBids) handleUnlockBid("bid_299");
-                    }}
+                    onUnlockClick={() => handleUnlockBid("bid_299")}
                     activeHighlight={
                       activeCheck
                         ? {
@@ -1278,8 +1238,8 @@ export default function GemReadyPage() {
             onUpdateCompany={setCompany}
             vaultDocs={vaultDocs}
             onUpdateVaultDoc={handleUpdateVaultDoc}
-            onDeleteVaultDoc={canDeleteVault ? handleDeleteVaultDoc : undefined}
-            onSeedSampleVault={canWriteVault ? handleSeedSampleVault : undefined}
+            onDeleteVaultDoc={handleDeleteVaultDoc}
+            onSeedSampleVault={handleSeedSampleVault}
             vaultLoading={vaultLoading}
             syncMode={syncMode}
             tender={activeTender}
@@ -1380,10 +1340,6 @@ export default function GemReadyPage() {
             }}
           />
         )}
-
-        {activeTab === "team" && activeMembership && (
-          <TeamAccessView membership={activeMembership} />
-        )}
       </main>
 
       {/* Mobile Floating Capsule Dock (hidden when PDF drawer is open) */}
@@ -1392,7 +1348,7 @@ export default function GemReadyPage() {
           aria-label="Mobile Navigation"
           className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-md rounded-full bg-[#202422] px-2 py-1.5 text-[#FAF7F0] shadow-[0_14px_34px_-10px_rgba(17,19,18,0.45)] border border-white/10 lg:hidden"
         >
-          <div className="grid grid-cols-5 gap-0.5">
+          <div className="grid grid-cols-4 gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -1442,9 +1398,7 @@ export default function GemReadyPage() {
               onCloseDrawer={closePdfDrawer}
               tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
               isLocked={!isActiveBidUnlocked}
-              onUnlockClick={() => {
-                if (canUnlockBids) handleUnlockBid("bid_299");
-              }}
+              onUnlockClick={() => handleUnlockBid("bid_299")}
               activeHighlight={
                 activeCheck
                   ? {

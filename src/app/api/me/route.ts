@@ -1,8 +1,7 @@
-/* GET /api/me: returns authenticated user profile, memberships, active RBAC permissions, and pending email invites. */
+/* GET /api/me: returns authenticated user profile and owned company workspaces. */
 import { COMPANY_HEADER, requireSessionUser } from "@/lib/server/authContext";
 import { getPgSql } from "@/lib/server/pgPool";
 import { getUserMembershipsPg, upsertUserProfilePg } from "@/lib/server/authRepo";
-import { getEffectivePermissions } from "@/lib/rbac";
 import { json } from "../_shared";
 
 export async function GET(req: Request) {
@@ -30,18 +29,6 @@ export async function GET(req: Request) {
     memberships[0] ??
     null;
 
-  const pendingInvites = identity.email
-    ? await sql<{ id: string; company_name: string; role: string; expires_at: string }[]>`
-        select i.id::text as id, c.legal_name as company_name, i.role, i.expires_at::text as expires_at
-        from gem_ready.company_invitations i
-        join gem_ready.companies c on c.id = i.company_id
-        where lower(i.invitee_email) = ${identity.email.toLowerCase()}
-          and i.accepted_at is null
-          and i.revoked_at is null
-          and i.expires_at > now()
-        order by i.created_at desc`
-    : [];
-
   return json({
     user: {
       id: identity.userId,
@@ -51,9 +38,5 @@ export async function GET(req: Request) {
     },
     memberships,
     activeMembership,
-    permissions: activeMembership
-      ? Array.from(getEffectivePermissions(activeMembership.role, activeMembership.customPermissions))
-      : [],
-    pendingInvites,
   });
 }

@@ -1,7 +1,6 @@
 /*
  * /api/vault/files: authenticated, company-scoped proxy to private Supabase Storage (`gem-vault`).
- * Enforces RBAC permissions (`vault:write`, `vault:download`, `vault:delete`), company folder
- * isolation (`companies/<company_id>/...`), path safety, and binary magic-byte validation.
+ * Enforces company folder isolation (`companies/<company_id>/...`), path safety, and binary magic-byte validation.
  */
 import { randomUUID } from "node:crypto";
 import { openAuthed, verifyAllowedFileMagic } from "@/lib/server/authContext";
@@ -27,7 +26,7 @@ function canAccessPathForCompany(companyId: string, objectPath: string, allowSam
 }
 
 export async function POST(req: Request) {
-  const ctx = await openAuthed(req, "vault:write");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   try {
     const form = await req.formData();
@@ -81,7 +80,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
-  const ctx = await openAuthed(req, "vault:download");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   const { searchParams } = new URL(req.url);
   const bucket = searchParams.get("bucket") ?? VAULT_BUCKET;
@@ -108,7 +107,7 @@ export async function GET(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const ctx = await openAuthed(req, "vault:delete");
+  const ctx = await openAuthed(req);
   if (ctx instanceof Response) return ctx;
   const { searchParams } = new URL(req.url);
   const bucket = searchParams.get("bucket") ?? VAULT_BUCKET;
