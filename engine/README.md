@@ -38,8 +38,8 @@ The checklist does not change the verdict. The report counts the items still ope
 
 ## Clauses no fixed rule can foresee
 Every bid's buyer ATC is free text, and a hand-written check per clause can never keep up. So, given the bid's page texts (`bid_pages`), `requirements.py` handles them in three steps:
-1. **Read.** It splits the ATC into clauses, from the "Buyer Added" heading to GeM's Disclaimer (as the app does), and adds GeM's "Document required from seller" list.
-2. **Recognise.** It matches each clause against `rules/atc_patterns.json`, a library of 46 clause patterns kept as data. Each pattern turns a clause into one of a few generic requirement types:
+1. **Read.** It splits the ATC into clauses, from the "Buyer Added" heading to GeM's Disclaimer (as the app does), and adds GeM's "Document required from seller" list. A bid with no ATC heading is read whole.
+2. **Recognise.** It matches each clause against `rules/atc_patterns.json`, a library of 81 clause patterns kept as data. Each pattern turns a clause into one of a few generic requirement types:
    - certificate, document or declaration;
    - minimum turnover, years or net worth;
    - office location;
@@ -49,8 +49,11 @@ Every bid's buyer ATC is free text, and a hand-written check per clause can neve
 3. **Evaluate.** One evaluator per type checks the requirement against the seller's records. The result becomes a check with the clause's page and quote.
 
 **Nothing is dropped silently:**
-- A clause that matches no pattern but reads as a requirement ("must", "shall", "to be submitted") is listed for the seller to confirm, quoted.
-- A clause with "preferably", "if any" or "need not" never fails a bid.
+- A clause that matches no pattern is listed for the seller to confirm, quoted. There are two exceptions, and only these are counted as information:
+  - a clause that fits an entry in `rules/atc_boilerplate.json`, such as a heading, a file link or a clause about the buyer's own rights;
+  - a clause saying something is not needed, with no "must" in it.
+- A boilerplate entry never takes a clause that names a seller duty, a "must" or a penalty. The list is built by `tools/build_boilerplate.py`.
+- A clause with "preferably" or "need not" never fails a bid.
 - `atc_coverage` accounts for every clause: checked, covered, to confirm, confirmed by the seller, or information only.
 - The check "Buyer Clauses Only You Can Confirm" stays VERIFY until the seller confirms each open clause. A confirmation never clears a FAIL_FATAL: that needs the document.
 
@@ -64,6 +67,15 @@ The rule is plain JSON. Pass it in `custom_rules` and every later bid that uses 
 - New patterns go into the JSON library without code changes.
 - The tests require every pattern to compile and to match its own example sentences.
 - A pattern only recognises a clause; the requirement's authority is the buyer's own clause, quoted with its page.
+
+**Measured on real bids.** `tools/measure.py` runs the engine over a labelled corpus of public bid PDFs kept outside this repo, and reports the catch rate. A requirement counts as caught if it is checked, covered, or listed to confirm. The tool also reports how many clauses a pattern recognised, whether their kind was right, and how long the confirm list is.
+
+Figures for commit f9ef26f (10 Dec 2026):
+- **Bids unseen while the patterns were written:** 46 bids, 2,269 requirement clauses, 99.96% caught (one miss).
+- **On text not found word for word in the build set:** 99.82% caught.
+- **Cost:** a median of 63.5 items per bid to confirm, and 73% of information clauses are listed too.
+
+These figures hold for that corpus only, not for every future bid. The labels were made by an AI assistant and no expert has checked them.
 
 ## Rules every check follows
 - A value the bid PDF did not give is VERIFY, never a guess.
