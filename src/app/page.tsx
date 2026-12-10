@@ -23,6 +23,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { PREVIEW_MODE } from "@/lib/previewMode";
 import {
   INITIAL_COMPANY,
   INITIAL_VAULT_DOCS,
@@ -75,6 +76,12 @@ import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
 import ArchitectureModal from "@/components/ArchitectureModal";
+import { SellerTopBar, StepNav, type StepState } from "@/components/seller/SellerChrome";
+import FixView from "@/components/seller/FixView";
+import DocumentsView from "@/components/seller/DocumentsView";
+import CheckBidView from "@/components/seller/CheckBidView";
+import PacketView from "@/components/seller/PacketView";
+import { closesIn, shortBuyer, type SellerStep } from "@/components/seller/sellerCopy";
 
 type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
@@ -159,6 +166,24 @@ export default function GemReadyPage() {
   }, [unlockedTenderIds, proUnlocked, unlocksLoaded]);
 
   const [lang, setLang] = useState<Language>("en");
+  // Simple seller view by default; the detailed workspace stays one click away.
+  const [viewMode, setViewMode] = useState<"simple" | "detailed">("simple");
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("gem-ready:view:v1") === "detailed") setViewMode("detailed");
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+  const switchView = (mode: "simple" | "detailed") => {
+    setViewMode(mode);
+    setPdfDrawerOpen(false);
+    try {
+      window.localStorage.setItem("gem-ready:view:v1", mode);
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [targetPage, setTargetPage] = useState<number>(1);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(null);
@@ -198,6 +223,33 @@ export default function GemReadyPage() {
     let cancelled = false;
 
     const bootstrap = async () => {
+      if (PREVIEW_MODE) {
+        // Local design preview: the made-up demo company, saved in this browser only.
+        const preview: CompanyMembership = {
+          companyId: "preview",
+          companyName: INITIAL_COMPANY.legal_name,
+          userId: "preview",
+          jobTitle: null,
+        };
+        setAuthUser({ id: "preview", email: "preview@localhost", fullName: "Preview", emailConfirmed: true });
+        setMemberships([preview]);
+        setActiveMembership(preview);
+        const saved = loadState();
+        if (saved?.company?.legal_name) {
+          applySaved(saved, SAMPLE_TENDERS);
+          if (!saved.vaultDocs?.length) setVaultDocs(INITIAL_VAULT_DOCS);
+        } else {
+          setCompany(INITIAL_COMPANY);
+          setVaultDocs(INITIAL_VAULT_DOCS);
+        }
+        setSyncMode("browser");
+        skipInitialSaveRef.current = true;
+        setHydrated(true);
+        setVaultLoading(false);
+        setAuthChecking(false);
+        return;
+      }
+
       const me = await fetchMe();
       if (cancelled) return;
 
@@ -654,6 +706,44 @@ export default function GemReadyPage() {
     window.location.reload();
   };
 
+  const handleBidRead = async ({ tender, pdfBytes }: { tender: TenderSpec; pdfBytes: Uint8Array }) => {
+    if (tender.pdf_file_id) {
+      await putFile(tender.pdf_file_id, {
+        name: tender.file_name ?? "bid.pdf",
+        mime: "application/pdf",
+        bytes: pdfBytes,
+      });
+    }
+    setUploadedTenders((prev) => [
+      ...prev.filter(
+        (t) => t.gem_bid_number !== tender.gem_bid_number && t.id !== tender.id
+      ),
+      tender,
+    ]);
+    setActivePdf({ tenderId: tender.id, bytes: pdfBytes, fileName: tender.file_name ?? "bid.pdf" });
+    setSelectedTenderId(tender.id);
+    const report = runDeterministicAudit(company, vaultDocs, tender, false);
+    if (syncMode === "database") {
+      // Give the workspace save a moment to land first (the run belongs to the workspace)
+      setTimeout(() => {
+        postAuditRun({
+          tenderId: tender.id,
+          gemBidNumber: tender.gem_bid_number,
+          verdict: report.overall_verdict,
+          passCount: report.pass_count,
+          failCount: report.fail_count,
+          verifyCount: report.verify_count,
+          runAt: new Date().toISOString(),
+        });
+      }, 1200);
+    }
+    const first = report.checks.find((c) => c.status === "FAIL_FATAL") ??
+      report.checks.find((c) => c.status === "VERIFY");
+    setTargetPage(first?.source_page ?? 1);
+    setActiveRuleId(first?.rule_id ?? null);
+    switchTab("audit");
+  };
+
   const vaultAlerts = useMemo(() => {
     const items: {
       id: string;
@@ -770,6 +860,176 @@ export default function GemReadyPage() {
     );
   }
 
+  if (viewMode === "simple") {
+    const stops = auditReport.checks.filter((c) => c.status === "FAIL_FATAL").length;
+    const looks = auditReport.checks.filter((c) => c.status === "VERIFY").length;
+    const docStops = vaultAlerts.filter((a) => a.severity === "blocker").length;
+    const stepStates: Record<SellerStep, StepState> = {
+      vault:
+        vaultDocs.length === 0
+          ? { tone: "none", note: "Add your documents" }
+          : vaultAlerts.length === 0
+          ? { tone: "go", note: "All fine" }
+          : { tone: docStops ? "stop" : "check", note: vaultAlerts.length === 1 ? "1 needs attention" : `${vaultAlerts.length} need attention` },
+      intake: { tone: "go", note: shortBuyer(activeTender) },
+      audit:
+        stops > 0
+          ? { tone: "stop", note: stops === 1 ? "1 to fix" : `${stops} to fix` }
+          : looks > 0
+          ? { tone: "check", note: looks === 1 ? "1 to check" : `${looks} to check` }
+          : { tone: "go", note: "Nothing blocks" },
+      packet: generatedTenderIds[activeTender.id]
+        ? { tone: "go", note: "Made" }
+        : { tone: "none", note: stops > 0 ? "After the fixes" : "Not made yet" },
+    };
+    const bidChoices = allTenders.map((t) => ({
+      id: t.id,
+      label: `${shortBuyer(t)}, bid ${t.gem_bid_number.split("/").pop()}${t.source === "sample" ? " (demo)" : ""}`,
+    }));
+    const bidRows = tenderOptions.map((o) => {
+      const t = allTenders.find((x) => x.id === o.id)!;
+      return {
+        id: o.id,
+        label: shortBuyer(t),
+        bidNumber: t.gem_bid_number,
+        verdict: o.verdict,
+        daysLeft: o.days_left,
+        isSample: t.source === "sample",
+      };
+    });
+    const daysLeft = diffDaysISO(REFERENCE_TODAY, activeTender.bid_end_date);
+
+    return (
+      <div className="seller flex min-h-screen flex-col">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2"
+        >
+          Skip to content
+        </a>
+        <SellerTopBar
+          bids={bidChoices}
+          activeBidId={activeTender.id}
+          onSelectBid={(id) => {
+            handleSelectTender(id);
+            if (activeTab === "intake") setActiveTab("audit");
+          }}
+          lang={lang}
+          onLang={setLang}
+          companyName={company.legal_name}
+          email={authUser?.email ?? ""}
+          onDetailedView={() => switchView("detailed")}
+          onResetDemo={() => void handleResetDemo()}
+          onSignOut={PREVIEW_MODE ? undefined : () => void handleSignOut()}
+        />
+        <StepNav active={activeTab} states={stepStates} onStep={(s) => switchTab(s)} />
+
+        <main id="main" className="mx-auto w-full max-w-[720px] flex-1 px-5 pb-24 pt-10 sm:pt-12">
+          {activeTab === "audit" && (
+            <FixView
+              tender={activeTender}
+              report={auditReport}
+              lang={lang}
+              daysLeft={daysLeft}
+              isUnlocked={isActiveBidUnlocked}
+              onUnlock={handleUnlockBid}
+              onFix={(target) => {
+                if (target.to === "packet") {
+                  switchTab("packet");
+                  return;
+                }
+                setHighlightedVaultDoc(target.docType ?? null);
+                setActiveTab("vault");
+              }}
+              onShowInBid={(check) => {
+                setActiveRuleId(check.rule_id);
+                setTargetPage(check.source_page);
+                openPdfDrawer();
+              }}
+              onGoToPacket={() => switchTab("packet")}
+              onChangeBid={() => switchTab("intake")}
+            />
+          )}
+          {activeTab === "vault" && (
+            <DocumentsView
+              company={company}
+              onUpdateCompany={setCompany}
+              vaultDocs={vaultDocs}
+              onUpdateVaultDoc={handleUpdateVaultDoc}
+              tender={activeTender}
+              report={auditReport}
+              syncMode={syncMode}
+              highlightedDocType={highlightedVaultDoc}
+              onSeeResult={() => switchTab("audit")}
+            />
+          )}
+          {activeTab === "intake" && (
+            <CheckBidView
+              company={company}
+              vaultDocs={vaultDocs}
+              bids={bidRows}
+              activeBidId={activeTender.id}
+              onOpenBid={(id) => {
+                handleSelectTender(id);
+                switchTab("audit");
+              }}
+              onBidRead={handleBidRead}
+            />
+          )}
+          {activeTab === "packet" && (
+            <PacketView
+              company={company}
+              onUpdateCompany={setCompany}
+              vaultDocs={vaultDocs}
+              tender={activeTender}
+              report={auditReport}
+              isUnlocked={isActiveBidUnlocked}
+              onPacketMade={() => setGeneratedTenderIds((prev) => ({ ...prev, [activeTender.id]: true }))}
+              onGoToFix={() => switchTab("audit")}
+              onGoToDocs={() => switchTab("vault")}
+            />
+          )}
+        </main>
+
+        <footer className="border-t border-[var(--line)] px-5 py-6 text-center text-[13px] text-[var(--muted)]">
+          GeM-Ready checks your documents against the bid. The buyer, GeM or a court decides on any dispute. You sign and upload on GeM yourself.
+        </footer>
+
+        {pdfDrawerOpen && (
+          <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={`Bid PDF, page ${targetPage}`}>
+            <button type="button" aria-label="Close the bid" onClick={closePdfDrawer} className="absolute inset-0 bg-[#1E2030]/35" />
+            <div className="sheet-in relative flex h-full w-full flex-col bg-white shadow-2xl lg:w-[min(820px,60vw)]">
+              <PdfViewerPane
+                pdfUrl={activeTender.pdf_url}
+                customPdfBytes={customPdfBytes}
+                targetPage={targetPage}
+                onPageChange={setTargetPage}
+                mobileDrawerMode
+                closeLabel="Back to the result"
+                hideInlineBanner={false}
+                onCloseDrawer={closePdfDrawer}
+                tenderLabel={activeTender.file_name ?? activeTender.gem_bid_number}
+                isLocked={!isActiveBidUnlocked}
+                onUnlockClick={() => handleUnlockBid("bid_299")}
+                activeHighlight={
+                  activeCheck
+                    ? {
+                        page: activeCheck.source_page,
+                        label: activeCheck.clause_ref,
+                        quote: activeCheck.quote,
+                        isAtcOverride: activeCheck.is_atc_override,
+                        status: activeCheck.status,
+                      }
+                    : null
+                }
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`flex min-h-screen flex-col bg-[#FAF7F0] text-[#111312] ${
@@ -863,6 +1123,13 @@ export default function GemReadyPage() {
 
             {/* Mobile Language + Utility Cluster */}
             <div className="flex items-center gap-1.5 sm:hidden">
+              <button
+                type="button"
+                onClick={() => switchView("simple")}
+                className="inline-flex h-8 items-center rounded-full border border-[#1B4332]/40 bg-[#FDFBF7] px-2.5 text-xs font-semibold text-[#1B4332] hover:bg-[#EBF5EF] transition"
+              >
+                Simple view
+              </button>
               <div
                 className="sand-neo-well inline-flex items-center rounded-full p-0.5"
                 role="group"
@@ -906,6 +1173,13 @@ export default function GemReadyPage() {
 
           {/* Right Utilities: Language Switcher + Notifications + Account */}
           <div className="hidden sm:flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => switchView("simple")}
+              className="inline-flex h-9 items-center rounded-full border border-[#1B4332]/40 bg-[#FDFBF7] px-3 text-xs font-semibold text-[#1B4332] hover:bg-[#EBF5EF] transition"
+            >
+              Simple view
+            </button>
             {/* Uniform Language Toggle */}
             <div
               className="sand-neo-well inline-flex items-center rounded-full p-0.5"
@@ -1300,43 +1574,7 @@ export default function GemReadyPage() {
           <NewAuditView
             company={company}
             vaultDocs={vaultDocs}
-            onAuditComplete={async ({ tender, pdfBytes }) => {
-              if (tender.pdf_file_id) {
-                await putFile(tender.pdf_file_id, {
-                  name: tender.file_name ?? "bid.pdf",
-                  mime: "application/pdf",
-                  bytes: pdfBytes,
-                });
-              }
-              setUploadedTenders((prev) => [
-                ...prev.filter(
-                  (t) => t.gem_bid_number !== tender.gem_bid_number && t.id !== tender.id
-                ),
-                tender,
-              ]);
-              setActivePdf({ tenderId: tender.id, bytes: pdfBytes, fileName: tender.file_name ?? "bid.pdf" });
-              setSelectedTenderId(tender.id);
-              const report = runDeterministicAudit(company, vaultDocs, tender, false);
-              if (syncMode === "database") {
-                // Give the workspace save a moment to land first (the run belongs to the workspace)
-                setTimeout(() => {
-                  postAuditRun({
-                    tenderId: tender.id,
-                    gemBidNumber: tender.gem_bid_number,
-                    verdict: report.overall_verdict,
-                    passCount: report.pass_count,
-                    failCount: report.fail_count,
-                    verifyCount: report.verify_count,
-                    runAt: new Date().toISOString(),
-                  });
-                }, 1200);
-              }
-              const first = report.checks.find((c) => c.status === "FAIL_FATAL") ??
-                report.checks.find((c) => c.status === "VERIFY");
-              setTargetPage(first?.source_page ?? 1);
-              setActiveRuleId(first?.rule_id ?? null);
-              switchTab("audit");
-            }}
+            onAuditComplete={handleBidRead}
           />
         )}
       </main>

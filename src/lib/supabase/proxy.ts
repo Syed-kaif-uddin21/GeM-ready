@@ -4,6 +4,7 @@
  */
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { PREVIEW_MODE } from "@/lib/previewMode";
 
 const PUBLIC_PAGE_PREFIXES = ["/login", "/auth"];
 const PUBLIC_API_PREFIXES = ["/api/catalog"];
@@ -18,6 +19,12 @@ function applySecurityHeaders(res: NextResponse): NextResponse {
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
+
+  // Local design preview (next dev only, see src/lib/previewMode.ts): pages open without a session.
+  // API routes still check the session themselves, so nothing reaches the database.
+  if (PREVIEW_MODE) {
+    return applySecurityHeaders(supabaseResponse);
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

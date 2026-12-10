@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Urbanist, Bodoni_Moda, JetBrains_Mono } from "next/font/google";
+import { Urbanist, Bodoni_Moda, JetBrains_Mono, Anek_Latin, Anek_Kannada, Anek_Devanagari } from "next/font/google";
 import "./globals.css";
 
 const urbanist = Urbanist({
@@ -20,6 +20,11 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
 });
 
+// Simple seller view: Anek by Ek Type, one design across Latin, Kannada and Devanagari.
+const anekLatin = Anek_Latin({ subsets: ["latin"], axes: ["wdth"], variable: "--font-anek" });
+const anekKannada = Anek_Kannada({ subsets: ["kannada"], axes: ["wdth"], variable: "--font-anek-kn" });
+const anekDevanagari = Anek_Devanagari({ subsets: ["devanagari"], axes: ["wdth"], variable: "--font-anek-dv" });
+
 export const metadata: Metadata = {
   title: "GeM-Ready — Bid Compliance & Packet Builder",
   description:
@@ -34,7 +39,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${urbanist.variable} ${bodoniModa.variable} ${jetbrainsMono.variable}`}
+      className={`${urbanist.variable} ${bodoniModa.variable} ${jetbrainsMono.variable} ${anekLatin.variable} ${anekKannada.variable} ${anekDevanagari.variable}`}
     >
       <body className="min-h-screen antialiased selection:bg-[#1B4332] selection:text-[#FAF7F0]">
         {children}

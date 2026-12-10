@@ -39,6 +39,8 @@ interface PdfViewerPaneProps {
   hideInlineBanner?: boolean;
   darkChrome?: boolean;
   compactLockOverlay?: boolean;
+  /** Text of the close button in drawer mode. */
+  closeLabel?: string;
 }
 
 export default function PdfViewerPane({
@@ -55,6 +57,7 @@ export default function PdfViewerPane({
   hideInlineBanner = false,
   darkChrome = false,
   compactLockOverlay = false,
+  closeLabel = "Back to Audit",
 }: PdfViewerPaneProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
@@ -277,7 +280,7 @@ export default function PdfViewerPane({
               className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1 text-xs font-semibold text-[#1E2220] hover:border-[#1B4332] transition shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Audit
+              {closeLabel}
             </button>
             <div className="min-w-0 text-center">
               <div className="truncate text-[11px] font-medium text-[#5A574F]">

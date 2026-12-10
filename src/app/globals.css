@@ -139,3 +139,82 @@ body {
   outline: 2px solid #1b4332;
   outline-offset: 1px;
 }
+
+/* ---------- Simple seller view ----------
+   Paper white, one stamp-pad ink, status colours only for status.
+   Type: Anek (Ek Type) in Latin, Kannada and Devanagari so every language reads as one design. */
+.seller {
+  --paper: #FFFFFF;
+  --quiet: #F4F4F8;
+  --line: #E4E4EC;
+  --ink: #1E2030;
+  --muted: #5D6072;
+  --stamp: #2B3087;
+  --stamp-hover: #222673;
+  --go: #11734F;
+  --go-bg: #E8F4EE;
+  --check: #9A5B00;
+  --check-bg: #FBF1DF;
+  --stop: #C23A2B;
+  --stop-bg: #FBEAE7;
+  font-family: var(--font-anek), var(--font-anek-kn), var(--font-anek-dv), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+}
+.seller :focus-visible {
+  outline: 3px solid var(--stamp);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.seller .w-wide { font-variation-settings: "wdth" 112; }
+.seller .w-wider { font-variation-settings: "wdth" 122; }
+.seller .w-narrow { font-variation-settings: "wdth" 88; }
+
+/* The result stamp: the one bold thing on the page. */
+.stamp {
+  display: inline-block;
+  padding: 0.35em 0.75em 0.3em;
+  border: 3px solid currentColor;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 5px currentColor;
+  font-size: clamp(30px, 6vw, 44px);
+  font-weight: 760;
+  line-height: 1.05;
+  font-variation-settings: "wdth" 120;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  transform: rotate(-3deg);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.6 2.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.6 2.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.stamp-stop { color: var(--stop); }
+.stamp-check { color: var(--check); }
+.stamp-go { color: var(--go); }
+@keyframes stamp-press {
+  0% { opacity: 0; transform: rotate(-3deg) scale(1.4); }
+  55% { opacity: 1; transform: rotate(-3deg) scale(0.96); }
+  100% { opacity: 1; transform: rotate(-3deg) scale(1); }
+}
+.stamp-press { animation: stamp-press 460ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both; }
+@keyframes sheet-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.sheet-in { animation: sheet-in 220ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .stamp-press, .sheet-in { animation: none; }
+}
+.seller-input {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 0 14px;
+  font-size: 16px;
+  color: var(--ink);
+}
+.seller-input:hover { border-color: #C9CAD6; }
+.seller-input:focus-visible { border-color: var(--stamp); }
