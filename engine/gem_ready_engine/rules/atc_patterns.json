@@ -1,6 +1,6 @@
 {
  "version": "2026-12-09",
- "about": "Clause patterns for the buyer's ATC. Each turns a matching clause into a requirement of one generic kind. A pattern is a recogniser, not a legal claim: the requirement's authority is the buyer's own clause, quoted with its page. Every pattern must match its examples (engine/tests).",
+ "about": "Clause patterns for the buyer's ATC. Each turns a matching clause into a requirement of one generic kind. A pattern is a recogniser, not a legal claim: the requirement's authority is the buyer's own clause, quoted with its page. Every pattern must match its examples (engine/tests). 'as' names the kind a 'covered' pattern stands for.",
  "patterns": [
   {
    "id": "turnover_oem",
@@ -72,30 +72,34 @@
    "group": "turnover",
    "kind": "covered",
    "title": "Turnover proof",
-   "regex": "\\b(?:bidder|oem)\\s+(?:average\\s+)?(?:annual\\s+)?turnover\\b",
+   "regex": "\\b(?:bidder|oem)\\s+(?:average\\s+)?(?:annual\\s+)?turn\\s*-?\\s*over\\b|turn\\s*-?\\s*over\\s+criteri\\w+|average\\s+annual\\s+(?:financial\\s+)?turn\\s*-?\\s*over|date\\s+of\\s+constitution",
    "params": {
     "rule": "RULE_TURNOVER_MATH"
    },
    "catalogue": "C1",
    "examples": [
     "Bidder Turnover",
-    "OEM Annual Turnover"
-   ]
+    "OEM Annual Turnover",
+    "Bidder Turn Over Criteria: the bidder's average turnover must be as given in the bid."
+   ],
+   "as": "min_turnover"
   },
   {
    "id": "docs_experience",
    "group": "experience",
    "kind": "covered",
    "title": "Experience and past performance proof",
-   "regex": "experience\\s+criteria|past\\s+performance",
+   "regex": "experience\\s+criteri\\w+|past\\s+(?:project\\s+)?(?:performance|experience)|manufactured\\s+and\\s+supplied|executed\\s+(?:a\\s+)?projects?\\s+for\\s+supply|(?:single|two|three)\\s+orders?\\s+of\\s+at\\s+least|experience\\s+certificate",
    "params": {
     "rule": "RULE_PAST_WORK_ORDER"
    },
    "catalogue": "D1",
    "examples": [
     "Experience Criteria",
-    "Past Performance"
-   ]
+    "Past Performance",
+    "An experience certificate for supplying the same item to any government buyer, with the order copy."
+   ],
+   "as": "min_years"
   },
   {
    "id": "iso",
@@ -438,7 +442,7 @@
    "group": "oem_authorisation",
    "kind": "covered",
    "title": "OEM authorisation",
-   "regex": "(?:OEM|manufacturer'?s?)\\s+authori[sz]ation|\\bMAF\\b|authori[sz]ation\\s+(?:letter|certificate)\\s+from\\s+(?:the\\s+)?(?:OEM|manufacturer)",
+   "regex": "(?:OEM|manufacturer'?s?)\\s+authori[sz]ation|\\bMAF\\b|authori[sz]ation\\s+(?:form|letter|certificate)|authori[sz]ed\\s+(?:dealers?|distributors?|agents?|resellers?|sellers?\\s+of\\s+(?:the\\s+)?OEM)|OEM\\s+or\\s+(?:its|their)\\s+authori[sz]ed|(?:only|solely)\\s+(?:by\\s+)?(?:the\\s+)?(?:OEMs?|original\\s+equipment\\s+manufacturers?)\\b",
    "params": {
     "rule": "RULE_OEM_AUTHORISATION",
     "manufacturer_ok": true
@@ -446,7 +450,8 @@
    "catalogue": "F1",
    "examples": [
     "Resellers must upload the OEM authorisation certificate."
-   ]
+   ],
+   "as": "document"
   },
   {
    "id": "pan_gst",
@@ -460,7 +465,8 @@
    "catalogue": "A3",
    "examples": [
     "Copy of PAN card and GST registration certificate."
-   ]
+   ],
+   "as": "document"
   },
   {
    "id": "udyam",
@@ -474,7 +480,8 @@
    "catalogue": "A5",
    "examples": [
     "MSE bidders shall upload the Udyam registration certificate."
-   ]
+   ],
+   "as": "document"
   },
   {
    "id": "ca_cert",
@@ -488,7 +495,8 @@
    "catalogue": "C5",
    "examples": [
     "Turnover must be certified by a Chartered Accountant certificate with UDIN."
-   ]
+   ],
+   "as": "document"
   },
   {
    "id": "completion_certs",
@@ -502,21 +510,23 @@
    "catalogue": "D3",
    "examples": [
     "Completion certificates from the clients must be attached."
-   ]
+   ],
+   "as": "document"
   },
   {
    "id": "make_in_india",
    "group": "make_in_india",
    "kind": "covered",
    "title": "Make in India declaration",
-   "regex": "make\\s+in\\s+india|local\\s+content|\\bclass[-\\s]?I\\b",
+   "regex": "make\\s+in\\s+india|local\\s+content|\\bclass[-\\s]?I\\b|country\\s+of\\s+origin|\\bMII\\b",
    "params": {
     "rule": "RULE_MAKE_IN_INDIA"
    },
    "catalogue": "G1",
    "examples": [
     "Bidder must declare local content as per the Make in India order."
-   ]
+   ],
+   "as": "declaration"
   },
   {
    "id": "mse_terms",
@@ -530,7 +540,8 @@
    "catalogue": "I2",
    "examples": [
     "No exemption from turnover is given to MSEs for this bid."
-   ]
+   ],
+   "as": "document"
   },
   {
    "id": "integrity_pact",
@@ -579,6 +590,57 @@
    "catalogue": "G5",
    "examples": [
     "Certificate regarding compliance with the land border clause (GFR 144 xi) is required."
+   ]
+  },
+  {
+   "id": "financial_standing",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Financial-standing undertaking (not bankrupt or in liquidation)",
+   "regex": "liquidation|court\\s+receivership|bankrupt\\w*|insolven\\w*",
+   "params": {
+    "names": [
+     "financial standing",
+     "liquidation",
+     "bankrupt"
+    ]
+   },
+   "catalogue": "H5",
+   "examples": [
+    "The bidder must not be in liquidation or bankrupt, and shall upload an undertaking saying so."
+   ]
+  },
+  {
+   "id": "malicious_code",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Malicious-code certificate",
+   "regex": "malicious\\s+code|embedded\\s+malicious",
+   "params": {
+    "names": [
+     "malicious code"
+    ]
+   },
+   "catalogue": "H1",
+   "examples": [
+    "The seller shall upload a certificate that the hardware and software carry no malicious code."
+   ]
+  },
+  {
+   "id": "bid_securing",
+   "group": "declaration",
+   "kind": "declaration",
+   "title": "Bid securing declaration",
+   "regex": "bid\\s+secur\\w+\\s+declaration|bid\\s+security\\s+declaration",
+   "params": {
+    "names": [
+     "bid securing",
+     "bid security declaration"
+    ]
+   },
+   "catalogue": "B8",
+   "examples": [
+    "Bidders have to sign a bid securing declaration accepting suspension if they withdraw their bid."
    ]
   },
   {
@@ -725,6 +787,425 @@
    "catalogue": "F3",
    "examples": [
     "Performance security of 5% of the order value is required."
+   ]
+  },
+  {
+   "id": "bunch_oem",
+   "group": "bunch",
+   "kind": "covered",
+   "title": "Bunch bid: the primary product's OEM must meet the turnover rule",
+   "regex": "bunch\\s+bids?",
+   "params": {
+    "rule": "RULE_TURNOVER_MATH"
+   },
+   "catalogue": "C3",
+   "examples": [
+    "For bunch bids, the OEM of the main product with the highest value has to meet this turnover rule."
+   ],
+   "as": "min_turnover",
+   "require": "\\bOEM\\b"
+  },
+  {
+   "id": "bunch",
+   "group": "bunch",
+   "kind": "covered",
+   "title": "Bunch bid: the primary product must meet the experience rule",
+   "regex": "bunch\\s+bids?",
+   "params": {
+    "rule": "RULE_PAST_WORK_ORDER"
+   },
+   "catalogue": "D4",
+   "examples": [
+    "In a bunch bid the highest-value primary product should satisfy this criterion."
+   ],
+   "as": "min_years"
+  },
+  {
+   "id": "experience_proof",
+   "group": "experience_proof",
+   "kind": "document",
+   "title": "Proof of past supplies (order copies, execution certificates)",
+   "regex": "valid\\s+proof|execution\\s+certificate|(?:contract|purchase\\s+order|order)\\s+copy\\s+along\\s+with|copies\\s+of\\s+(?:the\\s+)?relevant\\s+contracts|in\\s+support\\s+of\\s+(?:contract|order)\\s+execution|value\\s+of\\s+each\\s+purchase\\s+order|previous\\s+purchase\\s+orders?",
+   "params": {
+    "names": [
+     "work order",
+     "purchase order",
+     "completion",
+     "execution"
+    ],
+    "doc_types": [
+     "work_order",
+     "completion_certificate"
+    ]
+   },
+   "catalogue": "D3",
+   "examples": [
+    "Copies of the relevant contracts must be uploaded to show supplies in each year.",
+    "An execution certificate from the client stating the order value is accepted as proof."
+   ]
+  },
+  {
+   "id": "past_orders_govt",
+   "group": "past_buyers",
+   "kind": "past_buyers",
+   "title": "Supplies to {count} government buyers",
+   "regex": "(?P<count>\\d{1,2}|one|two|three|four|five)\\s+(?:previous\\s+)?(?:purchase\\s+|supply\\s+|work\\s+)?orders?\\b[^.;]{0,90}?(?:IITs?|NITs?|CFTIs?|government|govt|PSUs?|central|state)",
+   "params": {},
+   "catalogue": "D4",
+   "examples": [
+    "Submit at least two orders for the quoted item placed by any IIT, NIT or other government body."
+   ]
+  },
+  {
+   "id": "epr",
+   "group": "epr",
+   "kind": "certificate",
+   "title": "EPR registration (e-waste rules)",
+   "regex": "\\bEPR\\b|extended\\s+producer",
+   "params": {
+    "names": [
+     "EPR",
+     "extended producer"
+    ],
+    "doc_types": [
+     "epr"
+    ]
+   },
+   "catalogue": "E4",
+   "examples": [
+    "Every OEM shall hold a valid EPR registration under the e-waste rules."
+   ]
+  },
+  {
+   "id": "escalation_matrix",
+   "group": "escalation_matrix",
+   "kind": "document",
+   "title": "Escalation matrix for service support",
+   "regex": "escalation\\s+matrix",
+   "params": {
+    "names": [
+     "escalation matrix"
+    ]
+   },
+   "catalogue": "F3",
+   "examples": [
+    "The bidder must provide an escalation matrix of phone numbers for service."
+   ]
+  },
+  {
+   "id": "all_documents",
+   "group": "all_documents",
+   "kind": "seller_confirm",
+   "title": "Upload every certificate and document the bid, ATC and corrigenda ask for",
+   "regex": "(?:liable\\s+to\\s+be\\s+rejected|rejected)\\s+if\\s+(?:they|the\\s+bidders?)\\s+(?:don'?t|do\\s+not|fail\\s+to)\\s+upload|certificates?\\s*/\\s*documents?\\s+sought",
+   "params": {},
+   "catalogue": "J1",
+   "examples": [
+    "An offer may be rejected if they do not upload any of the certificates / documents sought in the bid."
+   ]
+  },
+  {
+   "id": "service_presence",
+   "group": "location",
+   "kind": "location",
+   "title": "Service centre or service support presence",
+   "regex": "service\\s+(?:cent(?:re|er)s?|group|support\\s+cent(?:re|er)|network)|after[-\\s]sales?\\s+service|registered\\s+office\\s+in\\s+India",
+   "params": {},
+   "catalogue": "I6",
+   "examples": [
+    "Details of service centres near the consignee have to be uploaded with the bid.",
+    "An OEM selling imported goods should have a registered office in India for after sales service."
+   ]
+  },
+  {
+   "id": "attached_document",
+   "group": "attached_document",
+   "kind": "seller_confirm",
+   "title": "Read the buyer's attached document (ATC, scope of work or specification)",
+   "regex": "buyer\\s+uploaded\\s+ATC|uploaded\\s+ATC\\s+document|\\bBuyer\\s*ATC\\b|attached\\s+(?:tender\\s+)?document|uploaded\\s+document\\s+only\\s+contains|part\\s+and\\s+parcel|\\.pdf\\b|view\\s+(?:scope\\s+of\\s+work|details|TED|specification)|(?:bidding|tender)\\s+documents?\\s+uploaded",
+   "params": {},
+   "catalogue": "I4",
+   "examples": [
+    "Buyer uploaded ATC document: click here to view the file.",
+    "All terms in the attached tender document form part and parcel of this bid."
+   ]
+  },
+  {
+   "id": "option_clause",
+   "group": "option_clause",
+   "kind": "seller_confirm",
+   "title": "Option clause: the buyer may change the quantity or duration",
+   "regex": "option\\s+clause|increase\\s+or\\s+decrease\\s+the\\s+(?:contract\\s+)?quantity|(?:increased|revised|original)\\s+quantity|additional\\s+delivery\\s+time|delivery\\s+period\\s+of\\s+(?:the\\s+)?quantity|bound\\s+to\\s+accept\\s+the\\s+(?:orders?|revised)|must\\s+comply\\s+with\\s+these\\s+terms|contract\\s+quantity\\s+or\\s+contract\\s+duration|original\\s+delivery\\s+period|increase\\s+the\\s+(?:ordered|contract)\\s+quantity",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The purchaser may raise or cut the ordered quantity by up to 25 percent of the bid quantity under the option clause.",
+    "Bidders are bound to accept the revised quantity or duration."
+   ]
+  },
+  {
+   "id": "assignment",
+   "group": "assignment",
+   "kind": "seller_confirm",
+   "title": "No assignment or sub-contracting without the buyer's consent",
+   "regex": "\\b(?:assign|sub-?\\s*contract)\\w*\\b[^.;]{0,60}?(?:contract|consent)|jointly\\s+and\\s+severally",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The seller shall not sub-contract the work without the buyer's prior written consent."
+   ]
+  },
+  {
+   "id": "termination",
+   "group": "termination",
+   "kind": "seller_confirm",
+   "title": "Grounds on which the buyer may terminate",
+   "regex": "terminat\\w+(?:\\s+of)?\\s+(?:the\\s+)?contract|fails?\\s+to\\s+comply\\s+with\\s+any\\s+material\\s+term|inability\\s+to\\s+deliver|fails?\\s+to\\s+deliver",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The buyer may terminate the contract if the seller fails to deliver within the delivery period."
+   ]
+  },
+  {
+   "id": "invoice",
+   "group": "invoice",
+   "kind": "seller_confirm",
+   "title": "Invoice in the consignee's name and GSTIN, with GST proof",
+   "regex": "invoice[^.;]{0,80}?(?:consignee|GSTIN)|GST\\s+invoice|screenshot\\s+of\\s+(?:the\\s+)?GST|GST\\s+portal",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The supplier shall raise the invoice in the consignee's name with the consignee's GSTIN."
+   ]
+  },
+  {
+   "id": "obsolescence",
+   "group": "obsolescence",
+   "kind": "seller_confirm",
+   "title": "Product not obsolete, with residual market life",
+   "regex": "obsolete|end[-\\s]of[-\\s]life|residual\\s+market\\s+life",
+   "params": {},
+   "catalogue": "F4",
+   "examples": [
+    "Quote only products that are not obsolete and have at least two years of market life left."
+   ]
+  },
+  {
+   "id": "spec_compliance",
+   "group": "spec_compliance",
+   "kind": "seller_confirm",
+   "title": "Offered product meets the technical specification",
+   "regex": "specification\\s+parameters|(?:additional\\s+)?technical\\s+specifications?|specifications?\\s+document|mandatory\\s+compliance|revised\\s+specifications?|as\\s+per\\s+(?:the\\s+)?specifications?|mismatch\\s+of\\s+technical\\s+parameters|reproduction\\s+of\\s+(?:the\\s+)?asked\\s+specification",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Bidders must also meet the additional specification parameters listed above.",
+    "Any unexplained mismatch of technical parameters makes the bid liable for rejection."
+   ]
+  },
+  {
+   "id": "make_model",
+   "group": "make_model",
+   "kind": "seller_confirm",
+   "title": "Name the make and model offered",
+   "regex": "make\\s*(?:&|and)\\s*model",
+   "params": {},
+   "catalogue": "F4",
+   "examples": [
+    "Bidders should state the make and model of the item offered."
+   ]
+  },
+  {
+   "id": "one_bid",
+   "group": "one_bid",
+   "kind": "seller_confirm",
+   "title": "Only one bid per bidder",
+   "regex": "only\\s+one\\s+bid|more\\s+than\\s+one\\s+bid",
+   "params": {},
+   "catalogue": "H4",
+   "examples": [
+    "A firm may submit only one bid, alone or as a partner in a joint venture."
+   ]
+  },
+  {
+   "id": "toll_free",
+   "group": "toll_free",
+   "kind": "seller_confirm",
+   "title": "Dedicated or toll-free service phone line",
+   "regex": "toll[-\\s]?free|dedicated\\s+(?:/\\s*)?(?:toll\\s+free\\s+)?telephone|contact\\s+person\\s+with\\s+telephone",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The bidder or OEM must have a dedicated toll-free number for service support."
+   ]
+  },
+  {
+   "id": "payment_terms",
+   "group": "payment_terms",
+   "kind": "seller_confirm",
+   "title": "Payment terms and the papers needed for payment",
+   "regex": "\\bpayments?\\b[^.;]{0,60}?(?:released|made|shall\\s+be|will\\s+be|after|within|subject\\s+to)|%\\s*payment|claim\\s+payment|for\\s+payment\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Payment will be released only after the performance bank guarantee is submitted."
+   ]
+  },
+  {
+   "id": "emd_terms",
+   "group": "emd_terms",
+   "kind": "seller_confirm",
+   "title": "EMD: amount, form or exemption terms",
+   "regex": "\\bEMD\\b|earnest\\s+money|bid\\s+security\\b",
+   "params": {},
+   "catalogue": "B5",
+   "examples": [
+    "Bidders may pay the EMD by demand draft and must upload a scan of it with the bid."
+   ]
+  },
+  {
+   "id": "security_terms",
+   "group": "security_terms",
+   "kind": "seller_confirm",
+   "title": "Performance security: form, amount and delivery of the original",
+   "regex": "performance\\s+(?:bank\\s+)?(?:security|guarantee)|\\be?-?PBG\\b|\\bFDRs?\\b|fixed\\s+deposit|demand\\s+draft|\\bDD\\b|banker'?s\\s+cheque|security\\s+deposit|pledgee",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The successful bidder may give the performance security as a fixed deposit receipt pledged to the buyer."
+   ]
+  },
+  {
+   "id": "inspection",
+   "group": "inspection",
+   "kind": "seller_confirm",
+   "title": "Inspection, testing and acceptance",
+   "regex": "\\binspect\\w*|\\btest(?:s|ed|ing)?\\b[^.;]{0,40}?(?:goods|equipment|material|items?|lab)|acceptance\\s+(?:test|certificate|criteria)|test\\s+certificate|buyer'?s\\s+lab",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The buyer may inspect and test the goods to confirm they conform to the contract."
+   ]
+  },
+  {
+   "id": "packing",
+   "group": "packing",
+   "kind": "seller_confirm",
+   "title": "Packing and marking",
+   "regex": "\\bpack(?:ing|ed|age|ages)\\b|\\bmarking\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Packing of the goods shall keep them from damage in transit."
+   ]
+  },
+  {
+   "id": "insurance",
+   "group": "insurance",
+   "kind": "seller_confirm",
+   "title": "Insurance of the goods",
+   "regex": "\\binsur\\w+",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The supplier shall insure the goods until they reach the consignee."
+   ]
+  },
+  {
+   "id": "ld_penalty",
+   "group": "ld_penalty",
+   "kind": "seller_confirm",
+   "title": "Liquidated damages or penalty",
+   "regex": "liquidated\\s+damages?|\\bLD\\b|penalt\\w+",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "A penalty of half a percent of the unit price applies for each week of delay."
+   ]
+  },
+  {
+   "id": "taxes",
+   "group": "taxes",
+   "kind": "seller_confirm",
+   "title": "Prices, GST and taxes",
+   "regex": "\\bGST\\b|\\btaxes\\b|\\bduties\\b|all[-\\s]inclusive|octroi|levies",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Bidders should check the applicable GST themselves before quoting."
+   ]
+  },
+  {
+   "id": "scope_of_supply",
+   "group": "scope_of_supply",
+   "kind": "seller_confirm",
+   "title": "Scope of supply and what the price must include",
+   "regex": "scope\\s+of\\s+supply|bid\\s+price\\s+to\\s+include|all\\s+cost\\s+components|prices?\\s+should\\s+be\\s+quoted|quote\\s+(?:their\\s+)?all[-\\s]inclusive|itemi[sz]e\\s+all\\s+cost|essential\\s+accessories",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The bid price must include all cost components: supply, installation and training."
+   ]
+  },
+  {
+   "id": "wages",
+   "group": "wages",
+   "kind": "seller_confirm",
+   "title": "Wages, bonus and statutory dues of deployed staff",
+   "regex": "minimum\\s+wages?|salar(?:y|ies)|\\bwages?\\b|\\bbonus\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The service provider must pay the staff's wages first and then claim payment from the buyer."
+   ]
+  },
+  {
+   "id": "statutory",
+   "group": "statutory",
+   "kind": "seller_confirm",
+   "title": "Statutory requirements and clearances",
+   "regex": "statutory\\s+(?:requirements?|clearances?|documents?|compliance|deductions?)|mandatory\\s*/\\s*statutory",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "OEMs must comply with every statutory requirement notified by the Government."
+   ]
+  },
+  {
+   "id": "product_verification",
+   "group": "product_verification",
+   "kind": "seller_confirm",
+   "title": "Product, OS and serial number verifiable",
+   "regex": "genuine\\s+operating\\s+systems?|digital\\s+key|serial\\s+number|windows\\s+(?:OS|operating|hardware\\s+compatibility)|OEM\\s+website|website\\s+link|factory[-\\s]approved\\s+configuration|altering\\s+the\\s+configuration",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The OEM shall share a website link where the buyer can check the model by its serial number."
+   ]
+  },
+  {
+   "id": "delivery_general",
+   "group": "delivery",
+   "kind": "seller_confirm",
+   "title": "Delivery place, period and conditions",
+   "regex": "\\bdeliver(?:y|ed|ies)?\\b",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "Delivery shall be made at the central store of the institute."
+   ]
+  },
+  {
+   "id": "warranty_general",
+   "group": "warranty",
+   "kind": "seller_confirm",
+   "title": "Warranty and repairs in the warranty period",
+   "regex": "warranty|guarantee\\s+period|rectification\\s+of\\s+(?:goods|defects)|break\\s*-?\\s*downs?",
+   "params": {},
+   "catalogue": "F3",
+   "examples": [
+    "The seller should guarantee repair of the goods if they break down in the warranty period."
    ]
   }
  ]

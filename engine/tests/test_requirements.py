@@ -89,9 +89,11 @@ class ReadingTest(unittest.TestCase):
         co, v, t = case()
         self.assertIsNone(run_audit(co, v, t, False, today="2026-12-09")["atc_coverage"])
 
-    def test_bid_without_atc_heading(self):
-        r = audit(pages=["Bid Details only. Bid End Date 15-01-2027."])
-        self.assertEqual(r["atc_coverage"], {"atc_found": False, "clauses": 0})
+    def test_bid_without_atc_heading_is_read_whole(self):
+        r = audit(pages=["Bid Details only. The bidder must keep spare parts for five years."])
+        cov = r["atc_coverage"]
+        self.assertEqual((cov["atc_found"], cov["whole_bid_read"]), (False, True))
+        self.assertTrue(any("spare parts" in x["quote"] for x in r["atc_requirements"]))
 
     def test_parity_mode_ignores_the_clauses(self):
         co, v, t = case()
@@ -137,7 +139,8 @@ class EvaluatorTest(unittest.TestCase):
         q = req(audit(), "NABL")
         self.assertTrue(q["optional"])
         self.assertEqual(q["status"], "VERIFY")
-        self.assertEqual(req(audit(), "need not submit samples")["status"], "INFO")
+        # "need not", with no must or shall, asks nothing of the seller: not listed at all.
+        self.assertFalse(any("need not submit samples" in x["quote"] for x in audit()["atc_requirements"]))
 
     def test_declarations(self):
         r = audit()
@@ -160,7 +163,39 @@ class EvaluatorTest(unittest.TestCase):
 
     def test_plain_information_is_not_a_requirement(self):
         r = audit()
-        self.assertFalse(any("Payment will be released" in x["quote"] for x in r["atc_requirements"]))
+        self.assertFalse(any("need not submit samples" in x["quote"] for x in r["atc_requirements"]))
+        self.assertFalse(any(x["quote"].startswith("Buyer Added Bid Specific") for x in r["atc_requirements"]))
+
+    def test_not_needed_with_a_duty_is_still_read(self):
+        r = audit(pages=["Buyer Added Bid Specific Terms and Conditions. Samples are not required with the bid, "
+                         "but the successful bidder shall supply one sample before bulk supply."])
+        self.assertTrue(any("successful bidder shall supply" in x["quote"] for x in r["atc_requirements"]))
+
+    def test_boilerplate_never_takes_a_seller_duty(self):
+        from gem_ready_engine.requirements import boilerplate_id
+        for s in ["Any dispute shall be settled by arbitration.", "Buyers are advised to read the category notes."]:
+            self.assertIsNotNone(boilerplate_id(s), s)
+        for s in ["Turnover certificate", "The purchaser may ask the supplier to replace defective items free of cost",
+                  "The buyer can increase or decrease the contract quantity up to 25 percent",
+                  "In case of dispute the supplier shall continue supplies", "Bidders must upload the datasheet",
+                  "Once the maximum is reached the purchaser may consider termination of the contract"]:
+            self.assertIsNone(boilerplate_id(s), s)
+
+    def test_every_boilerplate_example_matches_its_entry(self):
+        from gem_ready_engine.requirements import BOILERPLATE_PATH, boilerplate_id
+        for e in json.loads(BOILERPLATE_PATH.read_text(encoding="utf-8"))["entries"]:
+            for ex in e["examples"]:
+                self.assertIsNotNone(boilerplate_id(ex), f"{e['id']}: {ex}")
+
+    def test_words_broken_across_lines_are_mended(self):
+        r = audit(pages=["Buyer Added Bid Specific Terms and Conditions. The bidder must keep a service centre in "
+                         "Karnataka. The reimbursement of travel is the seller's own. The bidder must claim reimbursemen\nt "
+                         "only after delivery."])
+        self.assertTrue(any("reimbursement only after" in x["quote"] for x in r["atc_requirements"]))
+
+    def test_payment_term_is_listed_to_accept(self):
+        q = req(audit(), "Payment will be released")
+        self.assertEqual((q["rule"], q["status"]), ("payment_terms", "CONFIRM"))
 
     def test_documents_required_list(self):
         co, v, t = case()

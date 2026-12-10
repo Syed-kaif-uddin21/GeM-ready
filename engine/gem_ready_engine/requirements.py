@@ -13,10 +13,12 @@ steps instead:
    the seller can confirm, or a clause another check already covers.
 3. Evaluate: one generic evaluator per kind checks the requirement against the seller's records.
 
-Nothing is dropped silently. A clause that matches no pattern but reads as a requirement ("must",
-"shall", "to be submitted") is listed for the seller to confirm, with its page and quote. A clause
-with "preferably", "if any" or "not required" never fails a bid. The coverage summary accounts for
-every clause: checked, covered by another check, to confirm, confirmed, or information only.
+Nothing is dropped silently. A clause that matches no pattern is listed for the seller to confirm,
+with its page and quote, unless it matches the boilerplate list (rules/atc_boilerplate.json): headings,
+table headers, the buyer's own rights and GeM's notes to buyers. A boilerplate entry never applies to a
+clause that tells the seller to do something. A clause made optional ("preferably", "need not") and
+with no "must" or "shall" never fails a bid. The coverage summary accounts for every clause: checked,
+covered by another check, to confirm, confirmed, or information only.
 """
 from __future__ import annotations
 
@@ -31,18 +33,37 @@ from .catalogue_checks import Ctx, _check, _drop_unset, _tag
 from .util import GST_STATES, diff_days_iso, fixed2, format_display_date, js_num
 
 LIBRARY_PATH = Path(__file__).with_name("rules") / "atc_patterns.json"
+BOILERPLATE_PATH = Path(__file__).with_name("rules") / "atc_boilerplate.json"
 KINDS = {"certificate", "document", "declaration", "min_turnover", "min_years", "net_worth", "location",
          "past_buyers", "seller_confirm", "covered"}
+# A clause that puts a duty on the seller is never boilerplate, whatever else it says.
+SELLER_DUTY_RE = re.compile(
+    r"\b(?:bidders?|sellers?|suppliers?|contractors?|service\s+providers?|firms?|agency|agencies|OEMs?|vendors?|"
+    r"tenderers?|manufacturers?|dealers?|distributors?|resellers?|L-?1)\b[^.;]{0,90}?"
+    r"\b(?:must|shall|should|required|has\s+to|have\s+to|needs?\s+to|is\s+to|are\s+to|bound|liable|responsib\w+|"
+    r"to\s+(?:submit|upload|provide|furnish|ensure|enclose|attach|deposit|pay|quote|comply))\b", re.I)
+# Nor is a clause that names a consequence the seller bears.
+CONSEQUENCE_RE = re.compile(
+    r"\b(?:terminat\w*|forfeit\w*|penalt\w*|liquidated|recover\w*|deduct\w*|reject\w*|disqualif\w*|blacklist\w*|debar\w*|"
+    r"suspen\w*|null\s+and\s+void|cancel\w*\s+the\s+(?:contract|order))\b", re.I)
+# Some boilerplate (notes to buyers) applies only when no seller is named at all.
+SELLER_NOUN_RE = re.compile(
+    r"\b(?:bidders?|sellers?|suppliers?|contractors?|service\s+providers?|firms?|agency|agencies|OEMs?|vendors?|"
+    r"tenderers?|manufacturers?|dealers?|distributors?|resellers?)\b", re.I)
 EVALUATED = {"PASS", "FAIL_FATAL", "VERIFY"}
 YES = {"yes", "true", "confirmed"}
 
 MANDATORY_RE = re.compile(
     r"\b(?:must|shall|mandatory|compulsor\w*|required|should|necessary|essential|needs?\s+to|has\s+to|have\s+to|"
     r"(?:is|are)\s+to\s+be|to\s+be\s+(?:submitted|uploaded|furnished|provided|enclosed|attached)|"
-    r"to\s+(?:submit|upload|furnish|provide|enclose|attach))\b", re.I)
+    r"to\s+(?:submit|upload|furnish|provide|enclose|attach)|liable\s+(?:to|for)\s+(?:be\s+)?reject\w*|"
+    r"(?:will|shall)\s+(?:be\s+)?(?:rejected|disqualified)|bound\s+to)\b", re.I)
+# "if any" and "if applicable" qualify a part of a clause, not the clause itself, so they never make it optional.
 OPTIONAL_RE = re.compile(
-    r"\b(?:preferabl[ey]|preferred|desirable|optional|if\s+any|if\s+applicable|wherever\s+applicable|need\s+not|"
+    r"\b(?:preferabl[ey]|preferred|desirable|optional|need\s+not|"
     r"not\s+(?:be\s+)?(?:mandatory|required|necessary|compulsory|needed))\b", re.I)
+# A clause that only says something is NOT needed, with no "must" or "shall" anywhere, asks nothing of the seller.
+NOT_NEEDED_RE = re.compile(r"\b(?:need\s+not|not\s+(?:be\s+)?(?:mandatory|required|necessary|compulsory|needed))\b", re.I)
 LONG_VALIDITY_RE = re.compile(r"valid\w*[^.;]{0,60}?(?:offer|bid\s+validity|contract|warranty)", re.I)
 
 
@@ -71,7 +92,41 @@ def validate_rule(rule: dict) -> list[str]:
         problems.append(f"{rid}: a 'covered' rule must name the check that covers it")
     if rule.get("catalogue", "I6") not in CATALOGUE:
         problems.append(f"{rid}: unknown catalogue id {rule.get('catalogue')}")
+    if rule.get("as") and rule["as"] not in KINDS - {"covered"}:
+        problems.append(f"{rid}: 'as' must name a requirement kind")
     return problems
+
+
+@lru_cache(maxsize=1)
+def load_boilerplate() -> tuple:
+    """Clauses that are information only, from rules/atc_boilerplate.json.
+
+    A 'whole' entry must match the entire clause (headings, table headers, file links). Any other entry
+    applies only when the clause names no consequence for the seller (CONSEQUENCE_RE) and, unless the entry
+    says 'both_parties' (dispute machinery binds both sides alike), puts no duty on the seller
+    (SELLER_DUTY_RE). An entry with 'no_must' also stands aside for any "must", "shall" or "to be", and one
+    with 'no_seller' for any clause that names a seller, bidder, supplier or the like."""
+    out = []
+    for e in json.loads(BOILERPLATE_PATH.read_text(encoding="utf-8"))["entries"]:
+        out.append({"id": e["id"], "rx": re.compile(e["regex"], re.I), "whole": bool(e.get("whole")),
+                    "both": bool(e.get("both_parties")), "no_must": bool(e.get("no_must")),
+                    "no_seller": bool(e.get("no_seller"))})
+    return tuple(out)
+
+
+def boilerplate_id(text: str) -> str | None:
+    """The id of the boilerplate entry a clause matches, or None if it may be a requirement."""
+    t = text.strip(" .;:-*&/'\"")
+    duty, consequence, must = SELLER_DUTY_RE.search(t), CONSEQUENCE_RE.search(t), MANDATORY_RE.search(t)
+    seller = SELLER_NOUN_RE.search(t)
+    for e in load_boilerplate():
+        if e["whole"]:
+            if e["rx"].fullmatch(t):
+                return e["id"]
+        elif (not consequence and not (duty and not e["both"]) and not (must and e["no_must"])
+              and not (seller and e["no_seller"]) and e["rx"].search(t)):
+            return e["id"]
+    return None
 
 
 def make_rule(phrase: str, kind: str, title: str, catalogue: str = "I6", **params) -> dict:
@@ -112,7 +167,9 @@ HEADINGS = [re.compile(r"buyer\s+added", re.I), re.compile(r"additional\s+terms\
 DISCLAIMER_RE = re.compile(r"\bdisclaimer\b", re.I)
 SPLIT_RE = re.compile(
     r"(?<!\bno)(?<!\bnos)(?<!\brs)(?<!m/s)(?<!\bviz)(?<!\bsl)(?<!\bdt)(?<!\bdated)[.;](?=\s|$)"
-    r"|\s(?=\(?\d{1,2}[.)]\s+[A-Za-z])|\s(?=\([a-z]\)\s)", re.I)
+    r"|\s(?=\(?\d{1,2}[.)]\s+[A-Za-z])|\s(?=\([a-z]\)\s)"
+    # GeM's own section markers start a new clause: "Buyer Added ...", a "* " bullet, a "Generic" tag.
+    r"|\s(?=Buyer\s+Added\b)|\s(?=\*\s*[A-Za-z])|\s(?=(?-i:Generic\s+[A-Z]))", re.I)
 
 
 def _tidy(s: str) -> str:
@@ -121,16 +178,42 @@ def _tidy(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+WORD_RE = re.compile(r"[A-Za-z]+")
+BREAK_RE = re.compile(r"([A-Za-z]+)[ \t]*\n[ \t]*([a-z]+)")
+
+
+def _vocabulary(pages: list[str]) -> set[str]:
+    """Words seen whole in the document: those not at either end of a line."""
+    words = set()
+    for p in pages:
+        for line in (p or "").split("\n"):
+            words.update(w.lower() for w in WORD_RE.findall(line)[1:-1])
+    return words
+
+
+def _mend_breaks(text: str, words: set[str]) -> str:
+    """GeM's PDFs wrap lines in the middle of words ("reimbursemen" / "t"). Join the two parts when the
+    whole word appears elsewhere in the document and one part is not a word of its own."""
+    def join(m):
+        a, b = m.group(1), m.group(2)
+        if (a + b).lower() in words and not (a.lower() in words and b.lower() in words):
+            return a + b
+        return m.group(0)
+    return BREAK_RE.sub(join, text)
+
+
 def atc_region(pages: list[str]) -> list[tuple[int, str]]:
     """(page number, text) of the buyer's own clauses: from the first heading to the Disclaimer."""
-    flat = [re.sub(r"[\r\t\f\v]", " ", p or "") for p in pages]
+    words = _vocabulary(pages)
+    flat = [_mend_breaks(re.sub(r"[\r\t\f\v]", " ", p or ""), words) for p in pages]
     start = None
     for rx in HEADINGS:
         start = next(((i, m.start()) for i, p in enumerate(flat) if (m := rx.search(p))), None)
         if start:
             break
     if not start:
-        return []
+        # No heading found: read the whole bid rather than nothing, so no buyer clause is lost.
+        start = (0, 0)
     end = None
     for i in range(start[0], len(flat)):
         m = DISCLAIMER_RE.search(flat[i], start[1] if i == start[0] else 0)
@@ -148,12 +231,17 @@ def atc_region(pages: list[str]) -> list[tuple[int, str]]:
 
 
 def atc_clauses(pages: list[str]) -> list[dict]:
+    """The buyer's clauses, each with its page. Short pieces are kept too: a dropped piece could be a
+    requirement. 'alt' joins every line break inside a word run, for matching only."""
     clauses = []
     for page, text in atc_region(pages):
         for piece in SPLIT_RE.split(text):
-            t = re.sub(r"^\(?(?:\d{1,2}|[a-z])[.)]\s*", "", _tidy(piece or ""))
-            if len(t) >= 20:
-                clauses.append({"page": page, "text": t, "source": "atc"})
+            piece = piece or ""
+            t = re.sub(r"^\(?(?:\d{1,2}|[a-z])[.)]\s*", "", _tidy(piece))
+            if not re.search(r"[A-Za-z]{2}", t):
+                continue
+            alt = _tidy(re.sub(r"(?<=[a-z])[ \t]*\n[ \t]*(?=[a-z])", "", piece))
+            clauses.append({"page": page, "text": t, "alt": alt, "source": "atc"})
     return clauses
 
 
@@ -392,36 +480,54 @@ def _req_id(source: str, page, rule_id: str, text: str) -> str:
     return f"{source[:3]}-p{page or 0}-{h}"
 
 
-def read_requirements(x: Ctx, checks: list[dict], bid_pages=None, custom_rules=None, confirmations=None):
+def read_requirements(x: Ctx, checks: list[dict], bid_pages=None, custom_rules=None, confirmations=None, detail=False):
     """The buyer's clauses as requirements, the checks they add, and a coverage summary.
 
     Returns (checks to add, requirements, coverage), or ([], [], None) when there is no text to read.
+    With detail=True the coverage also lists every clause with how it was handled (for measuring).
     """
     confirmations = {k: str(v).lower() for k, v in (confirmations or {}).items()}
     rules = compile_rules(custom_rules)
     by_rule = {c["rule_id"]: c for c in checks}
     clauses = atc_clauses(bid_pages) if bid_pages else []
-    atc_found = bool(clauses)
+    # atc_found says whether the buyer-ATC heading was seen. Without it the whole bid is read (whole_bid_read),
+    # so no clause is lost, at the cost of a longer list to confirm.
+    atc_found = bool(bid_pages) and any(rx.search(p or "") for p in bid_pages for rx in HEADINGS)
     page_list = x.clause("packet_order")[0] if x.t.get("packet_order_source") == "gem_list" else None
     for d in x.t.get("docs_required") or []:
         clauses.append({"page": page_list, "text": _tidy(d), "source": "docs_required"})
     if not clauses:
         return [], [], ({"atc_found": False, "clauses": 0} if bid_pages else None)
 
-    reqs, seen, per_clause = [], {}, []
+    reqs, seen, per_clause, details = [], {}, [], []
+
+    def note(cl, cls, mine=(), boiler=None):
+        per_clause.append(cls)
+        if detail:
+            details.append({"page": cl["page"], "source": cl["source"], "text": cl["text"], "class": cls, "boilerplate": boiler,
+                            "kinds": [r.get("as") or r["kind"] for r in mine], "rules": [r["rule"] for r in mine],
+                            "statuses": [r["status"] for r in mine]})
+
     for cl in clauses:
-        text, mine = cl["text"], []
+        text, alt, mine = cl["text"], cl.get("alt") or cl["text"], []
         if cl["source"] == "docs_required" and re.search(r"requested\s+in\s+atc", text, re.I):
-            per_clause.append("info")
+            note(cl, "info", boiler="requested_in_atc")
             continue
-        optional = bool(OPTIONAL_RE.search(text))
-        mandatory = (bool(MANDATORY_RE.search(text)) or cl["source"] == "docs_required") and not optional
+        has_must = bool(MANDATORY_RE.search(text))
+        optional = bool(OPTIONAL_RE.search(text)) and not has_must
+        mandatory = (has_must or cl["source"] == "docs_required") and not optional
+        if cl["source"] == "atc" and not has_must and NOT_NEEDED_RE.search(text):
+            note(cl, "info", boiler="not_needed")
+            continue
         used_groups = set()
         for r in rules:
             if r["group"] in used_groups:
                 continue
+            hay = text
             m = r["_rx"].search(text)
-            if not m or (r["_unless"] and r["_unless"].search(text)) or (r["_require"] and not r["_require"].search(text)):
+            if not m and alt != text:
+                m, hay = r["_rx"].search(alt), alt
+            if not m or (r["_unless"] and r["_unless"].search(hay)) or (r["_require"] and not r["_require"].search(hay)):
                 continue
             used_groups.add(r["group"])
             groups = {k: v for k, v in m.groupdict().items() if v}
@@ -433,7 +539,7 @@ def read_requirements(x: Ctx, checks: list[dict], bid_pages=None, custom_rules=N
                 mine.append(seen[key])
                 continue
             req = {"id": _req_id(cl["source"], cl["page"], r["id"], text), "page": cl["page"], "source": cl["source"],
-                   "quote": text, "rule": r["id"], "taught": bool(r.get("taught")), "kind": r["kind"],
+                   "quote": text, "rule": r["id"], "taught": bool(r.get("taught")), "kind": r["kind"], "as": r.get("as"),
                    "title": _fill(r["title"], groups), "params": params, "mandatory": mandatory, "optional": optional,
                    "catalogue": r["catalogue"], "also_on": [], "formula": "", "values": ""}
             _evaluate(req, x, by_rule, groups)
@@ -441,16 +547,17 @@ def read_requirements(x: Ctx, checks: list[dict], bid_pages=None, custom_rules=N
             reqs.append(req)
             mine.append(req)
         if not mine:
-            if mandatory:
-                req = {"id": _req_id(cl["source"], cl["page"], "", text), "page": cl["page"], "source": cl["source"],
-                       "quote": text, "rule": None, "taught": False, "kind": "unrecognised", "title": _short(text),
-                       "params": {}, "mandatory": True, "optional": False, "catalogue": "I6", "also_on": [], "formula": "", "values": "",
-                       "status": "CONFIRM", "detail": f"No rule matches this clause, and it reads as a requirement: \"{text[:160]}\". Read it and confirm you meet it, or teach GeM-Ready a rule for it."}
-                reqs.append(req)
-                mine.append(req)
-            else:
-                per_clause.append("info")
+            boiler = boilerplate_id(text) if cl["source"] == "atc" else None
+            if boiler or optional:
+                note(cl, "info", boiler=boiler or "optional")
                 continue
+            why = "it reads as a requirement" if mandatory else "it is not on the boilerplate list, so it may bind you"
+            req = {"id": _req_id(cl["source"], cl["page"], "", text), "page": cl["page"], "source": cl["source"],
+                   "quote": text, "rule": None, "taught": False, "kind": "unrecognised", "as": None, "title": _short(text),
+                   "params": {}, "mandatory": mandatory, "optional": False, "catalogue": "I6", "also_on": [], "formula": "", "values": "",
+                   "status": "CONFIRM", "detail": f"No rule matches this clause, and {why}: \"{text[:160]}\". Read it and confirm you meet it, or teach GeM-Ready a rule for it."}
+            reqs.append(req)
+            mine.append(req)
         # The seller's confirmations close open items and lift VERIFY (never a FAIL_FATAL: that needs a document).
         for req in mine:
             if confirmations.get(req["id"]) in YES:
@@ -459,8 +566,8 @@ def read_requirements(x: Ctx, checks: list[dict], bid_pages=None, custom_rules=N
                 elif req["status"] == "VERIFY":
                     req["status"], req["detail"] = "PASS", req["detail"] + " You confirmed this."
         st = {r["status"] for r in mine}
-        per_clause.append("checked" if st & EVALUATED else "covered" if "COVERED" in st else "to_confirm" if "CONFIRM" in st
-                          else "confirmed" if "CONFIRMED" in st else "info")
+        note(cl, "checked" if st & EVALUATED else "covered" if "COVERED" in st else "to_confirm" if "CONFIRM" in st
+             else "confirmed" if "CONFIRMED" in st else "info", mine)
 
     added = []
     for req in reqs:
@@ -487,6 +594,8 @@ def read_requirements(x: Ctx, checks: list[dict], bid_pages=None, custom_rules=N
                  f"{len(open_items)} open of {len(clauses)} clauses",
                  summary + (f" Still to confirm: {listing}{more}." if open_items else " Nothing is left open."), ["I6"])
     added.append(_tag(_drop_unset(agg), ["I6"]))
-    coverage = {"atc_found": atc_found, "clauses": len(clauses), **counts, "open": len(open_items),
+    coverage = {"atc_found": atc_found, "whole_bid_read": bool(bid_pages) and not atc_found, "clauses": len(clauses), **counts, "open": len(open_items),
                 "accounted": sum(counts.values()) == len(clauses)}
+    if detail:
+        coverage["details"] = details
     return added, reqs, coverage
