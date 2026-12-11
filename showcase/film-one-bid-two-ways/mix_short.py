@@ -67,10 +67,18 @@ for c in CUES:
         s = (thud * 0.55 + click * 0.22)
     elif c["kind"] == "whoosh":
         n = int(0.9 * SR); tt = np.arange(n) / SR
-        s = onepole(rng.standard_normal(n).astype(np.float32), 1400) * np.sin(np.pi * tt / 0.9) ** 2 * 0.5
+        s = onepole(rng.standard_normal(n).astype(np.float32), 1400) * np.sin(np.pi * tt / 0.9) ** 2
+        s = s / (np.abs(s).max() + 1e-9) * 0.25
     elif c["kind"] == "tick":
         n = int(0.6 * SR); tt = np.arange(n) / SR
         s = (np.sin(2 * np.pi * 1320 * tt) + 0.5 * np.sin(2 * np.pi * 1980 * tt)) * np.exp(-tt * 9) * 0.12
+    elif c["kind"] == "pop":
+        n = int(0.18 * SR); tt = np.arange(n) / SR
+        s = np.sin(2 * np.pi * (900 - 2400 * tt) * tt) * np.exp(-tt * 28) * 0.16
+    elif c["kind"] == "click":
+        n = int(0.05 * SR); tt = np.arange(n) / SR
+        s = onepole(rng.standard_normal(n).astype(np.float32), 3000) * np.exp(-tt * 120)
+        s = s / (np.abs(s).max() + 1e-9) * 0.22
     else:  # chime
         n = int(2.2 * SR); tt = np.arange(n) / SR
         s = sum(np.sin(2 * np.pi * NOTE(m) * tt) for m in (72, 76, 79)) * np.exp(-tt * 2.2) * 0.07

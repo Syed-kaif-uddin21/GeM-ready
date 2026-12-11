@@ -1,4 +1,4 @@
-# GeM-Ready film: one bid, two ways (1:09)
+# GeM-Ready film: one bid, two ways (1:16)
 
 The short user-journey film for the 5-minute final pitch, made on 10 Dec 2026 after the mentor review
 ("Pitch Deck Refinement Guidance"): without GeM-Ready, then with it, using real screens of the product.
@@ -11,6 +11,12 @@ The short user-journey film for the 5-minute final pitch, made on 10 Dec 2026 af
   documents, the bid read, "Not ready yet" with the ISO certificate 26 days short, a made-up replacement
   certificate read from its file, "Almost ready", and the packet. Every screen is labelled as a demo.
 
+The 11 Dec cut brings back the long ad's humour inside the journey, not as a character intro: Meera, a made-up
+seller (labelled on screen), cheers "Exempt! I'm micro. I qualify! Easy bid. Chai time."; the narrator steps in
+("Narrator here. A real firm trusted that exact line."); "You skim terms too"; the page refreshed 47 times
+("if it's anything like us", so no made-up behaviour is pinned on the real firm); and the payoff, "Chai time.
+For real this time." The first, plainer 1:09 cut is in this folder's git history.
+
 GeM-Ready does not bid, set prices or sign; the seller reviews, signs and uploads on GeM.
 
 ## Rebuild (Python 3 with playwright, numpy, imageio_ffmpeg, edge-tts, Pillow)
@@ -20,7 +26,7 @@ GeM-Ready does not bid, set prices or sign; the seller reviews, signs and upload
    phone-size screens (390x844 at 2x) plus the made-up ISO certificate PDF it uploads.
 3. Fonts: copy Anek Latin (SIL Open Font License) to `fonts/anek-latin.woff2` and `fonts/anek-latin-ext.woff2`,
    for example from the app's own `next/font` build in `.next/dev/static/media`.
-4. `python tts_short.py`: voice clips in `vo/` (Microsoft neural voice en-IN-PrabhatNeural through edge-tts,
+4. `python tts_short.py`: voice clips in `vo/` (Microsoft neural voices en-IN-PrabhatNeural and en-IN-NeerjaExpressiveNeural through edge-tts,
    which sends only the script text), and `timeline.json` / `timeline.js`.
 5. `python render_short.py cues cues.json`, then `python render_short.py video video.mp4 30`.
 6. `python mix_short.py`: voice, a synthesized chord bed and effects into `mix.wav`.

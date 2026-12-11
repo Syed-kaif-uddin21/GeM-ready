@@ -1,102 +1,172 @@
 {
- "duration": 69.126,
+ "duration": 76.52,
  "beats": [
   {
    "id": "t0",
    "start": 0.6,
-   "dur": 2.111,
-   "end": 3.411,
+   "dur": 1.396,
+   "end": 2.596,
+   "voice": "N",
    "text": "One bid. Two ways."
   },
   {
    "id": "a1",
-   "start": 3.911,
-   "dur": 3.259,
-   "end": 7.47,
-   "text": "Without Gem-Ready. This is a real bid."
+   "start": 2.996,
+   "dur": 2.034,
+   "end": 5.231,
+   "voice": "N",
+   "text": "Without Gem-Ready. A real bid."
   },
   {
    "id": "a2",
-   "start": 7.67,
-   "dur": 4.075,
-   "end": 12.244,
-   "text": "Page one says small firms get relaxation on turnover."
+   "start": 5.431,
+   "dur": 4.266,
+   "end": 10.047,
+   "voice": "N",
+   "text": "Page one says: M.S.E. relaxation for turnover... Yes."
   },
   {
    "id": "a3",
-   "start": 12.444,
-   "dur": 8.189,
-   "end": 21.234,
-   "text": "But the buyer's own clause asks for turnover of one and a half times the bid value, and gives small firms no exemption."
+   "start": 10.147,
+   "dur": 2.408,
+   "end": 12.806,
+   "voice": "M",
+   "text": "Exempt! I'm micro. I qualify!"
   },
   {
    "id": "a4",
-   "start": 21.434,
-   "dur": 3.802,
-   "end": 25.636,
-   "text": "Nobody spots the clash. The bid is disqualified."
+   "start": 12.906,
+   "dur": 1.536,
+   "end": 14.941,
+   "voice": "M",
+   "text": "Easy bid. Chai time."
   },
   {
    "id": "a5",
-   "start": 25.736,
-   "dur": 2.321,
-   "end": 29.057,
-   "text": "And the High Court dismisses the petition."
+   "start": 15.141,
+   "dur": 3.382,
+   "end": 18.924,
+   "voice": "N",
+   "text": "Narrator here. A real firm trusted that exact line."
+  },
+  {
+   "id": "a6",
+   "start": 19.024,
+   "dur": 6.94,
+   "end": 26.264,
+   "voice": "N",
+   "text": "But the buyer's own clause wants turnover of one and a half times the bid value. No exemption for small firms."
+  },
+  {
+   "id": "a7",
+   "start": 26.364,
+   "dur": 2.057,
+   "end": 28.921,
+   "voice": "N",
+   "text": "Be honest. You skim terms too."
+  },
+  {
+   "id": "a8",
+   "start": 29.021,
+   "dur": 5.515,
+   "end": 34.736,
+   "voice": "N",
+   "text": "The firm bid, waited, and, if it's anything like us, refreshed the page forty-seven times."
+  },
+  {
+   "id": "a9",
+   "start": 35.036,
+   "dur": 0.873,
+   "end": 36.409,
+   "voice": "N",
+   "text": "Disqualified."
+  },
+  {
+   "id": "a10",
+   "start": 36.609,
+   "dur": 1.881,
+   "end": 39.19,
+   "voice": "N",
+   "text": "The High Court dismissed the petition."
   },
   {
    "id": "b1",
-   "start": 29.457,
-   "dur": 3.054,
-   "end": 33.011,
-   "text": "With Gem-Ready, the seller saves documents once."
+   "start": 39.59,
+   "dur": 3.32,
+   "end": 43.31,
+   "voice": "N",
+   "text": "With Gem-Ready, Meera saves the firm's documents once."
   },
   {
    "id": "b2",
-   "start": 33.211,
-   "dur": 5.177,
-   "end": 38.888,
-   "text": "Uploads the bid. Gem-Ready reads all of it, the buyer's own clauses too."
+   "start": 43.51,
+   "dur": 4.359,
+   "end": 48.169,
+   "voice": "N",
+   "text": "Uploads the bid. Gem-Ready reads every clause. Even the boring ones."
   },
   {
    "id": "b3",
-   "start": 39.088,
-   "dur": 4.19,
-   "end": 43.778,
-   "text": "And before the deadline, it says what would get the bid rejected."
+   "start": 48.369,
+   "dur": 3.569,
+   "end": 52.238,
+   "voice": "N",
+   "text": "Before the deadline, it says what would get the bid rejected."
   },
   {
    "id": "b4",
-   "start": 43.978,
-   "dur": 6.119,
-   "end": 50.697,
-   "text": "Here, the I.S.O. certificate ends twenty-six days too early. With the page in the bid."
+   "start": 52.438,
+   "dur": 4.742,
+   "end": 57.379,
+   "voice": "N",
+   "text": "Here: the I.S.O. certificate ends twenty-six days too early. Page forty-one."
   },
   {
    "id": "b5",
-   "start": 50.897,
-   "dur": 3.912,
-   "end": 55.309,
-   "text": "Upload the new certificate. Gem-Ready reads the date."
+   "start": 57.479,
+   "dur": 0.944,
+   "end": 58.824,
+   "voice": "M",
+   "text": "Twenty-six days?!"
   },
   {
    "id": "b6",
-   "start": 55.509,
-   "dur": 1.588,
-   "end": 57.698,
-   "text": "Nothing blocks the bid now."
+   "start": 59.024,
+   "dur": 3.197,
+   "end": 62.621,
+   "voice": "N",
+   "text": "Upload the new certificate. Gem-Ready reads the date."
   },
   {
    "id": "b7",
-   "start": 57.898,
-   "dur": 5.64,
-   "end": 64.338,
+   "start": 62.821,
+   "dur": 1.496,
+   "end": 64.817,
+   "voice": "N",
+   "text": "Nothing blocks the bid now."
+  },
+  {
+   "id": "b8",
+   "start": 65.017,
+   "dur": 4.775,
+   "end": 69.992,
+   "voice": "N",
    "text": "Download the packet, in the bid's order. The seller signs and uploads on Gem."
   },
   {
+   "id": "b9",
+   "start": 70.092,
+   "dur": 1.85,
+   "end": 72.742,
+   "voice": "M",
+   "text": "Chai time. For real this time."
+  },
+  {
    "id": "e1",
-   "start": 64.638,
-   "dur": 2.689,
-   "end": 69.126,
+   "start": 73.042,
+   "dur": 1.978,
+   "end": 76.52,
+   "voice": "N",
    "text": "Gem-Ready. Check before you bid."
   }
  ]
