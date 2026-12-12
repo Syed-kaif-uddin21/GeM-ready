@@ -21,6 +21,7 @@ import {
   TenderSpec,
 } from "@/lib/types";
 import { cleanClauseRef } from "@/lib/auditFormat";
+import { tr, translateAuditText, translateRuleTitle } from "@/lib/i18n";
 import AuditProblemInspector from "./AuditProblemInspector";
 import { closingLabel } from "./AuditSummaryBar";
 
@@ -118,7 +119,10 @@ export default function ComplianceMatrix({
       : "border-[#E2DACB] hover:border-[#CBBFA8]";
 
     const cleanedClause = cleanClauseRef(check.clause_ref, check.is_atc_override);
-    const collapsedTakeaway = check.takeaway || cleanedClause;
+    const collapsedTakeaway = check.takeaway
+      ? translateAuditText(check.takeaway, lang)
+      : cleanedClause;
+    const translatedTitle = translateRuleTitle(check.title, lang);
 
     return (
       <article
@@ -142,7 +146,7 @@ export default function ComplianceMatrix({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[13.5px] font-bold leading-snug text-[#111312]">
-                  {check.title}
+                  {translatedTitle}
                 </span>
                 {check.is_atc_override && (
                   <span className="inline-flex items-center gap-0.5 rounded border border-[#F2CACA] bg-[#FDF2F2] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#B93829]">
@@ -171,7 +175,7 @@ export default function ComplianceMatrix({
                 }}
                 className="inline-flex items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-2.5 py-1 text-[11px] tabular-nums-ui font-semibold text-[#1B4332] hover:border-[#1B4332] hover:bg-[#EBF5EF]/60 transition"
               >
-                Verify p.{check.source_page}
+                {tr(lang, "verify_page", { n: check.source_page })}
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             ) : (
@@ -244,7 +248,7 @@ export default function ComplianceMatrix({
                 isExpanded ? "font-bold text-[#111312]" : "font-medium text-[#3D403D]"
               }`}
             >
-              {check.title}
+              {translateRuleTitle(check.title, lang)}
             </span>
           </button>
 
@@ -259,7 +263,7 @@ export default function ComplianceMatrix({
                 }}
                 className="inline-flex items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-2.5 py-0.5 text-[11px] tabular-nums-ui font-semibold text-[#1B4332] hover:border-[#1B4332] transition"
               >
-                Verify p.{check.source_page}
+                {tr(lang, "verify_page", { n: check.source_page })}
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             ) : (
@@ -319,9 +323,11 @@ export default function ComplianceMatrix({
             <header className="flex items-center justify-between px-1">
               <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#B93829] tabular-nums-ui">
                 <span className="h-2 w-2 rounded-full bg-[#B93829]" />
-                Blockers ({blockers.length})
+                {tr(lang, "blockers_heading", { n: blockers.length })}
               </span>
-              <span className="text-[11px] text-[#5A574F]">Must resolve before bidding</span>
+              <span className="text-[11px] text-[#5A574F]">
+                {tr(lang, "must_resolve_before_bidding")}
+              </span>
             </header>
             <div className="space-y-2">{blockers.map((c) => renderAccordionCard(c))}</div>
           </section>
@@ -333,9 +339,11 @@ export default function ComplianceMatrix({
             <header className="flex items-center justify-between px-1">
               <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#B45309] tabular-nums-ui">
                 <span className="h-2 w-2 rounded-full bg-[#D97706]" />
-                Needs Review ({reviews.length})
+                {tr(lang, "needs_review_heading", { n: reviews.length })}
               </span>
-              <span className="text-[11px] text-[#5A574F]">Confirm or prepare draft</span>
+              <span className="text-[11px] text-[#5A574F]">
+                {tr(lang, "confirm_or_prepare_draft")}
+              </span>
             </header>
             <div className="space-y-2">{reviews.map((c) => renderAccordionCard(c))}</div>
           </section>
@@ -353,10 +361,12 @@ export default function ComplianceMatrix({
             >
               <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#1B4332] tabular-nums-ui">
                 <span className="h-2 w-2 rounded-full bg-[#1B4332]" />
-                {passed.length} check{passed.length === 1 ? "" : "s"} passed
+                {tr(lang, passed.length === 1 ? "checks_passed_one" : "checks_passed_many", {
+                  n: passed.length,
+                })}
               </span>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5A574F]">
-                {passedExpanded ? "Hide" : "Show"}
+                {passedExpanded ? tr(lang, "hide") : tr(lang, "show")}
                 {passedExpanded ? (
                   <ChevronUp className="h-3.5 w-3.5" />
                 ) : (
@@ -379,7 +389,7 @@ export default function ComplianceMatrix({
             <div className="flex items-center justify-between gap-2 bg-[#202422] px-4 py-3 text-[#FAF7F0]">
               <div className="flex items-center gap-2 text-xs font-semibold">
                 <Lock className="h-3.5 w-3.5 text-[#95D5B2]" />
-                <span>Bid Audit Ready · Unlock Required</span>
+                <span>{tr(lang, "unlock_title")}</span>
               </div>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] tabular-nums-ui font-medium text-[#D4CBB9]">
                 {tender.gem_bid_number}
@@ -389,33 +399,66 @@ export default function ComplianceMatrix({
             <div className="p-4 sm:p-5 space-y-3.5">
               <div>
                 <h2 className="font-display text-xl font-semibold text-[#111312]">
-                  Unlock Full Audit &amp; Free Packet
+                  {tr(lang, "unlock_header")}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#5A574F] tabular-nums-ui">
-                  Detected{" "}
-                  <strong className="font-semibold text-[#B93829]">
-                    {report.fail_count} blocker{report.fail_count === 1 ? "" : "s"}
-                  </strong>{" "}
-                  and{" "}
-                  <strong className="font-semibold text-[#B45309]">
-                    {report.verify_count} need review
-                  </strong>{" "}
-                  across {tender.total_pages} pages. Unlock once to inspect every clause, compare
-                  with Vault, and assemble your packet for free.
+                  {lang === "kn" ? (
+                    <>
+                      {tender.total_pages} ಪುಟಗಳಲ್ಲಿ{" "}
+                      <strong className="font-semibold text-[#B93829]">
+                        {tr(lang, report.fail_count === 1 ? "blocker_one" : "blocker_many", {
+                          n: report.fail_count,
+                        })}
+                      </strong>{" "}
+                      ಮತ್ತು{" "}
+                      <strong className="font-semibold text-[#B45309]">
+                        {tr(lang, "need_review_count", { n: report.verify_count })}
+                      </strong>{" "}
+                      ಪತ್ತೆಯಾಗಿವೆ. ಪ್ರತಿ ನಿಯಮ ಪರಿಶೀಲಿಸಲು ಮತ್ತು ಪ್ಯಾಕೆಟ್ ರಚಿಸಲು ಒಮ್ಮೆ ಅನ್‌ಲಾಕ್ ಮಾಡಿ.
+                    </>
+                  ) : lang === "hi" ? (
+                    <>
+                      {tender.total_pages} पृष्ठों में{" "}
+                      <strong className="font-semibold text-[#B93829]">
+                        {tr(lang, report.fail_count === 1 ? "blocker_one" : "blocker_many", {
+                          n: report.fail_count,
+                        })}
+                      </strong>{" "}
+                      और{" "}
+                      <strong className="font-semibold text-[#B45309]">
+                        {tr(lang, "need_review_count", { n: report.verify_count })}
+                      </strong>{" "}
+                      मिले हैं। हर नियम जांचने और पैकेट बनाने के लिए एक बार अनलॉक करें।
+                    </>
+                  ) : (
+                    <>
+                      Detected{" "}
+                      <strong className="font-semibold text-[#B93829]">
+                        {report.fail_count} blocker{report.fail_count === 1 ? "" : "s"}
+                      </strong>{" "}
+                      and{" "}
+                      <strong className="font-semibold text-[#B45309]">
+                        {report.verify_count} need review
+                      </strong>{" "}
+                      across {tender.total_pages} pages. Unlock once to inspect every clause, compare
+                      with Vault, and assemble your packet for free.
+                    </>
+                  )}
                 </p>
               </div>
 
               <ul className="space-y-1 text-xs text-[#2C2E2B]">
-                {[
-                  "Grouped Blocker & Review list + EN / ಕನ್ನಡ / हिंदी guidance",
-                  "Exact bid page jumps & plain-English Vault comparison",
-                  "Permanent bid unlock + free PDF packet assembly",
-                ].map((line) => (
-                  <li key={line} className="flex items-center gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#1B4332] shrink-0" />
-                    <span>{line}</span>
-                  </li>
-                ))}
+                {(["unlock_feature_1", "unlock_feature_2", "unlock_feature_3"] as const).map(
+                  (key) => {
+                    const line = tr(lang, key);
+                    return (
+                      <li key={key} className="flex items-center gap-2">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#1B4332] shrink-0" />
+                        <span>{line}</span>
+                      </li>
+                    );
+                  }
+                )}
               </ul>
 
               <div className="grid grid-cols-2 gap-2 tabular-nums-ui">
@@ -428,9 +471,11 @@ export default function ComplianceMatrix({
                       : "border-[#E2DACB] bg-[#FAF7F0] hover:border-[#5A574F]"
                   }`}
                 >
-                  <div className="text-xs font-semibold text-[#111312]">₹299 · This Bid</div>
+                  <div className="text-xs font-semibold text-[#111312]">
+                    {tr(lang, "unlock_tier_bid")}
+                  </div>
                   <div className="mt-0.5 text-[10px] text-[#5A574F]">
-                    Unlocked forever + Free packet
+                    {tr(lang, "unlock_tier_bid_sub")}
                   </div>
                 </button>
 
@@ -443,9 +488,11 @@ export default function ComplianceMatrix({
                       : "border-[#E2DACB] bg-[#FAF7F0] hover:border-[#5A574F]"
                   }`}
                 >
-                  <div className="text-xs font-semibold text-[#111312]">₹1,999 / mo · Pro</div>
+                  <div className="text-xs font-semibold text-[#111312]">
+                    {tr(lang, "unlock_tier_pro")}
+                  </div>
                   <div className="mt-0.5 text-[10px] text-[#5A574F]">
-                    All bids &amp; packets unlocked
+                    {tr(lang, "unlock_tier_pro_sub")}
                   </div>
                 </button>
               </div>
@@ -459,12 +506,14 @@ export default function ComplianceMatrix({
                 {unlocking ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin text-[#95D5B2]" />
-                    Confirming UPI payment...
+                    {tr(lang, "unlock_paying")}
                   </>
                 ) : (
                   <>
                     <Unlock className="h-3.5 w-3.5 text-[#95D5B2]" />
-                    Pay {unlockTier === "bid_299" ? "₹299" : "₹1,999"} (UPI) &amp; Unlock Bid
+                    {tr(lang, "unlock_pay_cta", {
+                      amt: unlockTier === "bid_299" ? "₹299" : "₹1,999",
+                    })}
                   </>
                 )}
               </button>

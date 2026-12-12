@@ -25,9 +25,11 @@ import type {
   AuditReport,
   CompanyProfile,
   DocType,
+  Language,
   TenderSpec,
   VaultDocument,
 } from "@/lib/types";
+import { tr, translateRuleTitle, translateVaultDocTitle, translateVaultLabel } from "@/lib/i18n";
 import { addDaysISO, formatDisplayDate, todayISO } from "@/lib/rulesEngine";
 import {
   evaluateVaultDoc,
@@ -68,6 +70,7 @@ interface MasterVaultViewProps {
   onGoToAudit: () => void;
   onJumpToAuditRule: (ruleId: string) => void;
   highlightedDocType?: DocType | null;
+  lang?: Language;
 }
 
 type VaultFilter = "ALL" | "EXPIRING" | "PENDING";
@@ -147,6 +150,7 @@ export default function MasterVaultView({
   onGoToAudit,
   onJumpToAuditRule,
   highlightedDocType = null,
+  lang = "en",
 }: MasterVaultViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -657,11 +661,11 @@ export default function MasterVaultView({
         {/* Explicit Bid Context Pill (Not a Misleading Entity Switcher) */}
         <div className="flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-1.5 text-xs text-[#2C2E2B] tabular-nums-ui">
           <span>
-            Applies to bid:{" "}
+            {tr(lang, "applies_to_bid")}:{" "}
             <strong className="font-semibold text-[#111312]">
               {tender.gem_bid_number}
             </strong>{" "}
-            · Cutoff{" "}
+            · {tr(lang, "cutoff_label")}{" "}
             <span className="whitespace-nowrap font-semibold">
               {formatDisplayDate(report.required_cert_valid_until)}
             </span>
@@ -671,7 +675,7 @@ export default function MasterVaultView({
             onClick={onGoToAudit}
             className="font-semibold text-[#1B4332] hover:underline whitespace-nowrap"
           >
-            Switch
+            {tr(lang, "switch_btn")}
           </button>
         </div>
       </div>
@@ -688,7 +692,7 @@ export default function MasterVaultView({
             onClick={onGoToAudit}
             className="shrink-0 rounded-full bg-[#1B4332] px-3 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
           >
-            Return to Audit
+            {tr(lang, "return_to_audit")}
           </button>
         </div>
       )}
@@ -719,7 +723,7 @@ export default function MasterVaultView({
             </div>
             <div>
               <div className="text-xs font-semibold text-[#111312]">
-                Entity Registration Record
+                {tr(lang, "entity_reg_record")}
               </div>
               <p className="mt-0.5 text-xs text-[#5A574F]">
                 {company.registered_address}
@@ -755,7 +759,7 @@ export default function MasterVaultView({
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
-                NIC Codes
+                {tr(lang, "nic_codes")}
               </dt>
               <dd className="mt-0.5 font-semibold text-[#111312] whitespace-nowrap">
                 {company.nic_codes.join(", ")}
@@ -768,7 +772,7 @@ export default function MasterVaultView({
         <div className="border-t border-[#E2DACB] pt-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-[#5A574F]">
-              Seller classification
+              {tr(lang, "seller_type_label")}
             </span>
             <div className="sand-neo-well inline-flex rounded-full p-1">
               {(["manufacturer", "reseller"] as const).map((st) => {
@@ -789,8 +793,8 @@ export default function MasterVaultView({
                     }`}
                   >
                     {st === "manufacturer"
-                      ? "OEM Manufacturer"
-                      : "Trader / Reseller"}
+                      ? tr(lang, "manufacturer_oem")
+                      : tr(lang, "reseller_trader")}
                   </button>
                 );
               })}
@@ -799,7 +803,7 @@ export default function MasterVaultView({
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums-ui">
             <span className="text-[#5A574F] font-medium">
-              3-FY Avg Turnover:
+              {tr(lang, "avg_turnover_3fy")}:
             </span>
             {editingTurnover ? (
               <div className="inline-flex items-center gap-1.5">
@@ -871,7 +875,7 @@ export default function MasterVaultView({
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B4332] hover:underline"
                 >
                   <Pencil className="h-3 w-3" />
-                  Edit
+                  {tr(lang, "edit")}
                 </button>
               </>
             )}
@@ -1028,7 +1032,11 @@ export default function MasterVaultView({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-[#5A574F]">
-                Uploaded to Supabase Storage bucket (`gem-vault`) and extracted fields saved to database.
+                {lang === "kn"
+                  ? "ನಿಮ್ಮ ಕಂಪನಿ ವಾಲ್ಟ್‌ಗೆ ದಾಖಲೆ ಮತ್ತು ವಿವರಗಳನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗುತ್ತದೆ."
+                  : lang === "hi"
+                  ? "आपकी फ़ाइल और विवरण आपके कंपनी वॉल्ट में सुरक्षित रूप से सहेजे जाते हैं।"
+                  : "Document file and extracted fields are saved privately to your company Vault."}
               </span>
               <div className="flex gap-2">
                 <button
@@ -1036,7 +1044,7 @@ export default function MasterVaultView({
                   onClick={() => setPendingUpload(null)}
                   className="min-h-[38px] rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-4 py-1.5 text-xs font-semibold text-[#5A574F] hover:text-[#111312]"
                 >
-                  Cancel
+                  {tr(lang, "cancel")}
                 </button>
                 <button
                   type="button"
@@ -1045,7 +1053,7 @@ export default function MasterVaultView({
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition disabled:opacity-60"
                 >
                   {savingUpload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                  Save to Vault
+                  {tr(lang, "save_to_vault")}
                 </button>
               </div>
             </div>
@@ -1074,12 +1082,10 @@ export default function MasterVaultView({
               </div>
               <div>
                 <div className="text-sm font-semibold text-[#111312]">
-                  Drop a certificate PDF or license image, or click to choose one
+                  {tr(lang, "upload_drop_title")}
                 </div>
                 <p className="text-xs text-[#5A574F]">
-                  PDFs and certificate/license photos (PNG, JPG, WEBP) are read
-                  with built-in OCR to extract type, dates, PAN, GSTIN, Udyam,
-                  UDIN, NIC codes, and amounts, then stored in Supabase Storage.
+                  {tr(lang, "upload_drop_sub")}
                 </p>
               </div>
             </button>
@@ -1093,7 +1099,7 @@ export default function MasterVaultView({
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#1B4332] px-4 py-2 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition md:hidden shrink-0"
             >
               <Camera className="h-3.5 w-3.5" />
-              Capture Photo
+              {tr(lang, "capture_photo")}
             </button>
           </div>
         )}
@@ -1141,14 +1147,14 @@ export default function MasterVaultView({
             aria-label="Filter vault documents"
           >
             {[
-              { key: "ALL", label: `All (${health.total})` },
+              { key: "ALL", label: tr(lang, "filter_all", { n: health.total }) },
               {
                 key: "EXPIRING",
-                label: `Expiring (${health.expiringOrCutoffCount})`,
+                label: tr(lang, "filter_expiring", { n: health.expiringOrCutoffCount }),
               },
               {
                 key: "PENDING",
-                label: `Pending (${health.pendingCount})`,
+                label: tr(lang, "filter_pending", { n: health.pendingCount }),
               },
             ].map((tab) => (
               <button
@@ -1202,7 +1208,7 @@ export default function MasterVaultView({
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${evalResult.dotCls}`}
                     />
-                    {evalResult.label}
+                    {translateVaultLabel(evalResult.label, lang)}
                   </span>
 
                   <span
@@ -1215,7 +1221,7 @@ export default function MasterVaultView({
 
                 {/* Title (Clean — No Monospace Filename Noise) */}
                 <h3 className="mt-3 font-display text-[17px] font-semibold leading-snug text-[#111312]">
-                  {doc.title}
+                  {translateVaultDocTitle(doc.title, lang)}
                 </h3>
 
                 {/* Risk Explanation (Only When Needed) */}
@@ -1235,7 +1241,7 @@ export default function MasterVaultView({
                 <div className="mt-3 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
-                      Extracted
+                      {tr(lang, "extracted_label")}
                     </span>
                     {doc.expiry_date && !isEditingThis && (
                       <button
@@ -1247,7 +1253,7 @@ export default function MasterVaultView({
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1B4332] hover:underline"
                       >
                         <Pencil className="h-3 w-3" />
-                        Edit
+                        {tr(lang, "edit")}
                       </button>
                     )}
                   </div>
@@ -1313,7 +1319,7 @@ export default function MasterVaultView({
                 {/* Bid-Linked "Used for" Line */}
                 <div className="mt-3 text-[11px] text-[#5A574F]">
                   <span className="font-semibold text-[#111312]">
-                    Used in:{" "}
+                    {tr(lang, "used_in_label")}{" "}
                   </span>
                   {usedFor.map((link, idx) => (
                     <React.Fragment key={link.ruleId}>
@@ -1323,7 +1329,7 @@ export default function MasterVaultView({
                         onClick={() => onJumpToAuditRule(link.ruleId)}
                         className="inline-flex items-center gap-0.5 font-medium text-[#1B4332] hover:underline"
                       >
-                        {link.label}
+                        {translateRuleTitle(link.label, lang)}
                         <ArrowUpRight className="h-3 w-3" />
                       </button>
                     </React.Fragment>
@@ -1339,15 +1345,17 @@ export default function MasterVaultView({
                     onClick={() => void handleView(doc)}
                     title={
                       doc.storage_url
-                        ? `Open stored file from ${doc.storage_bucket ?? "Supabase Storage"}`
+                        ? "Open stored document file"
                         : doc.file_id
-                        ? "Open the stored file"
-                        : "Inspect database record"
+                        ? "Open stored file"
+                        : "Inspect record"
                     }
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-xs font-semibold text-[#111312] hover:border-[#1B4332] transition"
                   >
                     <Eye className="h-3.5 w-3.5 text-[#5A574F]" />
-                    {doc.storage_url || doc.file_id ? "Open file" : "Details"}
+                    {doc.storage_url || doc.file_id
+                      ? tr(lang, "open_file")
+                      : tr(lang, "details_btn")}
                   </button>
                   {onDeleteVaultDoc && (
                     <button
@@ -1373,7 +1381,7 @@ export default function MasterVaultView({
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#111312] hover:border-[#1B4332] transition"
                         >
                           <BellRing className="h-3 w-3 text-[#B45309]" />
-                          Add renewal reminder
+                          {tr(lang, "add_renewal_reminder")}
                         </button>
                         <button
                           type="button"
@@ -1381,7 +1389,7 @@ export default function MasterVaultView({
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#1B4332] px-3 py-1 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
                         >
                           <FileUp className="h-3 w-3" />
-                          Upload renewed
+                          {tr(lang, "upload_renewed")}
                         </button>
                       </>
                     )}
@@ -1394,7 +1402,7 @@ export default function MasterVaultView({
                       className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3 py-1 text-[11px] font-semibold text-[#111312] hover:border-[#1B4332] transition"
                     >
                       <Mail className="h-3 w-3 text-[#B45309]" />
-                      Copy CRAC request email
+                      {tr(lang, "copy_crac_email")}
                     </button>
                   )}
 
@@ -1405,7 +1413,9 @@ export default function MasterVaultView({
                       className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#1B4332] px-3 py-1 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
                     >
                       <CheckCircle2 className="h-3 w-3" />
-                      {doc.doc_type === "work_order" ? "I have the CRAC" : "Confirm details"}
+                      {doc.doc_type === "work_order" && lang === "en"
+                        ? "I have the CRAC"
+                        : tr(lang, "confirm_details")}
                     </button>
                   )}
 
@@ -1438,10 +1448,10 @@ export default function MasterVaultView({
                 </div>
                 <div className="space-y-1">
                   <h3 className="font-display text-lg font-semibold text-[#111312]">
-                    No documents in your Vault yet
+                    {tr(lang, "no_docs_vault_title")}
                   </h3>
                   <p className="mx-auto max-w-md text-xs text-[#5A574F]">
-                    Upload your company certificates (PDF or photo) above, or load our 6 sample documents to get started.
+                    {tr(lang, "no_docs_vault_sub")}
                   </p>
                 </div>
                 {onSeedSampleVault && syncMode === "database" && (
@@ -1462,12 +1472,12 @@ export default function MasterVaultView({
                     {seedingSamples ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Loading sample documents…
+                        {tr(lang, "loading_samples")}
                       </>
                     ) : (
                       <>
                         <Database className="h-3.5 w-3.5" />
-                        Load 6 Sample Documents
+                        {tr(lang, "load_sample_docs")}
                       </>
                     )}
                   </button>

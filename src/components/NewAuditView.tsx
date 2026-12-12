@@ -11,7 +11,8 @@ import {
   AlertTriangle,
   CircleHelp,
 } from "lucide-react";
-import type { CompanyProfile, TenderFieldKey, TenderSpec, VaultDocument } from "@/lib/types";
+import type { CompanyProfile, Language, TenderFieldKey, TenderSpec, VaultDocument } from "@/lib/types";
+import { tr, translateExtractionLabel } from "@/lib/i18n";
 import { readPdfPages, looksLikePdf } from "@/lib/pdfText";
 import {
   buildTenderSpec,
@@ -27,15 +28,32 @@ interface NewAuditViewProps {
   company: CompanyProfile;
   vaultDocs: VaultDocument[];
   onAuditComplete: (payload: { tender: TenderSpec; pdfBytes: Uint8Array }) => void;
+  lang?: Language;
 }
 
-const STEPS = [
-  "Opening the PDF",
-  "Reading the text of every page",
-  "Finding requirements and the page each one is on",
-  "Checking them against your Vault",
-  "Ready for your review",
-];
+const STEPS_BY_LANG: Record<Language, string[]> = {
+  en: [
+    "Opening the PDF",
+    "Reading the text of every page",
+    "Finding requirements and the page each one is on",
+    "Checking them against your Vault",
+    "Ready for your review",
+  ],
+  kn: [
+    "PDF ತೆರೆಯಲಾಗುತ್ತಿದೆ",
+    "ಪ್ರತಿ ಪುಟದ ಪಠ್ಯವನ್ನು ಓದಲಾಗುತ್ತಿದೆ",
+    "ಅರ್ಹತಾ ಷರತ್ತುಗಳು ಮತ್ತು ಪುಟ ಸಂಖ್ಯೆ ಪತ್ತೆಹಚ್ಚಲಾಗುತ್ತಿದೆ",
+    "ನಿಮ್ಮ ವಾಲ್ಟ್ ದಾಖಲೆಗಳೊಂದಿಗೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ",
+    "ಪರಿಶೀಲನೆಗೆ ಸಿದ್ಧವಾಗಿದೆ",
+  ],
+  hi: [
+    "PDF खोला जा रहा है",
+    "हर पृष्ठ का पाठ पढ़ा जा रहा है",
+    "पात्रता शर्तें और पृष्ठ संख्या खोजी जा रही है",
+    "आपके वॉल्ट से मिलान किया जा रहा है",
+    "आपकी समीक्षा के लिए तैयार",
+  ],
+};
 
 type Editable = {
   bid_end_date: string;
@@ -59,7 +77,9 @@ export default function NewAuditView({
   company,
   vaultDocs,
   onAuditComplete,
+  lang = "en",
 }: NewAuditViewProps) {
+  const steps = STEPS_BY_LANG[lang] ?? STEPS_BY_LANG.en;
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [running, setRunning] = useState(false);
@@ -170,7 +190,7 @@ export default function NewAuditView({
   const foundCount = rows.filter((r) => r.value !== null).length;
 
   const progressPct =
-    stepIndex < 0 ? 0 : Math.round(((stepIndex + (stepIndex === 1 && pageProgress ? pageProgress.done / pageProgress.total : 1)) / STEPS.length) * 100);
+    stepIndex < 0 ? 0 : Math.round(((stepIndex + (stepIndex === 1 && pageProgress ? pageProgress.done / pageProgress.total : 1)) / steps.length) * 100);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-5">
@@ -183,22 +203,20 @@ export default function NewAuditView({
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-1.5 text-xs font-semibold text-[#111312] hover:border-[#1B4332] hover:text-[#1B4332] transition disabled:opacity-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Choose another PDF
+            {tr(lang, "choose_another_pdf")}
           </button>
         </div>
       )}
 
       <div className="text-center space-y-2 pt-1">
         <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#1B4332]">
-          GeM Bid Intake
+          {tr(lang, "new_bid_kicker")}
         </span>
         <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#111312]">
-          {result ? "Check what we found" : "New Tender Audit"}
+          {result ? tr(lang, "new_bid_review_title") : tr(lang, "new_bid_title")}
         </h1>
         <p className="mx-auto max-w-xl text-xs sm:text-sm text-[#5A574F]">
-          {result
-            ? "Each value below was read from the bid PDF, with the page it came from. Correct anything that looks wrong, or fill in what could not be read, then run the audit."
-            : "Upload a GeM bid PDF. GeM-Ready reads it in your browser (nothing is uploaded to a server), finds the eligibility requirements and the page each one is on, and checks them against your Vault. Unlock once per bid to inspect findings and build your packet for free."}
+          {result ? tr(lang, "new_bid_review_intro") : tr(lang, "new_bid_intro")}
         </p>
       </div>
 
@@ -243,16 +261,16 @@ export default function NewAuditView({
                   <UploadCloud className="h-5 w-5" />
                 </div>
                 <p className="mt-3 text-xs font-semibold text-[#111312]">
-                  Drop a GeM bid PDF here, or select a file
+                  {tr(lang, "drop_bid_pdf")}
                 </p>
                 <span className="mt-3 inline-flex items-center rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0]">
-                  Browse PDF
+                  {tr(lang, "browse_pdf")}
                 </span>
               </button>
 
               <div className="space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
-                  Or try a sample GeM bid
+                  {tr(lang, "or_try_sample")}
                 </div>
                 <div className="space-y-2">
                   {SAMPLE_TENDERS.map((t) => (
@@ -280,17 +298,17 @@ export default function NewAuditView({
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display text-lg font-semibold text-[#111312]">
-                    {running ? "Reading the bid…" : "What happens"}
+                    {running ? tr(lang, "reading_bid") : tr(lang, "what_happens")}
                   </h2>
                   <span className="rounded-full border border-[#E2DACB] bg-[#FDFBF7] px-2.5 py-0.5 text-[11px] font-mono-code font-semibold text-[#1B4332]">
-                    {running ? `${progressPct}%` : "5 steps"}
+                    {running ? `${progressPct}%` : tr(lang, "steps_badge")}
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EFE8DC]">
                   <div className="h-full bg-[#1B4332] transition-all duration-300" style={{ width: `${progressPct}%` }} />
                 </div>
                 <ol className="space-y-2 pt-1">
-                  {STEPS.map((label, idx) => {
+                  {steps.map((label, idx) => {
                     const done = running && idx < stepIndex;
                     const active = running && idx === stepIndex;
                     return (
@@ -329,7 +347,7 @@ export default function NewAuditView({
                 </div>
               )}
               <p className="text-[11px] leading-relaxed text-[#5A574F]">
-                Every extracted value is tied to its exact source page and quote. Scanned PDFs have no selectable text, so you can enter the values directly.
+                {tr(lang, "source_quote_note")}
               </p>
             </div>
           </div>
@@ -367,15 +385,21 @@ export default function NewAuditView({
                 return (
                   <label key={f.key} className="block text-xs">
                     <span className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#5A574F] mb-1">
-                      {f.label}
+                      {translateExtractionLabel(f.label, lang)}
                       {notFound ? (
-                        <span className="normal-case tracking-normal text-[#B45309]">not found: type it</span>
+                        <span className="normal-case tracking-normal text-[#B45309]">
+                          {tr(lang, "not_found_tag")}
+                        </span>
                       ) : zeroInBid ? (
                         <span className="normal-case tracking-normal text-[#5A574F]">
-                          {f.key === "emd_amount_inr" ? "not required" : "bid sets none"}
+                          {f.key === "emd_amount_inr"
+                            ? tr(lang, "not_required_tag")
+                            : tr(lang, "bid_sets_none_tag")}
                         </span>
                       ) : (
-                        <span className="normal-case tracking-normal text-[#1B4332]">found</span>
+                        <span className="normal-case tracking-normal text-[#1B4332]">
+                          {tr(lang, "found_tag")}
+                        </span>
                       )}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -410,13 +434,15 @@ export default function NewAuditView({
 
           <div className="editorial-card rounded-3xl p-5 sm:p-6 space-y-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
-              Everything the reader found, with its source
+              {tr(lang, "everything_found_heading")}
             </h2>
             <ul className="divide-y divide-[#EFE8DC]">
               {rows.filter((r) => r.value !== null).map((r) => (
                 <li key={r.label} className="py-2 text-xs">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[#111312]">{r.label}</span>
+                    <span className="font-semibold text-[#111312]">
+                      {translateExtractionLabel(r.label, lang)}
+                    </span>
                     {r.value !== null ? (
                       <span className="tabular-nums-ui text-[#1B4332] font-semibold">
                         {r.value} <span className="font-normal text-[#5A574F]">· p.{r.page}</span>
@@ -484,17 +510,27 @@ export default function NewAuditView({
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DACB] bg-[#FDFBF7] px-4 py-3 text-xs">
             <span className="tabular-nums-ui text-[#111312]">
-              Preview against your Vault:{" "}
-              <strong className="text-[#1B4332]">{preview.pass_count} pass</strong> ·{" "}
-              <strong className="text-[#B93829]">{preview.fail_count} blocker{preview.fail_count === 1 ? "" : "s"}</strong> ·{" "}
-              <strong className="text-[#B45309]">{preview.verify_count} to check</strong>
+              {tr(lang, "preview_against_vault")}:{" "}
+              <strong className="text-[#1B4332]">
+                {tr(lang, "passed_count", { n: preview.pass_count })}
+              </strong>{" "}
+              ·{" "}
+              <strong className="text-[#B93829]">
+                {tr(lang, preview.fail_count === 1 ? "blocker_one" : "blocker_many", {
+                  n: preview.fail_count,
+                })}
+              </strong>{" "}
+              ·{" "}
+              <strong className="text-[#B45309]">
+                {tr(lang, "need_review_count", { n: preview.verify_count })}
+              </strong>
             </span>
             <button
               type="button"
               onClick={() => onAuditComplete({ tender: finalSpec, pdfBytes: result.bytes })}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#111312] px-5 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#1B4332] transition"
             >
-              Run the audit
+              {tr(lang, "run_the_audit")}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

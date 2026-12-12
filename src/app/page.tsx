@@ -31,6 +31,13 @@ import {
 import { diffDaysISO, runDeterministicAudit } from "@/lib/rulesEngine";
 import { evaluateVaultDoc } from "@/lib/vaultStatus";
 import {
+  loadSavedLanguage,
+  saveLanguagePreference,
+  tr,
+  translateVaultDocTitle,
+  translateVaultLabel,
+} from "@/lib/i18n";
+import {
   AuditCheckResult,
   CompanyProfile,
   DocType,
@@ -157,6 +164,19 @@ export default function GemReadyPage() {
   }, [unlockedTenderIds, proUnlocked, unlocksLoaded]);
 
   const [lang, setLang] = useState<Language>("en");
+  const langInitializedRef = useRef(false);
+
+  useEffect(() => {
+    const saved = loadSavedLanguage();
+    if (saved) setLang(saved);
+    langInitializedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!langInitializedRef.current) return;
+    saveLanguagePreference(lang);
+  }, [lang]);
+
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [targetPage, setTargetPage] = useState<number>(1);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(null);
@@ -665,14 +685,14 @@ export default function GemReadyPage() {
         items.push({
           id: `alert-${doc.id}`,
           docType: doc.doc_type,
-          title: `${doc.title} · ${ev.label}`,
+          title: `${translateVaultDocTitle(doc.title, lang)} · ${translateVaultLabel(ev.label, lang)}`,
           detail: ev.riskMessage ?? "Action required in Master Vault.",
           severity: ev.status === "blocker" ? "blocker" : "pending",
         });
       }
     }
     return items;
-  }, [vaultDocs, auditReport.required_cert_valid_until, activeTender.gem_bid_number]);
+  }, [vaultDocs, auditReport.required_cert_valid_until, activeTender.gem_bid_number, lang]);
 
   const vaultWarningCount = vaultAlerts.length;
 
@@ -686,31 +706,31 @@ export default function GemReadyPage() {
   }[] = [
     {
       id: "intake",
-      label: "New Bid",
-      tooltip: "Start a new tender audit",
+      label: tr(lang, "nav_new_bid"),
+      tooltip: tr(lang, "nav_tooltip_new_bid"),
       icon: Plus,
     },
     {
       id: "audit",
-      label: "Audit",
-      tooltip: "Compliance checklist & source document",
+      label: tr(lang, "nav_audit"),
+      tooltip: tr(lang, "nav_tooltip_audit"),
       icon: ClipboardCheck,
     },
     {
       id: "vault",
-      label: "Vault",
+      label: tr(lang, "nav_vault"),
       tooltip:
         vaultWarningCount > 0
-          ? `Master Vault · ${vaultWarningCount} need attention`
-          : "Master Vault · All documents valid",
+          ? tr(lang, "vault_attention_need", { n: vaultWarningCount })
+          : tr(lang, "vault_all_valid"),
       icon: FolderLock,
       badge: vaultWarningCount > 0 ? vaultWarningCount : undefined,
-      badgeTooltip: `${vaultWarningCount} need attention`,
+      badgeTooltip: tr(lang, "vault_attention_need", { n: vaultWarningCount }),
     },
     {
       id: "packet",
-      label: "Packet",
-      tooltip: "Assemble ordered technical bid packet",
+      label: tr(lang, "nav_packet"),
+      tooltip: tr(lang, "nav_tooltip_packet"),
       icon: PackageCheck,
     },
   ];
@@ -758,7 +778,7 @@ export default function GemReadyPage() {
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 bg-[#FAF7F0] text-xs text-[#5A574F]">
         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#1B4332]/25 border-t-[#1B4332]" />
-        Verifying session…
+        {tr(lang, "loading_workspace")}
       </div>
     );
   }
@@ -840,6 +860,7 @@ export default function GemReadyPage() {
                   tenderOptions={tenderOptions}
                   onSelectTender={handleSelectTender}
                   report={auditReport}
+                  lang={lang}
                 />
               </div>
             </div>
@@ -876,6 +897,7 @@ export default function GemReadyPage() {
               tenderOptions={tenderOptions}
               onSelectTender={handleSelectTender}
               report={auditReport}
+              lang={lang}
             />
           </div>
 
@@ -925,7 +947,7 @@ export default function GemReadyPage() {
                 <div className="absolute right-0 mt-2 z-50 w-80 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3 shadow-xl space-y-2">
                   <div className="flex items-center justify-between border-b border-[#EFE8DC] pb-2">
                     <span className="text-xs font-semibold text-[#111312]">
-                      Compliance Alerts ({vaultAlerts.length})
+                      {tr(lang, "notifications")} ({vaultAlerts.length})
                     </span>
                     <button
                       type="button"
@@ -937,7 +959,7 @@ export default function GemReadyPage() {
                   </div>
                   {vaultAlerts.length === 0 ? (
                     <p className="py-2 text-xs text-[#5A574F]">
-                      All Master Vault documents are verified and current.
+                      {tr(lang, "all_vault_valid_msg")}
                     </p>
                   ) : (
                     vaultAlerts.map((a) => (
@@ -1040,16 +1062,20 @@ export default function GemReadyPage() {
                   <div className="border-t border-[#EFE8DC] pt-2 space-y-1.5 text-[11px] text-[#5A574F]">
                     <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
                       <Database className="h-3.5 w-3.5 text-[#1B4332]" />
-                      {syncMode === "database" ? "Synced & encrypted" : "Saved on this device"}
+                      {syncMode === "database"
+                        ? tr(lang, "synced_encrypted")
+                        : tr(lang, "saved_local_only")}
                     </div>
                     <div>
-                      {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} audited
+                      {tr(lang, "bids_audited", { n: uploadedTenders.length })}
                     </div>
                     {syncMode === "database" && (
                       <div>
-                        <div className="font-semibold text-[#111312]">Recent audits</div>
+                        <div className="font-semibold text-[#111312]">
+                          {tr(lang, "recent_audits")}
+                        </div>
                         {auditRuns.length === 0 ? (
-                          <div>None recorded yet. Each bid you read in New Bid is recorded here.</div>
+                          <div>{tr(lang, "no_recent_audits")}</div>
                         ) : (
                           <ul className="mt-0.5 space-y-0.5">
                             {auditRuns.slice(0, 4).map((r) => (
@@ -1074,7 +1100,7 @@ export default function GemReadyPage() {
                       }}
                       className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
                     >
-                      Manage Entity &amp; Vault
+                      {tr(lang, "manage_entity_vault")}
                     </button>
                     <button
                       type="button"
@@ -1082,7 +1108,7 @@ export default function GemReadyPage() {
                       className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      Reset workspace data
+                      {tr(lang, "reset_workspace_data")}
                     </button>
                     <button
                       type="button"
@@ -1090,7 +1116,7 @@ export default function GemReadyPage() {
                       className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
                     >
                       <LogOut className="h-3.5 w-3.5" />
-                      Sign Out
+                      {tr(lang, "sign_out")}
                     </button>
                   </div>
                 </div>
@@ -1118,6 +1144,7 @@ export default function GemReadyPage() {
             <AuditSummaryBar
               tender={activeTender}
               report={auditReport}
+              lang={lang}
               isUnlocked={isActiveBidUnlocked}
               pdfDrawerOpen={pdfDrawerOpen}
               onTogglePdfDrawer={() => (pdfDrawerOpen ? closePdfDrawer() : openPdfDrawer())}
@@ -1161,6 +1188,7 @@ export default function GemReadyPage() {
                     customPdfBytes={customPdfBytes}
                     targetPage={targetPage}
                     onPageChange={setTargetPage}
+                    lang={lang}
                     tenderLabel={
                       activeTender.file_name ?? activeTender.gem_bid_number
                     }
@@ -1213,6 +1241,7 @@ export default function GemReadyPage() {
               switchTab("audit");
             }}
             highlightedDocType={highlightedVaultDoc}
+            lang={lang}
           />
         )}
 
@@ -1223,6 +1252,7 @@ export default function GemReadyPage() {
             vaultDocs={vaultDocs}
             tender={activeTender}
             report={auditReport}
+            lang={lang}
             isBidUnlocked={isActiveBidUnlocked}
             paidAndGenerated={Boolean(generatedTenderIds[activeTender.id])}
             onPacketGenerated={() =>
@@ -1255,6 +1285,7 @@ export default function GemReadyPage() {
           <NewAuditView
             company={company}
             vaultDocs={vaultDocs}
+            lang={lang}
             onAuditComplete={async ({ tender, pdfBytes }) => {
               if (tender.pdf_file_id) {
                 await putFile(tender.pdf_file_id, {
@@ -1347,6 +1378,7 @@ export default function GemReadyPage() {
               customPdfBytes={customPdfBytes}
               targetPage={targetPage}
               onPageChange={setTargetPage}
+              lang={lang}
               mobileDrawerMode
               hideInlineBanner={false}
               onCloseDrawer={closePdfDrawer}

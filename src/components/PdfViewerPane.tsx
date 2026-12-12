@@ -15,7 +15,8 @@ import {
   Lock,
   X,
 } from "lucide-react";
-import { RuleStatus } from "@/lib/types";
+import { Language, RuleStatus } from "@/lib/types";
+import { tr, translateRuleTitle } from "@/lib/i18n";
 
 interface ActiveHighlight {
   page: number;
@@ -39,6 +40,7 @@ interface PdfViewerPaneProps {
   hideInlineBanner?: boolean;
   darkChrome?: boolean;
   compactLockOverlay?: boolean;
+  lang?: Language;
 }
 
 export default function PdfViewerPane({
@@ -55,6 +57,7 @@ export default function PdfViewerPane({
   hideInlineBanner = false,
   darkChrome = false,
   compactLockOverlay = false,
+  lang = "en",
 }: PdfViewerPaneProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
@@ -277,14 +280,15 @@ export default function PdfViewerPane({
               className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1 text-xs font-semibold text-[#1E2220] hover:border-[#1B4332] transition shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Audit
+              {tr(lang, "back_to_audit")}
             </button>
             <div className="min-w-0 text-center">
               <div className="truncate text-[11px] font-medium text-[#5A574F]">
                 {tenderLabel ?? "Source Document"}
               </div>
               <div className="text-[11px] tabular-nums-ui font-semibold text-[#1B4332]">
-                Page {targetPage} / {numPages || "--"}
+                {lang === "kn" ? "ಪುಟ" : lang === "hi" ? "पृष्ठ" : "Page"} {targetPage} /{" "}
+                {numPages || "--"}
               </div>
             </div>
           </>
@@ -459,7 +463,8 @@ export default function PdfViewerPane({
               <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
                 {semanticAccent.icon}
                 <span className={`tabular-nums-ui ${semanticAccent.labelText}`}>
-                  Source · p.{activeHighlight.page} ({activeHighlight.label})
+                  {lang === "kn" ? "ಮೂಲ" : lang === "hi" ? "स्रोत" : "Source"} · p.{activeHighlight.page} (
+                  {translateRuleTitle(activeHighlight.label, lang)})
                 </span>
               </div>
               {activeHighlight.isAtcOverride && (
@@ -485,7 +490,13 @@ export default function PdfViewerPane({
         {loadingDoc ? (
           <div className="flex flex-col items-center justify-center py-24 text-[#5A574F] gap-2">
             <Loader2 className="h-6 w-6 animate-spin text-[#1B4332]" />
-            <span className="text-xs font-medium">Loading document...</span>
+            <span className="text-xs font-medium">
+              {lang === "kn"
+                ? "ದಾಖಲೆ ಲೋಡ್ ಆಗುತ್ತಿದೆ..."
+                : lang === "hi"
+                ? "दस्तावेज़ लोड हो रहा है..."
+                : "Loading document..."}
+            </span>
           </div>
         ) : error ? (
           <div className="rounded-xl border border-[#F2CACA] bg-[#FDF2F2] p-4 text-xs text-[#B93829]">
@@ -560,7 +571,7 @@ export default function PdfViewerPane({
               className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-4 text-xs font-semibold text-[#111312] hover:bg-[#EFE8DC] disabled:opacity-35 transition"
             >
               <ChevronLeft className="h-4 w-4" />
-              Prev
+              {lang === "kn" ? "ಹಿಂದಿನ" : lang === "hi" ? "पिछला" : "Prev"}
             </button>
             <span className="px-2 text-xs tabular-nums-ui font-semibold text-[#1B4332]">
               {targetPage} / {numPages || "--"}
@@ -573,7 +584,7 @@ export default function PdfViewerPane({
               disabled={targetPage >= numPages || loadingDoc}
               className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-4 text-xs font-semibold text-[#111312] hover:bg-[#EFE8DC] disabled:opacity-35 transition"
             >
-              Next
+              {lang === "kn" ? "ಮುಂದಿನ" : lang === "hi" ? "अगला" : "Next"}
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>

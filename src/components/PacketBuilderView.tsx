@@ -19,9 +19,11 @@ import {
   AuditReport,
   CompanyProfile,
   DocType,
+  Language,
   TenderSpec,
   VaultDocument,
 } from "@/lib/types";
+import { tr, translateRuleTitle, translateVaultDocTitle } from "@/lib/i18n";
 import {
   buildBidReadyPacketPdf,
   declarationText,
@@ -46,6 +48,7 @@ interface PacketBuilderViewProps {
   onGoToVault: () => void;
   onJumpToVaultDoc: (docType: DocType) => void;
   onJumpToAuditRule: (ruleId: string) => void;
+  lang?: Language;
 }
 
 type DeclKey = "bid_security" | "non_blacklisting" | "mii_declaration";
@@ -64,6 +67,7 @@ export default function PacketBuilderView({
   onGoToVault,
   onJumpToVaultDoc,
   onJumpToAuditRule,
+  lang = "en",
 }: PacketBuilderViewProps) {
   const [selectedOrder, setSelectedOrder] = useState<number>(8);
   const [reviewedDeclarations, setReviewedDeclarations] = useState(false);
@@ -322,16 +326,12 @@ export default function PacketBuilderView({
               {tender.gem_bid_number} · {tender.buyer_name}
             </div>
             <h1 className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold text-[#111312]">
-              Ordered Technical Bid Packet
+              {tr(lang, "packet_title")}
             </h1>
           </div>
 
           <div className="rounded-full border border-[#E2DACB] bg-[#FAF7F0] px-3.5 py-1.5 text-xs tabular-nums-ui font-semibold text-[#111312]">
-            Ready for{" "}
-            <span className="text-[#1B4332]">
-              {readyItemCount} of {totalItems}
-            </span>{" "}
-            items
+            {tr(lang, "packet_ready_items", { ready: readyItemCount, total: totalItems })}
           </div>
         </div>
       </div>
@@ -380,7 +380,7 @@ export default function PacketBuilderView({
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
                   <div className="font-semibold">
-                    Blocked by: {blockerPrimary.title}
+                    Blocked by: {translateRuleTitle(blockerPrimary.title, lang)}
                   </div>
                   <div className="text-[11px] text-[#8E2A20]">
                     Source: Page {blockerPrimary.source_page} (
@@ -476,10 +476,14 @@ export default function PacketBuilderView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
-                  Item {selectedItem.order} of {totalItems} ·{" "}
+                  {tr(lang, "packet_preview_doc_label", {
+                    order: selectedItem.order,
+                    total: totalItems,
+                  })}{" "}
+                  ·{" "}
                   {selectedItem.source_type === "generated"
-                    ? "Draft Preview"
-                    : "Vault Attachment"}
+                    ? tr(lang, "draft_preview")
+                    : tr(lang, "vault_attachment")}
                 </span>
                 <h2 className="font-display text-lg font-semibold text-[#111312]">
                   {selectedItem.label}
@@ -493,17 +497,17 @@ export default function PacketBuilderView({
                 {[
                   {
                     key: "bid_security" as const,
-                    title: "Bid Security",
+                    title: tr(lang, "decl_bid_security"),
                     code: "Ann-A",
                   },
                   {
                     key: "non_blacklisting" as const,
-                    title: "Non-Blacklisting",
+                    title: tr(lang, "decl_non_blacklisting"),
                     code: "Ann-B",
                   },
                   {
                     key: "mii_declaration" as const,
-                    title: "Local Content",
+                    title: tr(lang, "decl_local_content"),
                     code: "Ann-C",
                   },
                 ]
@@ -549,7 +553,7 @@ export default function PacketBuilderView({
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DACB] pb-2.5">
                       <div className="flex items-center gap-2 font-semibold text-[#111312]">
                         <FileCheck2 className="h-4 w-4 text-[#1B4332]" />
-                        <span>{selectedItem.vaultDoc.title}</span>
+                        <span>{translateVaultDocTitle(selectedItem.vaultDoc.title, lang)}</span>
                       </div>
                       <span className="text-[#5A574F]">
                         {selectedItem.vaultDoc.file_name} (
@@ -683,7 +687,7 @@ export default function PacketBuilderView({
                   </div>
 
                   <span className="rounded-full border border-[#E2DACB] bg-[#EAE5DA] px-2.5 py-1 text-[11px] font-medium text-[#4A554E]">
-                    Draft from Vault · unsigned
+                    {tr(lang, "draft_from_vault_unsigned")}
                   </span>
                 </div>
               </div>
@@ -727,10 +731,10 @@ export default function PacketBuilderView({
                   {eSignConfirmed ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      I will sign them
+                      {tr(lang, "packet_signed_confirmed")}
                     </>
                   ) : (
-                    "I will sign them myself"
+                    tr(lang, "packet_sign_btn")
                   )}
                 </button>
               </div>
@@ -795,7 +799,7 @@ export default function PacketBuilderView({
                 <CheckCircle2 className="h-5 w-5 text-[#B7DFC7] shrink-0 mt-0.5" />
                 <div>
                   <div className="font-display text-xl font-semibold">
-                    Packet Ready for Download
+                    {tr(lang, "packet_ready_title")}
                   </div>
                   <div className="mt-0.5 text-xs tabular-nums-ui text-[#DCECE3]">
                     {downloadReady.fileName} · {downloadReady.pageCount} pages ·{" "}
@@ -824,14 +828,14 @@ export default function PacketBuilderView({
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#FAF7F0] px-5 py-2.5 text-xs font-semibold text-[#111312] hover:bg-[#EFE8DC] transition"
                 >
                   <Download className="h-4 w-4 text-[#1B4332]" />
-                  Download PDF
+                  {tr(lang, "download_pdf")}
                 </a>
                 <button
                   type="button"
                   onClick={onBackToAudit}
                   className="inline-flex min-h-[44px] items-center rounded-full border border-white/30 px-4 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-white/10 transition"
                 >
-                  Return to Audit
+                  {tr(lang, "back_to_audit")}
                 </button>
               </div>
             </div>
@@ -877,17 +881,17 @@ export default function PacketBuilderView({
                   {assembling ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin text-[#B7DFC7]" />
-                      Building PDF packet...
+                      {tr(lang, "packet_building")}
                     </>
                   ) : paidAndGenerated ? (
                     <>
                       <FileText className="h-4 w-4 text-[#B7DFC7]" />
-                      Rebuild Free PDF Packet
+                      {tr(lang, "packet_rebuild_btn")}
                     </>
                   ) : (
                     <>
                       <Download className="h-4 w-4 text-[#B7DFC7]" />
-                      Build &amp; Download Free Packet
+                      {tr(lang, "packet_build_btn")}
                     </>
                   )}
                 </button>

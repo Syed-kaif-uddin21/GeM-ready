@@ -10,6 +10,7 @@ import {
   TenderSpec,
 } from "@/lib/types";
 import { cleanClauseRef } from "@/lib/auditFormat";
+import { tr, translateAuditText, translateFixLabel } from "@/lib/i18n";
 import { REFERENCE_TODAY } from "@/lib/mockData";
 import { diffDaysISO, formatDisplayDate } from "@/lib/rulesEngine";
 import { representationDeadline, representationDraft } from "@/lib/atcReview";
@@ -101,13 +102,14 @@ export default function AuditProblemInspector({
           quoteBorder: "border-l-[#1B4332]",
         };
 
-  const bidRequires = check.requirement_summary ?? explanation;
-  const vaultSummary = check.vault_summary ?? check.evaluated_values.replace(/\s*\|\s*/g, " · ");
+  const bidRequires = translateAuditText(check.requirement_summary ?? explanation, lang);
+  const vaultSummary = translateAuditText(
+    check.vault_summary ?? check.evaluated_values.replace(/\s*\|\s*/g, " · "),
+    lang
+  );
 
   const resolveLabel = check.fix_action
-    ? check.rule_id === "RULE_PACKET_SEQUENCE"
-      ? "Assemble Bid Packet"
-      : FIX_BUTTON_LABELS[check.fix_action]
+    ? translateFixLabel(check.fix_action, check.rule_id, lang)
     : null;
 
   return (
@@ -120,11 +122,11 @@ export default function AuditProblemInspector({
       {/* Clean 2-Row Human Comparison with Explicit Mismatch Highlighting */}
       <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] divide-y divide-[#EFE8DC] text-xs tabular-nums-ui">
         <div className="grid grid-cols-[88px_1fr] gap-2 px-3 py-2 items-baseline">
-          <span className="text-[11px] font-semibold text-[#5A574F]">Bid requires:</span>
+          <span className="text-[11px] font-semibold text-[#5A574F]">{tr(lang, "bid_requires")}</span>
           <span className="text-[#111312] font-medium leading-snug">{bidRequires}</span>
         </div>
         <div className="grid grid-cols-[88px_1fr] gap-2 px-3 py-2 items-center">
-          <span className="text-[11px] font-semibold text-[#5A574F]">Your Vault:</span>
+          <span className="text-[11px] font-semibold text-[#5A574F]">{tr(lang, "your_vault")}</span>
           {check.mismatch_pair ? (
             <div className="flex flex-wrap items-center gap-1.5 leading-snug">
               <span className="inline-flex items-center gap-1 rounded-md border border-[#D7CEBC] bg-[#FDFBF7] px-2 py-0.5 text-[11px] font-medium text-[#2C2E2B]">
@@ -176,11 +178,11 @@ export default function AuditProblemInspector({
                 >
                   <div className="font-semibold text-[#111312]">{c.label}</div>
                   <div className="mt-0.5 text-[#2C2E2B]">
-                    Bid details, p.{c.bidField.page}: {c.bidField.label}:{" "}
+                    {tr(lang, "bid_details_p", { n: c.bidField.page })}: {c.bidField.label}:{" "}
                     <span className="font-semibold">{c.bidField.value}</span>
                   </div>
                   <div className="mt-0.5 text-[#2C2E2B]">
-                    Buyer&apos;s ATC, p.{c.atc.page}: &ldquo;{c.atc.quote}&rdquo;
+                    {tr(lang, "buyer_atc_p", { n: c.atc.page })}: &ldquo;{c.atc.quote}&rdquo;
                   </div>
                   <div className="mt-0.5 text-[#5A574F]">{c.note}</div>
                 </li>
@@ -190,7 +192,7 @@ export default function AuditProblemInspector({
 
           {check.rule_id === "RULE_ATC_FIELD_CONFLICTS" && atcFlags.length > 0 ? (
             <p className="text-xs text-[#5A574F]">
-              The draft representation on the banned-list card covers these too.
+              {tr(lang, "rep_covered_above")}
             </p>
           ) : (
             <>
@@ -203,11 +205,13 @@ export default function AuditProblemInspector({
                     >
                       <div className="font-semibold text-[#111312]">{f.label}</div>
                       <div className="mt-0.5 text-[#2C2E2B]">
-                        Buyer, p.{f.page}: &ldquo;{f.quote}&rdquo;
+                        {tr(lang, "buyer_p", { n: f.page })}: &ldquo;{f.quote}&rdquo;
                       </div>
                       <div className="mt-0.5 text-[#5A574F]">
-                        GeM&apos;s Disclaimer item {f.rule.n}, p.{f.rule.page}: &ldquo;
-                        {f.rule.text}&rdquo;
+                        {tr(lang, "gem_disclaimer_item", {
+                          item: f.rule.n,
+                          page: f.rule.page,
+                        })}: &ldquo;{f.rule.text}&rdquo;
                       </div>
                     </li>
                   ))}
@@ -220,20 +224,36 @@ export default function AuditProblemInspector({
                 const left = deadline ? diffDaysISO(REFERENCE_TODAY, deadline) : NaN;
                 const bidLeft = diffDaysISO(REFERENCE_TODAY, tender.bid_end_date);
                 const text = !rep
-                  ? "This bid does not say how to raise a representation. Check the bid on GeM."
+                  ? tr(lang, "rep_no_rule_note")
                   : deadline
                   ? left < 0
-                    ? `The window for representations closed on ${formatDisplayDate(
-                        deadline
-                      )} (${rep.days} days from the bid date).`
+                    ? lang === "kn"
+                      ? `ಪ್ರಾತಿನಿಧ್ಯ ಸಲ್ಲಿಸುವ ಅವಧಿ ${formatDisplayDate(deadline)} ರಂದು ಮುಕ್ತಾಯವಾಗಿದೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${rep.days} ದಿನಗಳು).`
+                      : lang === "hi"
+                      ? `प्रतिवेदन (Representation) की समय-सीमा ${formatDisplayDate(deadline)} को समाप्त हो गई (बिड तिथि से ${rep.days} दिन)।`
+                      : `The window for representations closed on ${formatDisplayDate(
+                          deadline
+                        )} (${rep.days} days from the bid date).`
+                    : lang === "kn"
+                    ? `ಪ್ರಾತಿನಿಧ್ಯ ಅವಧಿ: ${formatDisplayDate(deadline)} ವರೆಗೆ ತೆರೆದಿದೆ, ${
+                        left === 0
+                          ? "ಇಂದೇ ಕೊನೆಯ ದಿನ"
+                          : `ಇನ್ನೂ ${left} ದಿನ${left === 1 ? "" : "ಗಳು"} ಬಾಕಿ`
+                      }.`
+                    : lang === "hi"
+                    ? `प्रतिवेदन अवधि: ${formatDisplayDate(deadline)} तक खुला है, ${
+                        left === 0
+                          ? "आज अंतिम दिन है"
+                          : `${left} दिन शेष`
+                      }.`
                     : `Representation window: open until ${formatDisplayDate(deadline)}, ${
                         left === 0
                           ? "today is the last day"
                           : `${left} day${left === 1 ? "" : "s"} left`
                       }.`
                   : Number.isFinite(bidLeft) && bidLeft < 0
-                  ? "The bid has closed, so a representation can no longer change it."
-                  : "This bid gives no time limit for representations. Raise one early, well before the bid end date.";
+                  ? tr(lang, "rep_bid_closed")
+                  : tr(lang, "rep_no_limit_open");
                 return (
                   <p
                     className={`text-xs font-medium ${
@@ -255,8 +275,8 @@ export default function AuditProblemInspector({
                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[#D7CEBC] bg-[#FAF7F0] px-3.5 py-1.5 text-xs font-semibold text-[#1B4332] hover:bg-[#1B4332] hover:text-[#FAF7F0] hover:border-[#1B4332] transition disabled:opacity-60"
               >
                 {draftOpen
-                  ? "Hide the draft representation"
-                  : "Draft a representation to the buyer"}
+                  ? tr(lang, "hide_rep_btn")
+                  : tr(lang, "draft_rep_btn")}
               </button>
 
               {draftOpen && (
@@ -276,11 +296,10 @@ export default function AuditProblemInspector({
                       className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-[#1B4332] px-3 py-1 text-xs font-semibold text-[#FAF7F0]"
                     >
                       {copied ? <Check className="h-3.5 w-3.5" /> : null}
-                      {copied ? "Copied" : "Copy text"}
+                      {copied ? tr(lang, "copied") : tr(lang, "copy_text")}
                     </button>
                     <span className="text-[11px] text-[#5A574F]">
-                      Read and edit it, then paste it into the bid&apos;s Representation window
-                      on GeM yourself. GeM-Ready never sends it.
+                      {tr(lang, "rep_disclaimer_note")}
                     </span>
                   </div>
                 </div>
