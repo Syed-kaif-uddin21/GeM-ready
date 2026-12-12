@@ -1,6 +1,6 @@
-import { DocType, VaultDocument } from "./types";
-import { REFERENCE_TODAY } from "./mockData";
-import { diffDaysISO, formatDisplayDate } from "./rulesEngine";
+import type { DocType, VaultDocument } from "./types";
+import { REFERENCE_TODAY } from "./mockData.ts";
+import { diffDaysISO, formatDisplayDate } from "./rulesEngine.ts";
 
 export type VaultCardStatus =
   | "blocker"

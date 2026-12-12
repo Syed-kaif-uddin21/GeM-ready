@@ -86,14 +86,29 @@ export const TEXT = {
     hi: "अभी तक कोई रिकॉर्ड नहीं। नई बिड में पढ़ी गई हर बिड यहाँ दर्ज होती है।",
   },
   manage_entity_vault: {
-    en: "Manage Entity & Vault",
-    kn: "ಸಂಸ್ಥೆ ಮತ್ತು ವಾಲ್ಟ್ ನಿರ್ವಹಿಸಿ",
-    hi: "संस्था और वॉल्ट प्रबंधित करें",
+    en: "Master Vault & Certificates",
+    kn: "ಮಾಸ್ಟರ್ ವಾಲ್ಟ್ ಮತ್ತು ಪ್ರಮಾಣಪತ್ರಗಳು",
+    hi: "मास्टर वॉल्ट व प्रमाणपत्र",
   },
-  reset_workspace_data: {
-    en: "Reset workspace data",
-    kn: "ವರ್ಕ್‌ಸ್ಪೇಸ್ ಡೇಟಾ ಮರುಹೊಂದಿಸಿ",
-    hi: "वर्कस्पेस डेटा रीसेट करें",
+  company_signatory_settings: {
+    en: "Company & Signatory Settings",
+    kn: "ಕಂಪನಿ ಮತ್ತು ಸಹಿಗಾರ ಸೆಟ್ಟಿಂಗ್ಸ್",
+    hi: "कंपनी व हस्ताक्षरकर्ता सेटिंग्स",
+  },
+  plans_and_history: {
+    en: "Plans, Unlocks & Audit History",
+    kn: "ಯೋಜನೆಗಳು ಮತ್ತು ಆಡಿಟ್ ಇತಿಹಾಸ",
+    hi: "प्लान, अनलॉक व ऑडिट इतिहास",
+  },
+  export_gem_guide: {
+    en: "Export Data & GeM DSC Guide",
+    kn: "ಡೇಟಾ ರಫ್ತು ಮತ್ತು GeM DSC ಮಾರ್ಗದರ್ಶಿ",
+    hi: "डेटा एक्सपोर्ट व GeM DSC गाइड",
+  },
+  compliance_alerts_sub: {
+    en: "Prioritized deadlines, ATC cutoffs, blockers & certificate health",
+    kn: "ಬಿಡ್ ಗಡುವುಗಳು, ATC ಷರತ್ತುಗಳು, ತಡೆಗಳು ಮತ್ತು ಪ್ರಮಾಣಪತ್ರ ಎಚ್ಚರಿಕೆಗಳು",
+    hi: "बिड समय-सीमा, ATC कटऑफ, अवरोधक और प्रमाणपत्र अलर्ट",
   },
   sign_out: { en: "Sign Out", kn: "ಸೈನ್ ಔಟ್", hi: "साइन आउट" },
   loading_workspace: {

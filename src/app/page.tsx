@@ -16,10 +16,12 @@ import {
   X,
   ChevronDown,
   Lock,
-  RotateCcw,
-  Database,
   LogOut,
   Loader2,
+  Settings,
+  CreditCard,
+  FileCheck2,
+  UserCheck,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -28,13 +30,14 @@ import {
   REFERENCE_TODAY,
 } from "@/lib/mockData";
 import { diffDaysISO, runDeterministicAudit } from "@/lib/rulesEngine";
-import { evaluateVaultDoc } from "@/lib/vaultStatus";
+import {
+  buildComplianceNotifications,
+  type ComplianceNotification,
+} from "@/lib/notifications";
 import {
   loadSavedLanguage,
   saveLanguagePreference,
   tr,
-  translateVaultDocTitle,
-  translateVaultLabel,
 } from "@/lib/i18n";
 import {
   AuditCheckResult,
@@ -45,8 +48,6 @@ import {
   VaultDocument,
 } from "@/lib/types";
 import {
-  clearFiles,
-  clearState,
   getFile,
   loadState,
   putFile,
@@ -54,7 +55,6 @@ import {
   type SavedState,
 } from "@/lib/storage";
 import {
-  deleteRemoteWorkspace,
   deleteVaultDocInDb,
   fetchAuditRuns,
   fetchCatalog,
@@ -79,6 +79,9 @@ import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
+import WorkspaceSettingsModal, {
+  type SettingsSection,
+} from "@/components/WorkspaceSettingsModal";
 
 type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
@@ -348,6 +351,9 @@ export default function GemReadyPage() {
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("company");
+  const [dismissedNotifIds, setDismissedNotifIds] = useState<Record<string, boolean>>({});
   const notifRef = useRef<HTMLDivElement | null>(null);
   const accountRef = useRef<HTMLDivElement | null>(null);
 
@@ -637,34 +643,6 @@ export default function GemReadyPage() {
     setVaultDocs((prev) => prev.filter((d) => d.id !== docId));
   };
 
-  const handleResetDemo = async () => {
-    if (!window.confirm("Remove your uploads and edits from this browser and the app's database?")) return;
-    clearState();
-    await clearFiles().catch(() => undefined);
-    await deleteRemoteWorkspace();
-    storedOrders.current = [];
-    setAuditRuns([]);
-    setCompany(INITIAL_COMPANY);
-    setVaultDocs([]);
-    setUploadedTenders([]);
-    setGeneratedTenderIds({});
-    setUnlockedTenderIds({});
-    setProUnlocked(false);
-    setGeneratedTenderIds({});
-    setPdfDrawerOpen(false);
-    try {
-      window.localStorage.removeItem("gem-ready:unlocks:v1");
-    } catch {
-      // Ignore storage errors
-    }
-    setActivePdf(null);
-    setSelectedTenderId("");
-    setActiveRuleId(null);
-    setTargetPage(1);
-    setAccountOpen(false);
-    setActiveTab("intake");
-  };
-
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -679,34 +657,57 @@ export default function GemReadyPage() {
     window.location.reload();
   };
 
-  const vaultAlerts = useMemo(() => {
-    const items: {
-      id: string;
-      docType: DocType;
-      title: string;
-      detail: string;
-      severity: "blocker" | "pending";
-    }[] = [];
-    for (const doc of vaultDocs) {
-      const ev = evaluateVaultDoc(
-        doc,
-        auditReport?.required_cert_valid_until,
-        activeTender?.gem_bid_number
-      );
-      if (ev.needsAttention) {
-        items.push({
-          id: `alert-${doc.id}`,
-          docType: doc.doc_type,
-          title: `${translateVaultDocTitle(doc.title, lang)} · ${translateVaultLabel(ev.label, lang)}`,
-          detail: ev.riskMessage ?? "Action required in Master Vault.",
-          severity: ev.status === "blocker" ? "blocker" : "pending",
-        });
-      }
+  const openSettings = (section: SettingsSection) => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+    setAccountOpen(false);
+    setNotifOpen(false);
+    if (section === "billing" && syncMode === "database") {
+      fetchAuditRuns().then(setAuditRuns);
     }
-    return items;
-  }, [vaultDocs, auditReport?.required_cert_valid_until, activeTender?.gem_bid_number, lang]);
+  };
 
-  const vaultWarningCount = vaultAlerts.length;
+  const allNotifications = useMemo(
+    () =>
+      buildComplianceNotifications({
+        company,
+        vaultDocs,
+        activeTender,
+        auditReport,
+        packetGenerated: activeTender ? Boolean(generatedTenderIds[activeTender.id]) : false,
+        lang,
+      }),
+    [company, vaultDocs, activeTender, auditReport, generatedTenderIds, lang]
+  );
+
+  const notifications = useMemo(
+    () => allNotifications.filter((n) => !dismissedNotifIds[n.id]),
+    [allNotifications, dismissedNotifIds]
+  );
+
+  const urgentNotificationCount = notifications.filter(
+    (n) => n.severity === "critical" || n.severity === "warning"
+  ).length;
+
+  const handleNotificationClick = (n: ComplianceNotification) => {
+    setNotifOpen(false);
+    if (n.action.type === "audit_rule") {
+      setActiveRuleId(n.action.ruleId);
+      if (n.action.page) setTargetPage(n.action.page);
+      setActiveTab("audit");
+    } else if (n.action.type === "vault_doc") {
+      setHighlightedVaultDoc(n.action.docType);
+      setActiveTab("vault");
+    } else if (n.action.type === "tab") {
+      switchTab(n.action.tab);
+    } else if (n.action.type === "settings") {
+      openSettings(n.action.section);
+    }
+  };
+
+  const vaultWarningCount = allNotifications.filter(
+    (n) => n.category === "vault"
+  ).length;
 
   const navItems: {
     id: ActiveTab;
@@ -878,7 +879,7 @@ export default function GemReadyPage() {
               </div>
             </div>
 
-            {/* Mobile Language + Utility Cluster */}
+            {/* Mobile Language + Notifications + Settings Cluster */}
             <div className="flex items-center gap-1.5 sm:hidden">
               <div
                 className="sand-neo-well inline-flex items-center rounded-full p-0.5"
@@ -900,6 +901,38 @@ export default function GemReadyPage() {
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen((o) => !o);
+                  setAccountOpen(false);
+                }}
+                aria-label={`Notifications (${notifications.length})`}
+                className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] text-[#2C2E2B]"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {urgentNotificationCount > 0 && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#B93829]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountOpen((o) => !o);
+                  setNotifOpen(false);
+                }}
+                aria-label="Account menu"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#1B4332] text-[10px] font-bold text-[#FAF7F0]"
+              >
+                {(activeMembership?.companyName ?? company.legal_name)
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0])
+                  .join("")
+                  .toUpperCase() || "GR"}
+              </button>
             </div>
           </div>
 
@@ -947,76 +980,134 @@ export default function GemReadyPage() {
                   setNotifOpen((o) => !o);
                   setAccountOpen(false);
                 }}
-                aria-label={`Notifications (${vaultAlerts.length})`}
-                title="Compliance alerts"
+                aria-label={`Notifications (${notifications.length})`}
+                title={tr(lang, "compliance_alerts_sub")}
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] text-[#2C2E2B] hover:border-[#1B4332]/50 transition"
               >
                 <Bell className="h-4 w-4" />
-                {vaultAlerts.length > 0 && (
-                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#B93829]" />
+                {urgentNotificationCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#B93829] px-1 text-[9px] font-bold text-white tabular-nums-ui">
+                    {urgentNotificationCount}
+                  </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 z-50 w-80 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3 shadow-xl space-y-2">
-                  <div className="flex items-center justify-between border-b border-[#EFE8DC] pb-2">
-                    <span className="text-xs font-semibold text-[#111312]">
-                      {tr(lang, "notifications")} ({vaultAlerts.length})
-                    </span>
+                <div className="absolute right-0 mt-2 z-50 w-[340px] sm:w-[380px] rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] shadow-xl overflow-hidden">
+                  <div className="flex items-start justify-between gap-2 border-b border-[#EFE8DC] px-4 py-3">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#111312]">
+                        <span>{tr(lang, "notifications")}</span>
+                        {notifications.length > 0 && (
+                          <span className="rounded-full bg-[#EFE8DC] px-2 py-0.5 text-[10px] font-bold text-[#111312] tabular-nums-ui">
+                            {notifications.length}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#5A574F]">
+                        {tr(lang, "compliance_alerts_sub")}
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
-                      className="text-[#5A574F] hover:text-[#111312]"
+                      className="text-[#5A574F] hover:text-[#111312] p-0.5"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  {vaultAlerts.length === 0 ? (
-                    <p className="py-2 text-xs text-[#5A574F]">
-                      {tr(lang, "all_vault_valid_msg")}
-                    </p>
-                  ) : (
-                    vaultAlerts.map((a) => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => {
-                          setHighlightedVaultDoc(a.docType);
-                          setActiveTab("vault");
-                          setNotifOpen(false);
-                        }}
-                        className="flex w-full items-start gap-2.5 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-2.5 text-left hover:border-[#1B4332]/50 transition"
-                      >
-                        <span
-                          className={`mt-1 h-2 w-2 rounded-full shrink-0 ${
-                            a.severity === "blocker"
-                              ? "bg-[#B93829]"
-                              : "bg-[#D97706]"
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#111312]">
-                            {a.title}
+
+                  <div className="max-h-[380px] overflow-y-auto p-2.5 space-y-1.5 custom-scrollbar">
+                    {notifications.length === 0 ? (
+                      <div className="py-5 px-3 text-center space-y-2">
+                        <CheckCircle2 className="h-6 w-6 text-[#1B4332] mx-auto" />
+                        <p className="text-xs font-medium text-[#111312]">
+                          {tr(lang, "all_vault_valid_msg")}
+                        </p>
+                        {Object.keys(dismissedNotifIds).length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDismissedNotifIds({})}
+                            className="text-[11px] font-semibold text-[#1B4332] hover:underline"
+                          >
+                            Show dismissed notifications
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      notifications.map((n) => {
+                        const dotCls =
+                          n.severity === "critical"
+                            ? "bg-[#B93829]"
+                            : n.severity === "warning"
+                            ? "bg-[#D97706]"
+                            : "bg-[#1B4332]";
+                        const tagCls =
+                          n.severity === "critical"
+                            ? "border-[#F2CACA] bg-[#FDF2F2] text-[#B93829]"
+                            : n.severity === "warning"
+                            ? "border-[#F0D19B] bg-[#FEF6E7] text-[#B45309]"
+                            : "border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]";
+
+                        return (
+                          <div
+                            key={n.id}
+                            className="group flex items-start gap-2 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-2.5 hover:border-[#1B4332]/50 transition"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleNotificationClick(n)}
+                              className="flex flex-1 items-start gap-2.5 text-left min-w-0"
+                            >
+                              <span
+                                className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${dotCls}`}
+                              />
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span
+                                    className={`inline-flex rounded-full border px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wide ${tagCls}`}
+                                  >
+                                    {n.tag}
+                                  </span>
+                                  <span className="text-xs font-semibold text-[#111312] leading-snug">
+                                    {n.title}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] leading-snug text-[#5A574F]">
+                                  {n.detail}
+                                </div>
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDismissedNotifIds((prev) => ({
+                                  ...prev,
+                                  [n.id]: true,
+                                }))
+                              }
+                              title="Dismiss alert"
+                              aria-label={`Dismiss ${n.title}`}
+                              className="opacity-60 hover:opacity-100 text-[#5A574F] hover:text-[#111312] p-0.5 shrink-0"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
                           </div>
-                          <div className="text-[11px] text-[#5A574F]">
-                            {a.detail}
-                          </div>
-                        </div>
-                      </button>
-                    ))
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* Account Menu */}
+            {/* Account & Workspace Menu (B2B SaaS Pattern) */}
             <div ref={accountRef} className="relative">
               <button
                 type="button"
                 onClick={() => {
                   setAccountOpen((o) => !o);
                   setNotifOpen(false);
-                  if (syncMode === "database") fetchAuditRuns().then(setAuditRuns);
                 }}
                 className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] py-1 pl-1.5 pr-3 text-xs font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
               >
@@ -1035,23 +1126,45 @@ export default function GemReadyPage() {
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 z-50 w-76 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3.5 shadow-xl space-y-3">
-                  <div className="flex items-start gap-2.5">
+                <div className="absolute right-0 mt-2 z-50 w-80 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-3.5 shadow-xl space-y-2.5">
+                  {/* Group 1: Company Identity, Signatory & Plan Pill */}
+                  <div className="flex items-start gap-2.5 pb-1">
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFE8DC] text-[#1B4332] shrink-0">
                       <Building2 className="h-4 w-4" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#111312]">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-[#111312] truncate">
                         {company.legal_name}
                       </div>
-                      <div className="text-[11px] text-[#5A574F] tabular-nums-ui">
+                      <div className="text-[11px] text-[#5A574F] tabular-nums-ui truncate">
                         {authUser?.email ?? ""}
                       </div>
-                      <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#EBF5EF] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
-                        PAN {company.pan}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center rounded-full bg-[#EBF5EF] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
+                          PAN {company.pan}
+                        </span>
+                        <span className="inline-flex items-center rounded-full border border-[#E2DACB] bg-[#FAF7F0] px-2 py-0.5 text-[10px] font-semibold text-[#5A574F]">
+                          {proUnlocked
+                            ? "Pro Workspace"
+                            : company.seller_type === "manufacturer"
+                            ? "OEM · MSE"
+                            : "Trader / Reseller"}
+                        </span>
                       </div>
+                      {company.signatory_name && (
+                        <div className="mt-1.5 flex items-center gap-1 text-[11px] text-[#5A574F] truncate">
+                          <UserCheck className="h-3 w-3 text-[#1B4332] shrink-0" />
+                          <span className="truncate">
+                            {company.signatory_name}
+                            {company.signatory_designation
+                              ? ` · ${company.signatory_designation}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
+
                   {memberships.length > 1 && (
                     <div className="border-t border-[#EFE8DC] pt-2 space-y-1">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
@@ -1073,61 +1186,52 @@ export default function GemReadyPage() {
                       ))}
                     </div>
                   )}
-                  <div className="border-t border-[#EFE8DC] pt-2 space-y-1.5 text-[11px] text-[#5A574F]">
-                    <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
-                      <Database className="h-3.5 w-3.5 text-[#1B4332]" />
-                      {syncMode === "database"
-                        ? tr(lang, "synced_encrypted")
-                        : tr(lang, "saved_local_only")}
-                    </div>
-                    <div>
-                      {tr(lang, "bids_audited", { n: uploadedTenders.length })}
-                    </div>
-                    {syncMode === "database" && (
-                      <div>
-                        <div className="font-semibold text-[#111312]">
-                          {tr(lang, "recent_audits")}
-                        </div>
-                        {auditRuns.length === 0 ? (
-                          <div>{tr(lang, "no_recent_audits")}</div>
-                        ) : (
-                          <ul className="mt-0.5 space-y-0.5">
-                            {auditRuns.slice(0, 4).map((r) => (
-                              <li key={r.runAt + r.tenderId} className="flex justify-between gap-2 tabular-nums-ui">
-                                <span className="truncate">{r.gemBidNumber}</span>
-                                <span className="shrink-0">
-                                  {r.passCount} pass · {r.failCount} block · {r.verifyCount} check
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-1">
+
+                  {/* Group 2: Production Workspace Navigation & Settings */}
+                  <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => openSettings("company")}
+                      className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-[#5A574F]" />
+                      {tr(lang, "company_signatory_settings")}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
                         switchTab("vault");
                         setAccountOpen(false);
                       }}
-                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+                      className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
                     >
+                      <FolderLock className="h-3.5 w-3.5 text-[#5A574F]" />
                       {tr(lang, "manage_entity_vault")}
                     </button>
                     <button
                       type="button"
-                      onClick={handleResetDemo}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
+                      onClick={() => openSettings("billing")}
+                      className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      {tr(lang, "reset_workspace_data")}
+                      <CreditCard className="h-3.5 w-3.5 text-[#5A574F]" />
+                      {tr(lang, "plans_and_history")}
                     </button>
                     <button
                       type="button"
+                      onClick={() => openSettings("data")}
+                      className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5 text-[#5A574F]" />
+                      {tr(lang, "export_gem_guide")}
+                    </button>
+                  </div>
+
+                  {/* Group 3: Sign Out */}
+                  <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-0.5">
+                    <button
+                      type="button"
                       onClick={() => void handleSignOut()}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
+                      className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       {tr(lang, "sign_out")}
@@ -1466,6 +1570,21 @@ export default function GemReadyPage() {
           </div>
         </div>
       )}
+      {/* Workspace Settings Modal (Company & Signatory, Plans & Audit History, Export & GeM Guide) */}
+      <WorkspaceSettingsModal
+        open={settingsOpen}
+        initialSection={settingsSection}
+        onClose={() => setSettingsOpen(false)}
+        company={company}
+        onSaveCompany={setCompany}
+        userEmail={authUser?.email ?? null}
+        vaultDocs={vaultDocs}
+        uploadedTenders={uploadedTenders}
+        unlockedTenderIds={unlockedTenderIds}
+        proUnlocked={proUnlocked}
+        auditRuns={auditRuns}
+        lang={lang}
+      />
     </div>
   );
 }
