@@ -22,10 +22,11 @@ export function closingLabel(days: number, short = true, lang: Language = "en"):
 }
 
 interface BidSelectorPillProps {
-  tender: TenderSpec;
+  tender: TenderSpec | null;
   tenderOptions: TenderSummaryOption[];
   onSelectTender: (id: string) => void;
-  report: AuditReport;
+  onNewBid?: () => void;
+  report: AuditReport | null;
   lang?: Language;
 }
 
@@ -34,6 +35,7 @@ export function BidSelectorPill({
   tender,
   tenderOptions,
   onSelectTender,
+  onNewBid,
   report,
   lang = "en",
 }: BidSelectorPillProps) {
@@ -65,6 +67,19 @@ export function BidSelectorPill({
       window.removeEventListener("keydown", onEsc);
     };
   }, [switcherOpen, infoOpen]);
+
+  if (!tender || !report || tenderOptions.length === 0) {
+    return (
+      <button
+        type="button"
+        onClick={onNewBid}
+        className="inline-flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3 py-1.5 text-xs font-semibold text-[#5A574F] hover:border-[#1B4332]/60 hover:text-[#111312] transition"
+      >
+        <span className="h-2 w-2 rounded-full bg-[#C7BDA9] shrink-0" />
+        <span>{tr(lang, "no_active_bid")}</span>
+      </button>
+    );
+  }
 
   const activeBuyerShort =
     tender.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ??

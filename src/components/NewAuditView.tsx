@@ -22,7 +22,6 @@ import {
 } from "@/lib/tenderExtractor";
 import { runDeterministicAudit } from "@/lib/rulesEngine";
 import { newFileId } from "@/lib/storage";
-import { SAMPLE_TENDERS } from "@/lib/mockData";
 
 interface NewAuditViewProps {
   company: CompanyProfile;
@@ -145,14 +144,6 @@ export default function NewAuditView({
     void runPipeline(file.name, async () => new Uint8Array(await file.arrayBuffer()));
   };
 
-  const handleSample = (t: TenderSpec) => {
-    void runPipeline(t.pdf_url.split("/").pop() ?? "sample.pdf", async () => {
-      const r = await fetch(t.pdf_url);
-      if (!r.ok) throw new Error("Could not load the sample PDF.");
-      return new Uint8Array(await r.arrayBuffer());
-    });
-  };
-
   // The tender with the seller's corrections applied
   const finalSpec = useMemo(() => {
     if (!result || !edits) return null;
@@ -222,8 +213,8 @@ export default function NewAuditView({
 
       {!result && (
         <div className="editorial-card rounded-3xl p-5 sm:p-6 space-y-5">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-6 space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <div className="lg:col-span-6 flex">
               <input
                 ref={fileRef}
                 type="file"
@@ -251,47 +242,22 @@ export default function NewAuditView({
                   const f = e.dataTransfer.files?.[0];
                   if (f) handleFile(f);
                 }}
-                className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition ${
+                className={`flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition ${
                   isDragging
                     ? "border-[#1B4332] bg-[#EBF5EF]"
                     : "border-[#C7BDA9] bg-[#EFE8DC]/55 hover:border-[#1B4332] hover:bg-[#EFE8DC]"
                 } disabled:opacity-60`}
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FDFBF7] border border-[#E2DACB] text-[#1B4332]">
-                  <UploadCloud className="h-5 w-5" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FDFBF7] border border-[#E2DACB] text-[#1B4332]">
+                  <UploadCloud className="h-6 w-6" />
                 </div>
-                <p className="mt-3 text-xs font-semibold text-[#111312]">
+                <p className="mt-3 text-xs sm:text-sm font-semibold text-[#111312]">
                   {tr(lang, "drop_bid_pdf")}
                 </p>
-                <span className="mt-3 inline-flex items-center rounded-full bg-[#1B4332] px-4 py-1.5 text-xs font-semibold text-[#FAF7F0]">
+                <span className="mt-3 inline-flex items-center rounded-full bg-[#1B4332] px-5 py-2 text-xs font-semibold text-[#FAF7F0]">
                   {tr(lang, "browse_pdf")}
                 </span>
               </button>
-
-              <div className="space-y-2">
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
-                  {tr(lang, "or_try_sample")}
-                </div>
-                <div className="space-y-2">
-                  {SAMPLE_TENDERS.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      disabled={running}
-                      onClick={() => handleSample(t)}
-                      className="w-full rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-3 text-left text-[#111312] transition hover:border-[#1B4332]/50 disabled:opacity-60"
-                    >
-                      <div className="flex items-center gap-2 text-xs font-mono-code font-semibold">
-                        <FileText className="h-3.5 w-3.5 shrink-0" />
-                        {t.gem_bid_number}
-                      </div>
-                      <div className="mt-1 text-[11px] opacity-85">
-                        {t.buyer_name.match(/\(([A-Za-z.&]{2,8})\)/)?.[1]?.toUpperCase() ?? t.buyer_name} · {t.total_pages} pp · read by the real PDF reader
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
 
             <div className="lg:col-span-6 rounded-2xl border border-[#E2DACB] bg-[#FAF7F0] p-4 sm:p-5 flex flex-col justify-between space-y-4">

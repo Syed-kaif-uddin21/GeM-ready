@@ -58,15 +58,16 @@ export function getVaultDocUsedFor(docType: DocType): VaultRuleLink[] {
  */
 export function evaluateVaultDoc(
   doc: VaultDocument,
-  certCutoffDate: string,
+  certCutoffDate?: string | null,
   bidNumber?: string
 ): VaultDocEvaluation {
   const daysLeft = doc.expiry_date
     ? diffDaysISO(REFERENCE_TODAY, doc.expiry_date)
     : null;
-  const cutoffMargin = doc.expiry_date
-    ? diffDaysISO(certCutoffDate, doc.expiry_date)
-    : null;
+  const cutoffMargin =
+    certCutoffDate && doc.expiry_date
+      ? diffDaysISO(certCutoffDate, doc.expiry_date)
+      : null;
 
   if (daysLeft !== null && daysLeft <= 0) {
     return {
@@ -81,7 +82,7 @@ export function evaluateVaultDoc(
     };
   }
 
-  if (cutoffMargin !== null && cutoffMargin < 0) {
+  if (cutoffMargin !== null && cutoffMargin < 0 && certCutoffDate) {
     const gapDays = Math.abs(cutoffMargin);
     return {
       status: "blocker",
@@ -163,7 +164,7 @@ export interface VaultHealthSummary {
 
 export function summarizeVaultHealth(
   docs: VaultDocument[],
-  certCutoffDate: string,
+  certCutoffDate?: string | null,
   bidNumber?: string
 ): VaultHealthSummary {
   const evals = docs.map((d) => evaluateVaultDoc(d, certCutoffDate, bidNumber));
@@ -177,7 +178,9 @@ export function summarizeVaultHealth(
   const attentionCount = evals.filter((e) => e.needsAttention).length;
 
   let worstStatus: VaultHealthSummary["worstStatus"] = "healthy";
-  let pageStatusText = "All documents verified and clear for bid submission";
+  let pageStatusText = certCutoffDate
+    ? "All documents verified and clear for bid submission"
+    : "All documents verified and clear";
 
   const attentionLabel =
     attentionCount === 1
@@ -186,7 +189,9 @@ export function summarizeVaultHealth(
 
   if (blockerCount > 0) {
     worstStatus = "blocker";
-    pageStatusText = `${attentionLabel} · ${blockerCount} bid cutoff risk`;
+    pageStatusText = certCutoffDate
+      ? `${attentionLabel} · ${blockerCount} bid cutoff risk`
+      : `${attentionLabel} · ${blockerCount} expired`;
   } else if (expiringCount > 0 || pendingCount > 0) {
     worstStatus = "warning";
     pageStatusText = attentionLabel;

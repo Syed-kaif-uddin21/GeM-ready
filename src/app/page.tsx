@@ -26,7 +26,6 @@ import {
   INITIAL_COMPANY,
   INITIAL_VAULT_DOCS,
   REFERENCE_TODAY,
-  SAMPLE_TENDERS,
 } from "@/lib/mockData";
 import { diffDaysISO, runDeterministicAudit } from "@/lib/rulesEngine";
 import { evaluateVaultDoc } from "@/lib/vaultStatus";
@@ -108,11 +107,8 @@ export default function GemReadyPage() {
   const [highlightedVaultDoc, setHighlightedVaultDoc] =
     useState<DocType | null>(null);
 
-  const [catalogTenders, setCatalogTenders] =
-    useState<TenderSpec[]>(SAMPLE_TENDERS);
-  const [selectedTenderId, setSelectedTenderId] = useState<string>(
-    SAMPLE_TENDERS[0].id
-  );
+  const [catalogTenders] = useState<TenderSpec[]>([]);
+  const [selectedTenderId, setSelectedTenderId] = useState<string>("");
   // Tenders read from PDFs the seller uploaded (New Bid)
   const [uploadedTenders, setUploadedTenders] = useState<TenderSpec[]>([]);
   // Bytes of the active tender's PDF when it is an upload (kept in IndexedDB)
@@ -198,14 +194,19 @@ export default function GemReadyPage() {
   const applySaved = (saved: Partial<SavedState>, sampleList = catalogTenders) => {
     if (saved.company) setCompany({ ...INITIAL_COMPANY, ...saved.company });
     setVaultDocs(saved.vaultDocs ?? []);
-    setUploadedTenders(saved.uploadedTenders ?? []);
+    const uploaded = saved.uploadedTenders ?? [];
+    setUploadedTenders(uploaded);
     setGeneratedTenderIds(saved.generatedTenderIds ?? {});
     storedOrders.current = saved.orders ?? [];
     if (saved.unlockedTenderIds) setUnlockedTenderIds(saved.unlockedTenderIds);
     if (typeof saved.proUnlocked === "boolean") setProUnlocked(saved.proUnlocked);
-    const all = [...sampleList, ...(saved.uploadedTenders ?? [])];
+    const all = [...sampleList, ...uploaded];
     if (saved.selectedTenderId && all.some((t) => t.id === saved.selectedTenderId)) {
       setSelectedTenderId(saved.selectedTenderId);
+    } else if (all.length > 0) {
+      setSelectedTenderId(all[0].id);
+    } else {
+      setActiveTab("intake");
     }
   };
 
@@ -253,14 +254,13 @@ export default function GemReadyPage() {
       }
 
       const cat = catRes?.catalog;
-      const samples = cat?.sampleTenders?.length ? cat.sampleTenders : SAMPLE_TENDERS;
-      if (cat?.sampleTenders?.length) setCatalogTenders(cat.sampleTenders);
 
       if (wsRes.mode === "database") {
         if (wsRes.state) {
-          applySaved(wsRes.state, samples);
-        } else if (cat?.initialCompany) {
-          setCompany(cat.initialCompany);
+          applySaved(wsRes.state, []);
+        } else {
+          if (cat?.initialCompany) setCompany(cat.initialCompany);
+          setActiveTab("intake");
         }
 
         const dbVault = await fetchVaultFromDb();
@@ -275,9 +275,10 @@ export default function GemReadyPage() {
           Boolean(saved?.company?.legal_name) &&
           saved?.company?.legal_name === me.data.activeMembership.companyName;
         if (localMatchesRemote && saved) {
-          applySaved({ ...saved, vaultDocs: [] }, samples);
-        } else if (cat?.initialCompany) {
-          setCompany(cat.initialCompany);
+          applySaved({ ...saved, vaultDocs: [] }, []);
+        } else {
+          if (cat?.initialCompany) setCompany(cat.initialCompany);
+          setActiveTab("intake");
         }
         setSyncMode(wsRes.mode);
       }
@@ -377,25 +378,22 @@ export default function GemReadyPage() {
     };
   }, [notifOpen, accountOpen]);
 
-  const allTenders = useMemo(
-    () => [...catalogTenders, ...uploadedTenders],
-    [catalogTenders, uploadedTenders]
-  );
+  const allTenders = uploadedTenders;
 
   const activeTender = useMemo(
-    () =>
-      allTenders.find((t) => t.id === selectedTenderId) ?? catalogTenders[0] ?? SAMPLE_TENDERS[0],
-    [allTenders, selectedTenderId, catalogTenders]
+    () => allTenders.find((t) => t.id === selectedTenderId) ?? allTenders[0] ?? null,
+    [allTenders, selectedTenderId]
   );
 
-  const isActiveBidUnlocked =
-    proUnlocked || Boolean(unlockedTenderIds[activeTender.id]);
+  const isActiveBidUnlocked = activeTender
+    ? proUnlocked || Boolean(unlockedTenderIds[activeTender.id])
+    : false;
 
   // Uploaded tender PDFs are stored in IndexedDB; load the bytes for the viewer
   useEffect(() => {
     let cancelled = false;
-    const id = activeTender.pdf_file_id;
-    if (!id) {
+    const id = activeTender?.pdf_file_id;
+    if (!activeTender || !id) {
       setActivePdf(null);
       return;
     }
@@ -408,19 +406,23 @@ export default function GemReadyPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeTender.id, activeTender.pdf_file_id, activePdf?.tenderId]);
+  }, [activeTender, activePdf?.tenderId]);
 
   const customPdfBytes =
-    activePdf && activePdf.tenderId === activeTender.id ? activePdf.bytes : null;
+    activeTender && activePdf && activePdf.tenderId === activeTender.id
+      ? activePdf.bytes
+      : null;
 
   const auditReport = useMemo(
     () =>
-      runDeterministicAudit(
-        company,
-        vaultDocs,
-        activeTender,
-        Boolean(generatedTenderIds[activeTender.id])
-      ),
+      activeTender
+        ? runDeterministicAudit(
+            company,
+            vaultDocs,
+            activeTender,
+            Boolean(generatedTenderIds[activeTender.id])
+          )
+        : null,
     [company, vaultDocs, activeTender, generatedTenderIds]
   );
 
@@ -460,18 +462,26 @@ export default function GemReadyPage() {
 
   const activeCheck = useMemo(
     () =>
-      auditReport.checks.find((c) => c.rule_id === activeRuleId) ??
-      auditReport.checks.find((c) => c.status === "FAIL_FATAL") ??
-      auditReport.checks.find((c) => c.status === "VERIFY") ??
-      auditReport.checks[0] ??
-      null,
-    [auditReport.checks, activeRuleId]
+      auditReport
+        ? auditReport.checks.find((c) => c.rule_id === activeRuleId) ??
+          auditReport.checks.find((c) => c.status === "FAIL_FATAL") ??
+          auditReport.checks.find((c) => c.status === "VERIFY") ??
+          auditReport.checks[0] ??
+          null
+        : null,
+    [auditReport, activeRuleId]
   );
 
   // Auto-select the highest-priority Blocker -> Review -> Check on initial load or tender switch,
   // while letting the user collapse all cards cleanly (`activeRuleId === null`).
   useEffect(() => {
     if (!hydrated || vaultLoading) return;
+    if (!activeTender || !auditReport) {
+      lastAutoTenderIdRef.current = null;
+      setActiveRuleId(null);
+      setTargetPage(1);
+      return;
+    }
 
     if (lastAutoTenderIdRef.current !== activeTender.id) {
       lastAutoTenderIdRef.current = activeTender.id;
@@ -502,7 +512,7 @@ export default function GemReadyPage() {
         setTargetPage(fallback.source_page);
       }
     }
-  }, [hydrated, vaultLoading, activeTender.id, auditReport, activeRuleId]);
+  }, [hydrated, vaultLoading, activeTender, auditReport, activeRuleId]);
 
   const handleSelectTender = (id: string) => {
     setSelectedTenderId(id);
@@ -532,7 +542,7 @@ export default function GemReadyPage() {
   const handleUnlockBid = (tier: "bid_299" | "pro_1999") => {
     if (tier === "pro_1999") {
       setProUnlocked(true);
-    } else {
+    } else if (activeTender) {
       setUnlockedTenderIds((prev) => ({
         ...prev,
         [activeTender.id]: true,
@@ -565,7 +575,7 @@ export default function GemReadyPage() {
 
   const handleToggleExpandRule = (ruleId: string) => {
     setActiveRuleId((prev) => (prev === ruleId ? null : ruleId));
-    const check = auditReport.checks.find((c) => c.rule_id === ruleId);
+    const check = auditReport?.checks.find((c) => c.rule_id === ruleId);
     if (check && activeRuleId !== ruleId) {
       setTargetPage(check.source_page);
     }
@@ -648,9 +658,11 @@ export default function GemReadyPage() {
       // Ignore storage errors
     }
     setActivePdf(null);
-    handleSelectTender(SAMPLE_TENDERS[0].id);
+    setSelectedTenderId("");
+    setActiveRuleId(null);
+    setTargetPage(1);
     setAccountOpen(false);
-    setActiveTab("audit");
+    setActiveTab("intake");
   };
 
   const handleSignOut = async () => {
@@ -678,8 +690,8 @@ export default function GemReadyPage() {
     for (const doc of vaultDocs) {
       const ev = evaluateVaultDoc(
         doc,
-        auditReport.required_cert_valid_until,
-        activeTender.gem_bid_number
+        auditReport?.required_cert_valid_until,
+        activeTender?.gem_bid_number
       );
       if (ev.needsAttention) {
         items.push({
@@ -692,7 +704,7 @@ export default function GemReadyPage() {
       }
     }
     return items;
-  }, [vaultDocs, auditReport.required_cert_valid_until, activeTender.gem_bid_number, lang]);
+  }, [vaultDocs, auditReport?.required_cert_valid_until, activeTender?.gem_bid_number, lang]);
 
   const vaultWarningCount = vaultAlerts.length;
 
@@ -859,6 +871,7 @@ export default function GemReadyPage() {
                   tender={activeTender}
                   tenderOptions={tenderOptions}
                   onSelectTender={handleSelectTender}
+                  onNewBid={() => switchTab("intake")}
                   report={auditReport}
                   lang={lang}
                 />
@@ -896,6 +909,7 @@ export default function GemReadyPage() {
               tender={activeTender}
               tenderOptions={tenderOptions}
               onSelectTender={handleSelectTender}
+              onNewBid={() => switchTab("intake")}
               report={auditReport}
               lang={lang}
             />
@@ -1133,86 +1147,112 @@ export default function GemReadyPage() {
         }`}
       >
         {activeTab === "audit" && (
-          <div
-            className={`mx-auto flex w-full flex-1 flex-col transition-all duration-300 ease-out ${
-              pdfDrawerOpen
-                ? "max-w-[1440px] lg:min-h-0 lg:overflow-hidden"
-                : "max-w-3xl py-1 sm:py-3"
-            }`}
-          >
-            {/* Slim Verdict & Neutral Source PDF Toggle Strip */}
-            <AuditSummaryBar
-              tender={activeTender}
-              report={auditReport}
-              lang={lang}
-              isUnlocked={isActiveBidUnlocked}
-              pdfDrawerOpen={pdfDrawerOpen}
-              onTogglePdfDrawer={() => (pdfDrawerOpen ? closePdfDrawer() : openPdfDrawer())}
-            />
-
-            {/* Single Centered Column (Default Focus) <-> 50/50 Side-by-Side (PDF Verify Mode) */}
+          !activeTender || !auditReport ? (
+            <div className="mx-auto flex w-full max-w-xl flex-1 items-center justify-center py-12">
+              <div className="editorial-card w-full rounded-3xl p-8 text-center space-y-4">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFE8DC] text-[#1B4332]">
+                  <ClipboardCheck className="h-6 w-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-2xl font-semibold text-[#111312]">
+                    {tr(lang, "empty_audit_title")}
+                  </h2>
+                  <p className="mx-auto max-w-md text-xs sm:text-sm text-[#5A574F]">
+                    {tr(lang, "empty_audit_desc")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => switchTab("intake")}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#1B4332] px-6 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  {tr(lang, "upload_bid_btn")}
+                </button>
+              </div>
+            </div>
+          ) : (
             <div
-              className={`flex flex-1 flex-col lg:flex-row gap-5 transition-all duration-300 ease-out ${
-                pdfDrawerOpen ? "lg:min-h-0 lg:overflow-hidden" : ""
+              className={`mx-auto flex w-full flex-1 flex-col transition-all duration-300 ease-out ${
+                pdfDrawerOpen
+                  ? "max-w-[1440px] lg:min-h-0 lg:overflow-hidden"
+                  : "max-w-3xl py-1 sm:py-3"
               }`}
             >
+              {/* Slim Verdict & Neutral Source PDF Toggle Strip */}
+              <AuditSummaryBar
+                tender={activeTender}
+                report={auditReport}
+                lang={lang}
+                isUnlocked={isActiveBidUnlocked}
+                pdfDrawerOpen={pdfDrawerOpen}
+                onTogglePdfDrawer={() => (pdfDrawerOpen ? closePdfDrawer() : openPdfDrawer())}
+              />
+
+              {/* Single Centered Column (Default Focus) <-> 50/50 Side-by-Side (PDF Verify Mode) */}
               <div
-                className={`w-full transition-all duration-300 ease-out ${
-                  pdfDrawerOpen
-                    ? "lg:w-1/2 lg:h-full lg:overflow-y-auto custom-scrollbar lg:pr-1"
-                    : "w-full"
+                className={`flex flex-1 flex-col lg:flex-row gap-5 transition-all duration-300 ease-out ${
+                  pdfDrawerOpen ? "lg:min-h-0 lg:overflow-hidden" : ""
                 }`}
               >
-                <ComplianceMatrix
-                  tender={activeTender}
-                  report={auditReport}
-                  lang={lang}
-                  expandedRuleId={activeRuleId}
-                  onToggleExpandRule={handleToggleExpandRule}
-                  onVerifyPage={handleVerifyPage}
-                  onQuickFix={handleQuickFix}
-                  isUnlocked={isActiveBidUnlocked}
-                  onUnlockBid={handleUnlockBid}
-                  company={company}
-                />
-              </div>
-
-              {/* Desktop Full-Height On-Demand Slide-Over PDF Drawer */}
-              {pdfDrawerOpen && (
-                <aside
-                  aria-label="Source Bid PDF Drawer"
-                  className="hidden lg:flex lg:w-1/2 lg:h-full lg:min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
+                <div
+                  className={`w-full transition-all duration-300 ease-out ${
+                    pdfDrawerOpen
+                      ? "lg:w-1/2 lg:h-full lg:overflow-y-auto custom-scrollbar lg:pr-1"
+                      : "w-full"
+                  }`}
                 >
-                  <PdfViewerPane
-                    pdfUrl={activeTender.pdf_url}
-                    customPdfBytes={customPdfBytes}
-                    targetPage={targetPage}
-                    onPageChange={setTargetPage}
+                  <ComplianceMatrix
+                    tender={activeTender}
+                    report={auditReport}
                     lang={lang}
-                    tenderLabel={
-                      activeTender.file_name ?? activeTender.gem_bid_number
-                    }
-                    isLocked={!isActiveBidUnlocked}
-                    darkChrome
-                    hideInlineBanner={false}
-                    onCloseDrawer={closePdfDrawer}
-                    onUnlockClick={() => handleUnlockBid("bid_299")}
-                    activeHighlight={
-                      activeCheck
-                        ? {
-                            page: activeCheck.source_page,
-                            label: activeCheck.clause_ref,
-                            quote: activeCheck.quote,
-                            isAtcOverride: activeCheck.is_atc_override,
-                            status: activeCheck.status,
-                          }
-                        : null
-                    }
+                    expandedRuleId={activeRuleId}
+                    onToggleExpandRule={handleToggleExpandRule}
+                    onVerifyPage={handleVerifyPage}
+                    onQuickFix={handleQuickFix}
+                    isUnlocked={isActiveBidUnlocked}
+                    onUnlockBid={handleUnlockBid}
+                    company={company}
                   />
-                </aside>
-              )}
+                </div>
+
+                {/* Desktop Full-Height On-Demand Slide-Over PDF Drawer */}
+                {pdfDrawerOpen && (
+                  <aside
+                    aria-label="Source Bid PDF Drawer"
+                    className="hidden lg:flex lg:w-1/2 lg:h-full lg:min-h-0 flex-col overflow-hidden transition-all duration-300 ease-out"
+                  >
+                    <PdfViewerPane
+                      pdfUrl={activeTender.pdf_url}
+                      customPdfBytes={customPdfBytes}
+                      targetPage={targetPage}
+                      onPageChange={setTargetPage}
+                      lang={lang}
+                      tenderLabel={
+                        activeTender.file_name ?? activeTender.gem_bid_number
+                      }
+                      isLocked={!isActiveBidUnlocked}
+                      darkChrome
+                      hideInlineBanner={false}
+                      onCloseDrawer={closePdfDrawer}
+                      onUnlockClick={() => handleUnlockBid("bid_299")}
+                      activeHighlight={
+                        activeCheck
+                          ? {
+                              page: activeCheck.source_page,
+                              label: activeCheck.clause_ref,
+                              quote: activeCheck.quote,
+                              isAtcOverride: activeCheck.is_atc_override,
+                              status: activeCheck.status,
+                            }
+                          : null
+                      }
+                    />
+                  </aside>
+                )}
+              </div>
             </div>
-          </div>
+          )
         )}
 
         {activeTab === "vault" && (
@@ -1231,7 +1271,7 @@ export default function GemReadyPage() {
             onClearSearch={() => setSearchQuery("")}
             onGoToAudit={() => switchTab("audit")}
             onJumpToAuditRule={(ruleId) => {
-              const targetRule = auditReport.checks.find(
+              const targetRule = auditReport?.checks.find(
                 (c) => c.rule_id === ruleId
               );
               if (targetRule) {
@@ -1246,39 +1286,65 @@ export default function GemReadyPage() {
         )}
 
         {activeTab === "packet" && (
-          <PacketBuilderView
-            company={company}
-            onUpdateCompany={setCompany}
-            vaultDocs={vaultDocs}
-            tender={activeTender}
-            report={auditReport}
-            lang={lang}
-            isBidUnlocked={isActiveBidUnlocked}
-            paidAndGenerated={Boolean(generatedTenderIds[activeTender.id])}
-            onPacketGenerated={() =>
-              setGeneratedTenderIds((prev) => ({
-                ...prev,
-                [activeTender.id]: true,
-              }))
-            }
-            onBackToAudit={() => switchTab("audit")}
-            onGoToUnlockAudit={() => switchTab("audit")}
-            onGoToVault={() => switchTab("vault")}
-            onJumpToVaultDoc={(docType) => {
-              setHighlightedVaultDoc(docType);
-              switchTab("vault");
-            }}
-            onJumpToAuditRule={(ruleId) => {
-              const targetRule = auditReport.checks.find(
-                (c) => c.rule_id === ruleId
-              );
-              if (targetRule) {
-                setActiveRuleId(targetRule.rule_id);
-                setTargetPage(targetRule.source_page);
+          !activeTender || !auditReport ? (
+            <div className="mx-auto flex w-full max-w-xl flex-1 items-center justify-center py-12">
+              <div className="editorial-card w-full rounded-3xl p-8 text-center space-y-4">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFE8DC] text-[#1B4332]">
+                  <PackageCheck className="h-6 w-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-2xl font-semibold text-[#111312]">
+                    {tr(lang, "empty_packet_title")}
+                  </h2>
+                  <p className="mx-auto max-w-md text-xs sm:text-sm text-[#5A574F]">
+                    {tr(lang, "empty_packet_desc")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => switchTab("intake")}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#1B4332] px-6 py-2.5 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2D6A4F] transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  {tr(lang, "upload_bid_btn")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <PacketBuilderView
+              company={company}
+              onUpdateCompany={setCompany}
+              vaultDocs={vaultDocs}
+              tender={activeTender}
+              report={auditReport}
+              lang={lang}
+              isBidUnlocked={isActiveBidUnlocked}
+              paidAndGenerated={Boolean(generatedTenderIds[activeTender.id])}
+              onPacketGenerated={() =>
+                setGeneratedTenderIds((prev) => ({
+                  ...prev,
+                  [activeTender.id]: true,
+                }))
               }
-              switchTab("audit");
-            }}
-          />
+              onBackToAudit={() => switchTab("audit")}
+              onGoToUnlockAudit={() => switchTab("audit")}
+              onGoToVault={() => switchTab("vault")}
+              onJumpToVaultDoc={(docType) => {
+                setHighlightedVaultDoc(docType);
+                switchTab("vault");
+              }}
+              onJumpToAuditRule={(ruleId) => {
+                const targetRule = auditReport.checks.find(
+                  (c) => c.rule_id === ruleId
+                );
+                if (targetRule) {
+                  setActiveRuleId(targetRule.rule_id);
+                  setTargetPage(targetRule.source_page);
+                }
+                switchTab("audit");
+              }}
+            />
+          )
         )}
 
         {activeTab === "intake" && (
@@ -1365,7 +1431,7 @@ export default function GemReadyPage() {
       )}
 
       {/* Mobile Full-Screen Slide-Over Bid PDF Drawer */}
-      {pdfDrawerOpen && (
+      {pdfDrawerOpen && activeTender && (
         <div
           className="fixed inset-0 z-50 flex flex-col bg-[#EFE8DC] lg:hidden overflow-hidden transition-all duration-300 ease-out"
           role="dialog"

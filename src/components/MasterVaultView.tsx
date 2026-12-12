@@ -63,8 +63,8 @@ interface MasterVaultViewProps {
   onSeedSampleVault?: () => Promise<void>;
   vaultLoading?: boolean;
   syncMode?: SyncMode;
-  tender: TenderSpec;
-  report: AuditReport;
+  tender?: TenderSpec | null;
+  report?: AuditReport | null;
   searchQuery: string;
   onClearSearch: () => void;
   onGoToAudit: () => void;
@@ -208,8 +208,8 @@ export default function MasterVaultView({
 
   const health = summarizeVaultHealth(
     vaultDocs,
-    report.required_cert_valid_until,
-    tender.gem_bid_number
+    report?.required_cert_valid_until,
+    tender?.gem_bid_number
   );
 
   const caDoc = vaultDocs.find((d) => d.doc_type === "ca_turnover");
@@ -502,7 +502,7 @@ export default function MasterVaultView({
       return;
     }
     const ok = await openStoredFile(doc.file_id);
-    if (!ok) showToast("That file is not available locally. Upload it again or seed from Supabase Storage.");
+    if (!ok) showToast("That file is not available locally. Upload it again from your device.");
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -511,8 +511,8 @@ export default function MasterVaultView({
     doc,
     evalResult: evaluateVaultDoc(
       doc,
-      report.required_cert_valid_until,
-      tender.gem_bid_number
+      report?.required_cert_valid_until,
+      tender?.gem_bid_number
     ),
     usedFor: getVaultDocUsedFor(doc.doc_type),
   }));
@@ -658,26 +658,28 @@ export default function MasterVaultView({
           </p>
         </div>
 
-        {/* Explicit Bid Context Pill (Not a Misleading Entity Switcher) */}
-        <div className="flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-1.5 text-xs text-[#2C2E2B] tabular-nums-ui">
-          <span>
-            {tr(lang, "applies_to_bid")}:{" "}
-            <strong className="font-semibold text-[#111312]">
-              {tender.gem_bid_number}
-            </strong>{" "}
-            · {tr(lang, "cutoff_label")}{" "}
-            <span className="whitespace-nowrap font-semibold">
-              {formatDisplayDate(report.required_cert_valid_until)}
+        {/* Explicit Bid Context Pill (only when a bid has been audited) */}
+        {tender && report && (
+          <div className="flex items-center gap-2 rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-3.5 py-1.5 text-xs text-[#2C2E2B] tabular-nums-ui">
+            <span>
+              {tr(lang, "applies_to_bid")}:{" "}
+              <strong className="font-semibold text-[#111312]">
+                {tender.gem_bid_number}
+              </strong>{" "}
+              · {tr(lang, "cutoff_label")}{" "}
+              <span className="whitespace-nowrap font-semibold">
+                {formatDisplayDate(report.required_cert_valid_until)}
+              </span>
             </span>
-          </span>
-          <button
-            type="button"
-            onClick={onGoToAudit}
-            className="font-semibold text-[#1B4332] hover:underline whitespace-nowrap"
-          >
-            {tr(lang, "switch_btn")}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onGoToAudit}
+              className="font-semibold text-[#1B4332] hover:underline whitespace-nowrap"
+            >
+              {tr(lang, "switch_btn")}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Vault Recalculation Toast */}
@@ -1133,9 +1135,13 @@ export default function MasterVaultView({
           {blockerDocs.length > 0 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B93829]">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              {blockerDocs.length === 1
-                ? `${blockerDocs[0].doc.title}: ${blockerDocs[0].evalResult.label.toLowerCase()} for ${tender.gem_bid_number}`
-                : `${blockerDocs.length} documents block ${tender.gem_bid_number}`}
+              {tender
+                ? blockerDocs.length === 1
+                  ? `${blockerDocs[0].doc.title}: ${blockerDocs[0].evalResult.label.toLowerCase()} for ${tender.gem_bid_number}`
+                  : `${blockerDocs.length} documents block ${tender.gem_bid_number}`
+                : blockerDocs.length === 1
+                ? `${blockerDocs[0].doc.title}: ${blockerDocs[0].evalResult.label.toLowerCase()}`
+                : `${blockerDocs.length} expired documents`}
             </span>
           )}
         </div>
