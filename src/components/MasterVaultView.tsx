@@ -426,7 +426,7 @@ export default function MasterVaultView({
 
       showToast(
         uploaded
-          ? `Uploaded ${u.fileName} to Supabase Storage (${uploaded.storage_bucket}) & saved to database.`
+          ? `Uploaded and saved ${u.fileName} to your Vault.`
           : `Saved ${DOC_TYPE_LABELS[u.docType]} to Vault${profileChanged ? " and updated your profile" : ""}.`
       );
       setPendingUpload(null);
@@ -1429,7 +1429,7 @@ export default function MasterVaultView({
             {vaultLoading ? (
               <div className="flex items-center justify-center gap-2 text-xs text-[#5A574F]">
                 <Loader2 className="h-4 w-4 animate-spin text-[#1B4332]" />
-                Loading Master Vault documents from Supabase database…
+                Loading Master Vault documents…
               </div>
             ) : vaultDocs.length === 0 ? (
               <>
@@ -1438,10 +1438,10 @@ export default function MasterVaultView({
                 </div>
                 <div className="space-y-1">
                   <h3 className="font-display text-lg font-semibold text-[#111312]">
-                    No documents in database yet
+                    No documents in your Vault yet
                   </h3>
                   <p className="mx-auto max-w-md text-xs text-[#5A574F]">
-                    Master Vault displays only certificates stored in Supabase (`gem_ready.vault_documents` + `gem-vault` Storage bucket). Upload a license image or PDF above, or load the 6 generated sample PDFs into your database.
+                    Upload your company certificates (PDF or photo) above, or load our 6 sample documents to get started.
                   </p>
                 </div>
                 {onSeedSampleVault && syncMode === "database" && (
@@ -1452,7 +1452,7 @@ export default function MasterVaultView({
                       setSeedingSamples(true);
                       try {
                         await onSeedSampleVault();
-                        showToast("Loaded 6 sample PDFs from Supabase Storage (`gem-vault`) into database.");
+                        showToast("Loaded 6 sample documents into your Vault.");
                       } finally {
                         setSeedingSamples(false);
                       }
@@ -1462,12 +1462,12 @@ export default function MasterVaultView({
                     {seedingSamples ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Loading from Supabase Storage…
+                        Loading sample documents…
                       </>
                     ) : (
                       <>
                         <Database className="h-3.5 w-3.5" />
-                        Load 6 Sample PDFs from Storage Bucket into DB
+                        Load 6 Sample Documents
                       </>
                     )}
                   </button>

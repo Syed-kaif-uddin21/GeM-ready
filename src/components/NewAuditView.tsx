@@ -252,7 +252,7 @@ export default function NewAuditView({
 
               <div className="space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[#5A574F]">
-                  Or try a demo sample (made up for this prototype)
+                  Or try a sample GeM bid
                 </div>
                 <div className="space-y-2">
                   {SAMPLE_TENDERS.map((t) => (
@@ -329,7 +329,7 @@ export default function NewAuditView({
                 </div>
               )}
               <p className="text-[11px] leading-relaxed text-[#5A574F]">
-                Pattern matching, not AI: every value it shows is tied to a sentence on a page. Scanned PDFs have no text to read, so you would type the values in.
+                Every extracted value is tied to its exact source page and quote. Scanned PDFs have no selectable text, so you can enter the values directly.
               </p>
             </div>
           </div>

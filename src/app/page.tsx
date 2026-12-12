@@ -8,7 +8,6 @@ import {
   ClipboardCheck,
   PackageCheck,
   Plus,
-  HelpCircle,
   AlertTriangle,
   CheckCircle2,
   AlertCircle,
@@ -74,7 +73,6 @@ import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
 import NewAuditView from "@/components/NewAuditView";
-import ArchitectureModal from "@/components/ArchitectureModal";
 
 type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
@@ -327,7 +325,6 @@ export default function GemReadyPage() {
     router,
   ]);
 
-  const [archModalOpen, setArchModalOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement | null>(null);
@@ -523,18 +520,6 @@ export default function GemReadyPage() {
     }
   };
 
-  const handleResetLocks = () => {
-    setUnlockedTenderIds({});
-    setProUnlocked(false);
-    setGeneratedTenderIds({});
-    setPdfDrawerOpen(false);
-    try {
-      window.localStorage.removeItem("gem-ready:unlocks:v1");
-    } catch {
-      // Ignore storage errors
-    }
-  };
-
   const openPdfDrawer = () => {
     if (!pdfDrawerOpen && typeof document !== "undefined") {
       lastFocusRef.current = document.activeElement as HTMLElement | null;
@@ -633,7 +618,15 @@ export default function GemReadyPage() {
     setVaultDocs([]);
     setUploadedTenders([]);
     setGeneratedTenderIds({});
-    handleResetLocks();
+    setUnlockedTenderIds({});
+    setProUnlocked(false);
+    setGeneratedTenderIds({});
+    setPdfDrawerOpen(false);
+    try {
+      window.localStorage.removeItem("gem-ready:unlocks:v1");
+    } catch {
+      // Ignore storage errors
+    }
     setActivePdf(null);
     handleSelectTender(SAMPLE_TENDERS[0].id);
     setAccountOpen(false);
@@ -827,16 +820,6 @@ export default function GemReadyPage() {
             })}
           </nav>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setArchModalOpen(true)}
-          aria-label="System Info"
-          title="System Architecture & Info"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 text-[#B8B2A6] hover:bg-white/10 hover:text-[#FAF7F0] transition"
-        >
-          <HelpCircle className="h-4 w-4" />
-        </button>
       </aside>
 
       {/* Consolidated Global Header: Wordmark + Active Bid Selector | Language + Bell + Account */}
@@ -883,14 +866,6 @@ export default function GemReadyPage() {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setArchModalOpen(true)}
-                aria-label="System Info"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] text-[#5A574F]"
-              >
-                <HelpCircle className="h-4 w-4" />
-              </button>
             </div>
           </div>
 
@@ -1065,10 +1040,10 @@ export default function GemReadyPage() {
                   <div className="border-t border-[#EFE8DC] pt-2 space-y-1.5 text-[11px] text-[#5A574F]">
                     <div className="flex items-center gap-1.5 font-semibold text-[#111312]">
                       <Database className="h-3.5 w-3.5 text-[#1B4332]" />
-                      {syncMode === "database" ? "Saved to the app's database" : "Saved in this browser only"}
+                      {syncMode === "database" ? "Synced & encrypted" : "Saved on this device"}
                     </div>
                     <div>
-                      Workspace <span className="tabular-nums-ui">{hydrated ? workspaceId().slice(0, 8) : ""}</span> · {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} read
+                      {uploadedTenders.length} bid{uploadedTenders.length === 1 ? "" : "s"} audited
                     </div>
                     {syncMode === "database" && (
                       <div>
@@ -1103,31 +1078,11 @@ export default function GemReadyPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setArchModalOpen(true);
-                        setAccountOpen(false);
-                      }}
-                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
-                    >
-                      How it works
-                    </button>
-                    <button
-                      type="button"
                       onClick={handleResetDemo}
                       className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Reset workspace data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleResetLocks();
-                        setAccountOpen(false);
-                      }}
-                      className="rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-[#B93829] hover:bg-[#FDF2F2] transition"
-                    >
-                      Reset Demo Locks
                     </button>
                     <button
                       type="button"
@@ -1413,11 +1368,6 @@ export default function GemReadyPage() {
           </div>
         </div>
       )}
-
-      <ArchitectureModal
-        isOpen={archModalOpen}
-        onClose={() => setArchModalOpen(false)}
-      />
     </div>
   );
 }

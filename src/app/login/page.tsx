@@ -225,8 +225,8 @@ function LoginForm() {
         <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-xs text-[#D4CBB9] flex items-start gap-2.5">
           <Lock className="h-4 w-4 text-[#95D5B2] shrink-0 mt-0.5" />
           <span>
-            Strict tenant isolation: every bid, Vault scan, and payment record is scoped to your
-            company via Supabase Auth JWTs and Postgres Row Level Security.
+            Private to your company. Your PAN, GST, Udyam, and bid documents are encrypted and
+            strictly isolated—never shared with other bidders.
           </span>
         </div>
       </aside>

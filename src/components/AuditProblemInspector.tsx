@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Check, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import {
   AuditCheckResult,
   AuditFixAction,
@@ -39,7 +39,7 @@ interface AuditProblemInspectorProps {
  * Clean inline interior rendered inside an expanded accordion check card:
  * 1-line guidance, 2-row human comparison (with mismatch contrast chips),
  * verbatim PDF excerpt, ATC conflict/banned-list flags & representation draft,
- * collapsed-by-default rule logic drawer, and single primary CTA.
+ * and single primary CTA.
  */
 export default function AuditProblemInspector({
   check,
@@ -49,12 +49,10 @@ export default function AuditProblemInspector({
   tender,
   company,
 }: AuditProblemInspectorProps) {
-  const [logicOpen, setLogicOpen] = useState(false);
   const [draftOpen, setDraftOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setLogicOpen(false);
     setDraftOpen(false);
     setCopied(false);
   }, [check.rule_id, tender?.id]);
@@ -292,24 +290,9 @@ export default function AuditProblemInspector({
         </div>
       )}
 
-      {/* Balanced Card Footer: View rule logic (left) + Single Primary Action (right) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          disabled={!isUnlocked}
-          aria-expanded={logicOpen}
-          onClick={() => setLogicOpen((v) => !v)}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5A574F] hover:text-[#111312] transition"
-        >
-          <span>View rule logic</span>
-          {logicOpen ? (
-            <ChevronUp className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" />
-          )}
-        </button>
-
-        {check.status !== "PASS" && check.fix_action && resolveLabel && (
+      {/* Single Primary Action Footer */}
+      {check.status !== "PASS" && check.fix_action && resolveLabel && (
+        <div className="flex justify-end pt-1">
           <button
             type="button"
             disabled={!isUnlocked}
@@ -323,22 +306,6 @@ export default function AuditProblemInspector({
             {resolveLabel}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
-        )}
-      </div>
-
-      {/* Collapsible Deterministic Verification Drawer (collapsed by default) */}
-      {logicOpen && (
-        <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] px-3 py-2 text-[11px] tabular-nums-ui space-y-1 text-[#2C2E2B]">
-          <div>
-            <span className="font-semibold text-[#5A574F]">Deterministic rule: </span>
-            <code className="font-mono text-[10.5px] text-[#111312]">
-              {check.deterministic_formula}
-            </code>
-          </div>
-          <div>
-            <span className="font-semibold text-[#5A574F]">Evaluated fields: </span>
-            <span className="text-[#1B4332]">{check.evaluated_values}</span>
-          </div>
         </div>
       )}
     </div>
