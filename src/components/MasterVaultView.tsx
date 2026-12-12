@@ -372,7 +372,8 @@ export default function MasterVaultView({
       const fileId = newFileId(u.docType);
       await putFile(fileId, { name: u.fileName, mime: u.mime, bytes: u.bytes });
       const blob = new Blob([new Uint8Array(u.bytes)], { type: u.mime });
-      const uploaded = await uploadVaultFileToStorage(blob, u.fileName, u.docType);
+      // Only the signed-in app has cloud storage; the browser-only modes keep the file here.
+      const uploaded = syncMode === "database" ? await uploadVaultFileToStorage(blob, u.fileName, u.docType) : null;
       const existing = vaultDocs.find((d) => d.doc_type === u.docType);
       const nic = u.nicCodes.match(/\d{4}/g) ?? [];
       const turnover = parseFloat(u.turnoverLakhs);
@@ -1028,7 +1029,9 @@ export default function MasterVaultView({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-[#5A574F]">
-                Uploaded to Supabase Storage bucket (`gem-vault`) and extracted fields saved to database.
+                {syncMode === "database"
+                  ? "Saving uploads the file to Supabase Storage (`gem-vault`) and the fields to the database."
+                  : "Saving keeps the file and these fields in this browser only."}
               </span>
               <div className="flex gap-2">
                 <button
@@ -1079,7 +1082,7 @@ export default function MasterVaultView({
                 <p className="text-xs text-[#5A574F]">
                   PDFs and certificate/license photos (PNG, JPG, WEBP) are read
                   with built-in OCR to extract type, dates, PAN, GSTIN, Udyam,
-                  UDIN, NIC codes, and amounts, then stored in Supabase Storage.
+                  UDIN, NIC codes, and amounts, then {syncMode === "database" ? "stored in Supabase Storage" : "kept in this browser"}.
                 </p>
               </div>
             </button>

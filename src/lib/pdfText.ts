@@ -3,6 +3,8 @@
  * Runs in the browser with pdfjs-dist; tests pass in the Node build of pdfjs instead.
  */
 
+import "./mapUpsert.ts";
+
 // Minimal shape of the pdfjs objects used here (keeps this file free of runtime imports).
 interface TextItemLike {
   str?: string;
@@ -51,7 +53,7 @@ export async function readPdfPages(
   onProgress?: (done: number, total: number) => void
 ): Promise<string[]> {
   const pdfjsLib = await import("pdfjs-dist");
-  pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.compat.mjs";
   const task = pdfjsLib.getDocument({ data: bytes.slice() });
   try {
     const doc = await task.promise;

@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/mapUpsert";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
@@ -118,7 +119,7 @@ export default function PdfViewerPane({
       if (!customPdfBytes && !pdfUrl) return;
       try {
         const pdfjsLib = await import("pdfjs-dist");
-        pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.compat.mjs";
 
         const source = customPdfBytes
           ? { data: customPdfBytes.slice() }

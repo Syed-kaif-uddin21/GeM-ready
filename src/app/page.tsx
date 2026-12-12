@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PREVIEW_MODE } from "@/lib/previewMode";
+import { withDemoFiles } from "@/lib/demoFiles";
 import {
   INITIAL_COMPANY,
   INITIAL_VAULT_DOCS,
@@ -166,11 +167,11 @@ export default function GemReadyPage() {
   }, [unlockedTenderIds, proUnlocked, unlocksLoaded]);
 
   const [lang, setLang] = useState<Language>("en");
-  // Simple seller view by default; the detailed workspace stays one click away.
-  const [viewMode, setViewMode] = useState<"simple" | "detailed">("simple");
+  // The detailed workspace by default; the simple seller view stays one click away.
+  const [viewMode, setViewMode] = useState<"simple" | "detailed">("detailed");
   useEffect(() => {
     try {
-      if (window.localStorage.getItem("gem-ready:view:v1") === "detailed") setViewMode("detailed");
+      if (window.localStorage.getItem("gem-ready:view:v1") === "simple") setViewMode("simple");
     } catch {
       // Ignore storage access errors
     }
@@ -234,13 +235,26 @@ export default function GemReadyPage() {
         setAuthUser({ id: "preview", email: "preview@localhost", fullName: "Preview", emailConfirmed: true });
         setMemberships([preview]);
         setActiveMembership(preview);
+        // Give each made-up demo record its made-up sample file, so a packet built here has real pages.
+        const attachDemoFiles = (docs: VaultDocument[]) => {
+          if (!docs.some((d) => !d.file_id)) return;
+          void withDemoFiles(docs).then((withFiles) => {
+            if (!cancelled) setVaultDocs(withFiles);
+          });
+        };
         const saved = loadState();
         if (saved?.company?.legal_name) {
           applySaved(saved, SAMPLE_TENDERS);
-          if (!saved.vaultDocs?.length) setVaultDocs(INITIAL_VAULT_DOCS);
+          if (!saved.vaultDocs?.length) {
+            setVaultDocs(INITIAL_VAULT_DOCS);
+            attachDemoFiles(INITIAL_VAULT_DOCS);
+          } else {
+            attachDemoFiles(saved.vaultDocs);
+          }
         } else {
           setCompany(INITIAL_COMPANY);
           setVaultDocs(INITIAL_VAULT_DOCS);
+          attachDemoFiles(INITIAL_VAULT_DOCS);
         }
         setSyncMode("browser");
         skipInitialSaveRef.current = true;
