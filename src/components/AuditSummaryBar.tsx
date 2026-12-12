@@ -304,16 +304,16 @@ export default function AuditSummaryBar({
   const passPct = (report.pass_count / totalChecks) * 100;
 
   return (
-    <div className="sticky top-0 z-30 lg:static mb-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-4 rounded-2xl border border-[#E2DACB] bg-[#FDFBF7]/95 backdrop-blur-xs px-3.5 sm:px-4 py-2.5 shadow-2xs shrink-0">
+    <div className="sticky top-0 z-30 lg:static mb-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 rounded-2xl border border-[#E2DACB] bg-[#FDFBF7]/95 backdrop-blur-xs px-3 sm:px-4 py-2 sm:py-2.5 shadow-2xs shrink-0">
       {/* Left: Verdict Pill + Plain Counts */}
-      <div className="flex items-center gap-2 min-w-0 tabular-nums-ui">
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-initial tabular-nums-ui">
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide shrink-0 ${verdictMeta.badgeCls}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-wide shrink-0 ${verdictMeta.badgeCls}`}
         >
           <span className={`h-2 w-2 rounded-full ${verdictMeta.dot}`} />
           {verdictMeta.badge}
         </span>
-        <span className="text-xs font-semibold text-[#111312] truncate">
+        <span className="text-[11px] sm:text-xs font-semibold text-[#111312] truncate">
           {countParts.join(" · ")}
         </span>
       </div>
@@ -363,7 +363,7 @@ export default function AuditSummaryBar({
             ? "Close Source PDF drawer"
             : "Open full-height Source PDF viewer"
         }
-        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs tabular-nums-ui font-semibold transition shrink-0 ${
+        className={`inline-flex min-h-[32px] sm:min-h-[34px] items-center gap-1.5 rounded-full border px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[11px] sm:text-xs tabular-nums-ui font-semibold transition shrink-0 ${
           !isUnlocked
             ? "border-[#E2DACB] bg-[#FAF7F0] text-[#8C877C] cursor-not-allowed"
             : pdfDrawerOpen

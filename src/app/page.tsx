@@ -356,16 +356,26 @@ export default function GemReadyPage() {
   const [dismissedNotifIds, setDismissedNotifIds] = useState<Record<string, boolean>>({});
   const notifRef = useRef<HTMLDivElement | null>(null);
   const accountRef = useRef<HTMLDivElement | null>(null);
+  const mobileClusterRef = useRef<HTMLDivElement | null>(null);
+  const mobileNotifSheetRef = useRef<HTMLDivElement | null>(null);
+  const mobileAccountSheetRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!notifOpen && !accountOpen) return;
     const onOutside = (e: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (mobileClusterRef.current?.contains(target)) return;
+      if (
+        notifRef.current &&
+        !notifRef.current.contains(target) &&
+        !mobileNotifSheetRef.current?.contains(target)
+      ) {
         setNotifOpen(false);
       }
       if (
         accountRef.current &&
-        !accountRef.current.contains(e.target as Node)
+        !accountRef.current.contains(target) &&
+        !mobileAccountSheetRef.current?.contains(target)
       ) {
         setAccountOpen(false);
       }
@@ -857,14 +867,14 @@ export default function GemReadyPage() {
 
       {/* Consolidated Global Header: Wordmark + Active Bid Selector | Language + Bell + Account */}
       <header className="relative z-40 border-b border-[#E2DACB] bg-[#FAF7F0] lg:pl-[92px]">
-        <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5">
+        <div className="mx-auto flex max-w-[1520px] flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-2.5 px-3.5 sm:px-6 py-2 sm:py-2.5">
           {/* Left: Wordmark + Consolidated Bid Selector */}
-          <div className="flex items-center justify-between w-full sm:w-auto gap-3 min-w-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
-                <ShieldCheck className="h-4 w-4" />
+          <div className="flex items-center justify-between w-full sm:w-auto gap-2 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg sm:rounded-xl bg-[#1B4332] text-[#FAF7F0] shrink-0 lg:hidden">
+                <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
-              <span className="font-display text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
+              <span className="font-display text-[17px] sm:text-xl font-bold tracking-tight text-[#111312] whitespace-nowrap">
                 GeM-Ready
               </span>
               <div className="hidden sm:block min-w-0">
@@ -879,28 +889,21 @@ export default function GemReadyPage() {
               </div>
             </div>
 
-            {/* Mobile Language + Notifications + Settings Cluster */}
-            <div className="flex items-center gap-1.5 sm:hidden">
-              <div
-                className="sand-neo-well inline-flex items-center rounded-full p-0.5"
-                role="group"
-                aria-label="Language toggle"
+            {/* Mobile Compact Controls: Single-Chip Language Cycle + Bell + Account */}
+            <div ref={mobileClusterRef} className="flex items-center gap-1.5 sm:hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const order: Language[] = ["en", "kn", "hi"];
+                  const next = order[(order.indexOf(lang) + 1) % order.length];
+                  setLang(next);
+                }}
+                aria-label="Switch language"
+                title="Tap to switch language (EN / ಕನ್ನಡ / हिंदी)"
+                className="inline-flex h-8 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] px-2.5 text-[11px] font-semibold text-[#111312] hover:border-[#1B4332]/50 transition"
               >
-                {LANG_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    onClick={() => setLang(opt.code)}
-                    className={`rounded-full px-2 py-1 text-[11px] font-semibold transition ${
-                      lang === opt.code
-                        ? "sand-neo-pill-active"
-                        : "text-[#5A574F]"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+                {LANG_OPTIONS.find((o) => o.code === lang)?.label ?? "EN"}
+              </button>
 
               <button
                 type="button"
@@ -908,12 +911,15 @@ export default function GemReadyPage() {
                   setNotifOpen((o) => !o);
                   setAccountOpen(false);
                 }}
+                aria-expanded={notifOpen}
                 aria-label={`Notifications (${notifications.length})`}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D7CEBC] bg-[#FDFBF7] text-[#2C2E2B]"
               >
                 <Bell className="h-3.5 w-3.5" />
                 {urgentNotificationCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#B93829]" />
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#B93829] px-1 text-[9px] font-bold text-white tabular-nums-ui">
+                    {urgentNotificationCount}
+                  </span>
                 )}
               </button>
 
@@ -923,6 +929,7 @@ export default function GemReadyPage() {
                   setAccountOpen((o) => !o);
                   setNotifOpen(false);
                 }}
+                aria-expanded={accountOpen}
                 aria-label="Account menu"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#1B4332] text-[10px] font-bold text-[#FAF7F0]"
               >
@@ -936,17 +943,19 @@ export default function GemReadyPage() {
             </div>
           </div>
 
-          {/* Mobile Bid Selector Row */}
-          <div className="w-full sm:hidden">
-            <BidSelectorPill
-              tender={activeTender}
-              tenderOptions={tenderOptions}
-              onSelectTender={handleSelectTender}
-              onNewBid={() => switchTab("intake")}
-              report={auditReport}
-              lang={lang}
-            />
-          </div>
+          {/* Mobile Bid Selector Row (shown cleanly only on Audit/Packet when a bid is active) */}
+          {activeTender && (activeTab === "audit" || activeTab === "packet") && (
+            <div className="w-full sm:hidden pt-0.5">
+              <BidSelectorPill
+                tender={activeTender}
+                tenderOptions={tenderOptions}
+                onSelectTender={handleSelectTender}
+                onNewBid={() => switchTab("intake")}
+                report={auditReport}
+                lang={lang}
+              />
+            </div>
+          )}
 
           {/* Right Utilities: Language Switcher + Notifications + Account */}
           <div className="hidden sm:flex items-center gap-2 shrink-0">
@@ -1243,6 +1252,275 @@ export default function GemReadyPage() {
           </div>
         </div>
       </header>
+
+      {/* Mobile Notifications & Account Sheets (< sm, outside hidden desktop container) */}
+      {(notifOpen || accountOpen) && (
+        <div
+          className="fixed inset-0 z-40 bg-[#111312]/30 backdrop-blur-[1px] sm:hidden"
+          onClick={() => {
+            setNotifOpen(false);
+            setAccountOpen(false);
+          }}
+        />
+      )}
+
+      {notifOpen && (
+        <div
+          ref={mobileNotifSheetRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile Notifications"
+          className="sm:hidden fixed inset-x-3 top-[58px] z-50 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] shadow-2xl overflow-hidden"
+        >
+          <div className="flex items-start justify-between gap-2 border-b border-[#EFE8DC] px-4 py-3">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#111312]">
+                <span>{tr(lang, "notifications")}</span>
+                {notifications.length > 0 && (
+                  <span className="rounded-full bg-[#EFE8DC] px-2 py-0.5 text-[10px] font-bold text-[#111312] tabular-nums-ui">
+                    {notifications.length}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#5A574F]">
+                {tr(lang, "compliance_alerts_sub")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotifOpen(false)}
+              className="text-[#5A574F] hover:text-[#111312] p-1"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="max-h-[68vh] overflow-y-auto p-3 space-y-2 custom-scrollbar">
+            {notifications.length === 0 ? (
+              <div className="py-6 px-3 text-center space-y-2">
+                <CheckCircle2 className="h-6 w-6 text-[#1B4332] mx-auto" />
+                <p className="text-xs font-medium text-[#111312]">
+                  {tr(lang, "all_vault_valid_msg")}
+                </p>
+                {Object.keys(dismissedNotifIds).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDismissedNotifIds({})}
+                    className="text-[11px] font-semibold text-[#1B4332] hover:underline"
+                  >
+                    Show dismissed notifications
+                  </button>
+                )}
+              </div>
+            ) : (
+              notifications.map((n) => {
+                const dotCls =
+                  n.severity === "critical"
+                    ? "bg-[#B93829]"
+                    : n.severity === "warning"
+                    ? "bg-[#D97706]"
+                    : "bg-[#1B4332]";
+                const tagCls =
+                  n.severity === "critical"
+                    ? "border-[#F2CACA] bg-[#FDF2F2] text-[#B93829]"
+                    : n.severity === "warning"
+                    ? "border-[#F0D19B] bg-[#FEF6E7] text-[#B45309]"
+                    : "border-[#B7DFC7] bg-[#EBF5EF] text-[#1B4332]";
+
+                return (
+                  <div
+                    key={n.id}
+                    className="flex items-start gap-2 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] p-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleNotificationClick(n)}
+                      className="flex flex-1 items-start gap-2.5 text-left min-w-0"
+                    >
+                      <span className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${dotCls}`} />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`inline-flex rounded-full border px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wide ${tagCls}`}
+                          >
+                            {n.tag}
+                          </span>
+                          <span className="text-xs font-semibold text-[#111312] leading-snug">
+                            {n.title}
+                          </span>
+                        </div>
+                        <div className="text-[11px] leading-snug text-[#5A574F]">
+                          {n.detail}
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDismissedNotifIds((prev) => ({
+                          ...prev,
+                          [n.id]: true,
+                        }))
+                      }
+                      aria-label={`Dismiss ${n.title}`}
+                      className="text-[#5A574F] hover:text-[#111312] p-1 shrink-0"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {accountOpen && (
+        <div
+          ref={mobileAccountSheetRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile Account Menu"
+          className="sm:hidden fixed inset-x-3 top-[58px] z-50 rounded-2xl border border-[#D7CEBC] bg-[#FDFBF7] p-4 shadow-2xl max-h-[78vh] overflow-y-auto space-y-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFE8DC] text-[#1B4332] shrink-0">
+                <Building2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#111312] truncate">
+                  {company.legal_name}
+                </div>
+                <div className="text-[11px] text-[#5A574F] tabular-nums-ui truncate">
+                  {authUser?.email ?? ""}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center rounded-full bg-[#EBF5EF] px-2 py-0.5 text-[10px] font-semibold text-[#1B4332]">
+                    PAN {company.pan}
+                  </span>
+                  <span className="inline-flex items-center rounded-full border border-[#E2DACB] bg-[#FAF7F0] px-2 py-0.5 text-[10px] font-semibold text-[#5A574F]">
+                    {proUnlocked
+                      ? "Pro Workspace"
+                      : company.seller_type === "manufacturer"
+                      ? "OEM · MSE"
+                      : "Trader / Reseller"}
+                  </span>
+                </div>
+                {company.signatory_name && (
+                  <div className="mt-1.5 flex items-center gap-1 text-[11px] text-[#5A574F] truncate">
+                    <UserCheck className="h-3 w-3 text-[#1B4332] shrink-0" />
+                    <span className="truncate">
+                      {company.signatory_name}
+                      {company.signatory_designation
+                        ? ` · ${company.signatory_designation}`
+                        : ""}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAccountOpen(false)}
+              aria-label="Close account menu"
+              className="text-[#5A574F] hover:text-[#111312] p-1 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Full Language Switcher inside Mobile Profile Card */}
+          <div className="border-t border-[#EFE8DC] pt-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[#5A574F]">Language</span>
+            <div className="sand-neo-well inline-flex items-center rounded-full p-0.5">
+              {LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLang(opt.code)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    lang === opt.code ? "sand-neo-pill-active" : "text-[#5A574F]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {memberships.length > 1 && (
+            <div className="border-t border-[#EFE8DC] pt-2 space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5A574F]">
+                Switch Company
+              </div>
+              {memberships.map((m) => (
+                <button
+                  key={m.companyId}
+                  type="button"
+                  onClick={() => void handleSwitchCompany(m.companyId)}
+                  className={`w-full rounded-xl px-2.5 py-2 text-left text-xs transition flex items-center justify-between ${
+                    m.companyId === activeMembership?.companyId
+                      ? "bg-[#EBF5EF] font-semibold text-[#1B4332]"
+                      : "hover:bg-[#EFE8DC] text-[#111312]"
+                  }`}
+                >
+                  <span className="truncate">{m.companyName}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="border-t border-[#EFE8DC] pt-2 flex flex-col gap-0.5">
+            <button
+              type="button"
+              onClick={() => openSettings("company")}
+              className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+            >
+              <Settings className="h-3.5 w-3.5 text-[#5A574F]" />
+              {tr(lang, "company_signatory_settings")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                switchTab("vault");
+                setAccountOpen(false);
+              }}
+              className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+            >
+              <FolderLock className="h-3.5 w-3.5 text-[#5A574F]" />
+              {tr(lang, "manage_entity_vault")}
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettings("billing")}
+              className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+            >
+              <CreditCard className="h-3.5 w-3.5 text-[#5A574F]" />
+              {tr(lang, "plans_and_history")}
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettings("data")}
+              className="inline-flex items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-xs font-medium text-[#111312] hover:bg-[#EFE8DC] transition"
+            >
+              <FileCheck2 className="h-3.5 w-3.5 text-[#5A574F]" />
+              {tr(lang, "export_gem_guide")}
+            </button>
+          </div>
+
+          <div className="border-t border-[#EFE8DC] pt-2">
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-xs font-semibold text-[#5A574F] hover:bg-[#EFE8DC] hover:text-[#111312] transition"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {tr(lang, "sign_out")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <main
