@@ -110,6 +110,11 @@ test("proof asked for each year is never passed on one work order (Trijal, Patna
   assert.equal(req(fy, "execution certificates").status, "VERIFY");
   // without a per-year ask, a matching work order still passes
   assert.equal(req(audit({ pages: ["Bidder shall upload previous purchase orders."] }), "previous purchase orders").status, "PASS");
+  // the same holds when the clause is read as an experience certificate
+  const cert = req(audit({ pages: ["Experience certificate for each of the last three years must be uploaded."] }), "each of the last three years");
+  assert.equal(cert.rule, "docs_experience");
+  assert.equal(cert.status, "VERIFY");
+  assert.equal(req(audit({ pages: ["Experience certificate from a government buyer must be uploaded."] }), "government buyer").status, "COVERED");
 });
 
 test("an ATC turnover that contradicts the bid details", () => {

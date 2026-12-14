@@ -766,7 +766,7 @@ export function runDeterministicAudit(
       ? `${tender.packet_sequence.length} sections ordered and packet ready`
       : `${tender.packet_sequence.length} sections awaiting Packet Builder merge`,
     deterministic_formula:
-      "packet.order == tender.packet_sequence AND packet.size_mb <= 10.0",
+      "packet.order == tender.packet_sequence (size: shown in Packet Builder)",
     evaluated_values: declarationsGenerated
       ? `${tender.packet_sequence.length} Sections Ordered`
       : `${tender.packet_sequence.length} Sections Pending Assembly`,

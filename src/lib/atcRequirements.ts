@@ -455,6 +455,19 @@ function vaultMatches(x: Ctx, p: Record<string, unknown>): VaultDocument[] {
 /** A clause that wants proof year by year: "in each year", "each of the last three financial years", "year-wise". */
 const PER_YEAR_RE = /\b(?:each|every)\s+(?:of\s+the\s+)?(?:(?:last|preceding|previous|past)\s+\w+\s+)?(?:financial\s+)?years?\b|\byear[\s-]?wise\b/i;
 
+/** The other experience patterns: a per-year clause they would pass or cover goes to the seller instead. */
+const PER_YEAR_RULES = new Set(["docs_experience", "past_orders_govt"]);
+function perYear(req: AtcRequirement, out: Outcome): Outcome {
+  if (!req.rule || !PER_YEAR_RULES.has(req.rule) || !PER_YEAR_RE.test(req.quote)) return out;
+  if (out.status !== "PASS" && out.status !== "COVERED") return out;
+  return {
+    ...out,
+    status: "VERIFY",
+    formula: "the clause asks for proof for each year; the years need your check",
+    detail: `${out.detail} This clause asks for proof for each year: check you upload one for every year it names.`.trim(),
+  };
+}
+
 function evaluate(req: AtcRequirement, x: Ctx): Outcome {
   const { tender: t, company: co } = x;
   const p = req.params;
@@ -723,7 +736,7 @@ export function evaluateAtcRequirements(
   const confirmed = new Set(tender.atc_confirmed ?? []);
   const outcomes = new Map<string, Outcome>();
   for (const req of spec.requirements) {
-    const out = evaluate(req, x);
+    const out = perYear(req, evaluate(req, x));
     if (confirmed.has(req.id)) {
       if (out.status === "CONFIRM") out.status = "CONFIRMED";
       else if (out.status === "VERIFY") {
