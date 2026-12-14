@@ -772,13 +772,13 @@ export function runDeterministicAudit(
       : `${tender.packet_sequence.length} Sections Pending Assembly`,
     fix_action: declarationsGenerated ? undefined : "open_packet_builder",
     explanation_en: declarationsGenerated
-      ? `Merged PDF follows the ${tender.packet_sequence.length}-part sequence on Page ${tender.clauses.packet_order.source_page} and is under the 10 MB limit.`
+      ? `Merged PDF follows the ${tender.packet_sequence.length}-part sequence on Page ${tender.clauses.packet_order.source_page}. Packet Builder shows its size: GeM allows ${tender.max_packet_mb ?? 10} MB.`
       : `Documents must be merged in the ${tender.packet_sequence.length}-part sequence specified on Page ${tender.clauses.packet_order.source_page}. Assemble the packet in Packet Builder.`,
     explanation_kn: declarationsGenerated
-      ? `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಂತೆ PDF ಪ್ಯಾಕೆಟ್ ಸಿದ್ಧವಾಗಿದೆ ಮತ್ತು 10 MB ಮಿತಿಯೊಳಗಿದೆ.`
+      ? `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಂತೆ PDF ಪ್ಯಾಕೆಟ್ ಸಿದ್ಧವಾಗಿದೆ. ಅದರ ಗಾತ್ರವನ್ನು Packet Builder ನಲ್ಲಿ ನೋಡಿ.`
       : `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಲ್ಲಿ ದಾಖಲೆಗಳನ್ನು ಜೋಡಿಸಬೇಕಾಗಿದೆ. Packet Builder ನಲ್ಲಿ ಸಿದ್ಧಪಡಿಸಿ.`,
     explanation_hi: declarationsGenerated
-      ? `मर्ज की गई PDF पेज ${tender.clauses.packet_order.source_page} पर दिए ${tender.packet_sequence.length}-भाग के क्रम में है और 10 MB सीमा के भीतर है।`
+      ? `मर्ज की गई PDF पेज ${tender.clauses.packet_order.source_page} पर दिए ${tender.packet_sequence.length}-भाग के क्रम में है। उसका आकार Packet Builder में देखें।`
       : `दस्तावेज़ों को पेज ${tender.clauses.packet_order.source_page} के ${tender.packet_sequence.length}-भाग के क्रम में मर्ज करना आवश्यक है। Packet Builder में पैकेट तैयार करें।`,
     ...(unknown.has("packet_sequence") || tender.packet_order_source === "standard"
       ? {

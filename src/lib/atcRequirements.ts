@@ -452,6 +452,9 @@ function vaultMatches(x: Ctx, p: Record<string, unknown>): VaultDocument[] {
   });
 }
 
+/** A clause that wants proof year by year: "in each year", "each of the last three financial years", "year-wise". */
+const PER_YEAR_RE = /\b(?:each|every)\s+(?:of\s+the\s+)?(?:(?:last|preceding|previous|past)\s+\w+\s+)?(?:financial\s+)?years?\b|\byear[\s-]?wise\b/i;
+
 function evaluate(req: AtcRequirement, x: Ctx): Outcome {
   const { tender: t, company: co } = x;
   const p = req.params;
@@ -496,6 +499,18 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
         };
       }
       const names = hits.map((d) => d.title || d.doc_type).join(", ");
+      if (req.rule === "experience_proof" && PER_YEAR_RE.test(quote)) {
+        // The trap in Trijal Construction v. Union of India (Patna HC, 28 Apr 2026): experience certificates
+        // were filed, but not a work order for each year.
+        // A matching file cannot show which years it covers, so the seller checks them one by one.
+        return {
+          ...o,
+          status: "VERIFY",
+          values: `Vault: ${names}`,
+          formula: "the clause asks for proof for each year; the years need your check",
+          detail: `${where} asks for proof for each year. ${names} is in the Vault, but GeM-Ready cannot tell which years it covers: check you upload one for every year the clause names.`,
+        };
+      }
       if (req.kind === "document") {
         const lapsed = hits.some((d) => d.expiry_date && d.expiry_date < x.today);
         return {

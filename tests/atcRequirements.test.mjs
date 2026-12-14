@@ -98,6 +98,20 @@ test("an office the bid asks for is matched against the profile address", () => 
   assert.equal(req(audit({ company: co }), "service centre").status, "FAIL_FATAL");
 });
 
+test("proof asked for each year is never passed on one work order (Trijal, Patna HC)", () => {
+  // Trijal lost a bid with experience certificates but no work order for each year. One work order
+  // in the Vault cannot show that, so the clause goes to the seller to check, year by year.
+  const each = audit({ pages: ["Copies of the relevant contracts must be uploaded to show supplies in each year."] });
+  const q = req(each, "each year");
+  assert.equal(q.rule, "experience_proof");
+  assert.equal(q.status, "VERIFY");
+  assert.match(checkFor(each, q).explanation_en, /each year/);
+  const fy = audit({ pages: ["Bidder shall upload execution certificates for each of the last three financial years."] });
+  assert.equal(req(fy, "execution certificates").status, "VERIFY");
+  // without a per-year ask, a matching work order still passes
+  assert.equal(req(audit({ pages: ["Bidder shall upload previous purchase orders."] }), "previous purchase orders").status, "PASS");
+});
+
 test("an ATC turnover that contradicts the bid details", () => {
   const q = req(audit(), "1 Crore");
   assert.equal(q.status, "VERIFY");
