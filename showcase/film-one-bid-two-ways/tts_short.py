@@ -15,7 +15,7 @@ VOICES = {
 
 # (id, voice, spoken text, gap before it in seconds, hold after it in seconds)
 LINES = [
-    ("t0", "N", "One bid. Two ways.", 0.6, 0.6),
+    ("t0", "N", "One seller. Two ways.", 0.6, 0.6),
     ("a1", "N", "Without Gem-Ready. A real bid.", 0.4, 0.2),
     ("a2", "N", "Page one says: M.S.E. relaxation for turnover... Yes.", 0.2, 0.35),
     ("a3", "M", "Exempt! I'm micro. I qualify!", 0.1, 0.25),
@@ -26,7 +26,7 @@ LINES = [
     ("a8", "N", "The firm bid, waited, and, if it's anything like us, refreshed the page forty-seven times.", 0.1, 0.2),
     ("a9", "N", "Disqualified.", 0.3, 0.5),
     ("a10", "N", "The High Court dismissed the petition.", 0.2, 0.7),
-    ("b1", "N", "With Gem-Ready, Meera saves the firm's documents once.", 0.4, 0.4),
+    ("b1", "N", "With Gem-Ready, on a demo bid, Meera saves documents once.", 0.4, 0.4),
     ("b2", "N", "Uploads the bid. Gem-Ready reads every clause. Even the boring ones.", 0.2, 0.3),
     ("b3", "N", "Before the deadline, it says what would get the bid rejected.", 0.2, 0.3),
     ("b4", "N", "Here: the I.S.O. certificate ends twenty-six days too early. Page forty-one.", 0.2, 0.2),

@@ -14,6 +14,7 @@ GeM-Ready does not set prices, submit bids or sign anything; the seller reviews,
 
 `ad-long-source/` has the animated page and the scripts that render the video; its README lists the steps.
 
-`GeM-Ready film - one bid two ways, plus three real cases.mp4` (1:57): the 1:16 user-journey film, then three more
-real court cases (Digitech, Masjid Moth, Trijal), each shown without and with GeM-Ready. Source and rebuild steps:
-`film-one-bid-two-ways/cases/README.md`.
+`GeM-Ready film - one seller two ways, plus three real cases.mp4` (1:57): the user-journey film, then three more
+real court cases (Digitech, Masjid Moth, Trijal), each shown without and with GeM-Ready, with seven 3D shots
+rendered in Blender (the desk at night, the chai, the stamps on the real cases). Source and rebuild steps:
+`film-one-bid-two-ways/cases/README.md` and `film-one-bid-two-ways/blender/README.md`.

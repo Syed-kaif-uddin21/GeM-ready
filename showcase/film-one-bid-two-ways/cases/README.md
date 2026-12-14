@@ -3,6 +3,14 @@
 Made on 14 Dec 2026 after the 11 Dec mentor review of the 1:16 cut: "with this duration, you can add maybe 2 or 3
 examples", like the Canwork turnover case, and "add a few other use cases as well".
 
+Revised later on 14 Dec 2026 after an internal review:
+- Three lines re-voiced with the same narrator voice, at the same start times: the title ("One seller. Two
+  ways."), "With Gem-Ready, on a demo bid, Meera saves documents once." and "Gem-Ready would catch that
+  before you bid." (the original bids were never run through the app).
+- Seven 3D shots from Blender laid over the 2D film: see `../blender/README.md`.
+- For the pitch deck the film is cut into five parts at frames 1182, 2270, 2575 and 2953, each part starting on
+  a clean frame of its title (`../blender/chapters.py`).
+
 The 1:16 cut runs unchanged up to the splice (frame 2174, 72.47 s). A dark page then turns over its last frame and
 three more real court cases follow. Each is shown two ways: what happened (dark half), then how GeM-Ready's check
 reads it (paper half). A board of all four cases and a new end card close the film. Total length: 1:56.8.

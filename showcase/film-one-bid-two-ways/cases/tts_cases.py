@@ -19,7 +19,7 @@ LINES = [
     ("c0", "N", "Canwork wasn't alone.", 0.75, 0.45),
     ("c1a", "N", "Digitech, a small startup. The bid: fifty crore turnover. No relief for small firms.", 0.5, 0.15),
     ("c1b", "N", "Dismissed.", 0.15, 0.5),
-    ("c1c", "N", "Gem-Ready catches that before you bid.", 0.15, 0.6),
+    ("c1c", "N", "Gem-Ready would catch that before you bid.", 0.15, 0.6),
     ("c2a", "N", "Masjid Moth. Bid page: a hundred lakh. Buyer's terms: a hundred crore.", 0.5, 0.2),
     ("c2b", "N", "Bidding meant accepting the terms. Dismissed.", 0.1, 0.5),
     ("c2c", "N", "Gem-Ready flags the clash in time to ask the buyer.", 0.15, 0.6),

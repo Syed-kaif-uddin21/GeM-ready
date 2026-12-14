@@ -4,10 +4,10 @@
   {
    "id": "t0",
    "start": 0.6,
-   "dur": 1.396,
-   "end": 2.596,
+   "dur": 1.47,
+   "end": 2.67,
    "voice": "N",
-   "text": "One bid. Two ways."
+   "text": "One seller. Two ways."
   },
   {
    "id": "a1",
@@ -92,10 +92,10 @@
   {
    "id": "b1",
    "start": 39.59,
-   "dur": 3.32,
-   "end": 43.31,
+   "dur": 3.808,
+   "end": 43.798,
    "voice": "N",
-   "text": "With Gem-Ready, Meera saves the firm's documents once."
+   "text": "With Gem-Ready, on a demo bid, Meera saves documents once."
   },
   {
    "id": "b2",

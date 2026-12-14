@@ -1,0 +1,6 @@
+# Generated: rebuild with the steps in README.md
+tex/
+screen/
+render/
+title_frames/
+*.blend

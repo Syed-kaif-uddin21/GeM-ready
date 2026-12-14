@@ -1,4 +1,7 @@
-# GeM-Ready film: one bid, two ways (1:16)
+# GeM-Ready film: one seller, two ways (1:16)
+
+Titled "One bid. Two ways." until 14 Dec 2026. The two halves show different bids (a real case, then a made-up
+demo bid), so the title card and the opening line now say "One seller. Two ways."
 
 The short user-journey film for the 5-minute final pitch, made on 10 Dec 2026 after the mentor review
 ("Pitch Deck Refinement Guidance"): without GeM-Ready, then with it, using real screens of the product.
