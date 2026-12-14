@@ -400,6 +400,11 @@ export function translateClosingLabel(days: number, lang: Language, short = true
 }
 
 const FIX_LABELS: Record<AuditFixAction, Record<Language, string>> = {
+  upload_document: {
+    en: "Upload to Vault",
+    kn: "ವಾಲ್ಟ್‌ಗೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+    hi: "वॉल्ट में अपलोड करें",
+  },
   renew_iso: {
     en: "Upload updated certificate",
     kn: "ನವೀಕೃತ ಪ್ರಮಾಣಪತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",

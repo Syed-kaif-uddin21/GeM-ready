@@ -25,6 +25,7 @@ export const FIX_BUTTON_LABELS: Record<AuditFixAction, string> = {
   update_turnover: "Edit turnover in Vault",
   upload_udin: "Upload CA certificate with UDIN",
   upload_work_order: "Upload work order in Vault",
+  upload_document: "Upload to Vault",
 };
 
 interface AuditProblemInspectorProps {
@@ -34,6 +35,88 @@ interface AuditProblemInspectorProps {
   onQuickFix: (action: AuditFixAction) => void;
   tender?: TenderSpec;
   company?: CompanyProfile;
+  /** Ticks or unticks buyer clauses the seller has checked they meet (kept with the bid). */
+  onConfirmAtc?: (ids: string[], confirmed: boolean) => void;
+}
+
+const ATC_LIST_TEXT = {
+  head: { en: "Clauses only you can confirm", kn: "ನೀವು ಮಾತ್ರ ಖಚಿತಪಡಿಸಬಹುದಾದ ಷರತ್ತುಗಳು", hi: "शर्तें जिनकी पुष्टि केवल आप कर सकते हैं" },
+  note: {
+    en: "Read each clause on its page. Tick it only once you know you can meet it. Your ticks stay with this bid.",
+    kn: "ಪ್ರತಿ ಷರತ್ತನ್ನು ಅದರ ಪುಟದಲ್ಲಿ ಓದಿ. ನೀವು ಪೂರೈಸಬಲ್ಲಿರಿ ಎಂದು ತಿಳಿದ ನಂತರವೇ ಟಿಕ್ ಮಾಡಿ.",
+    hi: "हर शर्त उसके पृष्ठ पर पढ़ें। टिक तभी करें जब आप जानते हों कि आप इसे पूरा कर सकते हैं।",
+  },
+  meet: { en: "I meet this", kn: "ನಾನು ಪೂರೈಸುತ್ತೇನೆ", hi: "यह शर्त पूरी है" },
+  undo: { en: "Undo", kn: "ರದ್ದುಮಾಡಿ", hi: "वापस लें" },
+  showDone: { en: "Show confirmed", kn: "ಖಚಿತಪಡಿಸಿದವು ತೋರಿಸಿ", hi: "पुष्टि की गई दिखाएँ" },
+  hideDone: { en: "Hide confirmed", kn: "ಖಚಿತಪಡಿಸಿದವು ಮರೆಮಾಡಿ", hi: "पुष्टि की गई छिपाएँ" },
+};
+
+function AtcConfirmList({
+  items,
+  lang,
+  disabled,
+  onConfirm,
+}: {
+  items: NonNullable<AuditCheckResult["atc_items"]>;
+  lang: Language;
+  disabled: boolean;
+  onConfirm?: (ids: string[], confirmed: boolean) => void;
+}) {
+  const [showDone, setShowDone] = useState(false);
+  const done = items.filter((i) => i.confirmed).length;
+  const shown = showDone ? items : items.filter((i) => !i.confirmed);
+  const progress =
+    lang === "kn" ? `${items.length} ರಲ್ಲಿ ${done} ಖಚಿತ` : lang === "hi" ? `${items.length} में से ${done} की पुष्टि` : `${done} of ${items.length} confirmed`;
+  return (
+    <div className="space-y-2 rounded-2xl border border-[#E2DACB] bg-white p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-semibold text-[#111312]">{ATC_LIST_TEXT.head[lang]}</h4>
+        <span className="text-xs font-semibold text-[#1B4332]">{progress}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-[#EFE9DC]">
+        <div className="h-full rounded-full bg-[#1B4332] transition-all" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+      </div>
+      <p className="text-xs leading-relaxed text-[#5A574F]">{ATC_LIST_TEXT.note[lang]}</p>
+      <ul className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+        {shown.map((it) => (
+          <li
+            key={it.ids[0]}
+            className={`flex items-start gap-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
+              it.confirmed ? "border-[#CFE3D6] bg-[#F1F7F3]" : "border-[#E2DACB] bg-[#FAF7F0]"
+            }`}
+          >
+            <span className="mt-0.5 shrink-0 rounded-full border border-[#D7CEBC] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#5A574F]">
+              p.{it.pages.map((p) => p ?? "–").join(", ")}
+            </span>
+            <p className="line-clamp-3 flex-1 text-[#2C2E2B]">&ldquo;{it.quote}&rdquo;</p>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onConfirm?.(it.ids, !it.confirmed)}
+              className={`inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition disabled:opacity-60 ${
+                it.confirmed
+                  ? "border border-[#D7CEBC] bg-white text-[#5A574F] hover:bg-[#FAF7F0]"
+                  : "bg-[#1B4332] text-[#FAF7F0] hover:bg-[#2D6A4F]"
+              }`}
+            >
+              {it.confirmed ? null : <Check className="h-3 w-3" />}
+              {it.confirmed ? ATC_LIST_TEXT.undo[lang] : ATC_LIST_TEXT.meet[lang]}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {done > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowDone((v) => !v)}
+          className="text-xs font-semibold text-[#1B4332] underline-offset-2 hover:underline"
+        >
+          {showDone ? ATC_LIST_TEXT.hideDone[lang] : ATC_LIST_TEXT.showDone[lang]}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -49,6 +132,7 @@ export default function AuditProblemInspector({
   onQuickFix,
   tender,
   company,
+  onConfirmAtc,
 }: AuditProblemInspectorProps) {
   const [draftOpen, setDraftOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -307,6 +391,15 @@ export default function AuditProblemInspector({
             </>
           )}
         </div>
+      )}
+
+      {check.rule_id === "RULE_ATC_COVERAGE" && (check.atc_items?.length ?? 0) > 0 && (
+        <AtcConfirmList
+          items={check.atc_items!}
+          lang={lang}
+          disabled={!isUnlocked || !onConfirmAtc}
+          onConfirm={onConfirmAtc}
+        />
       )}
 
       {/* Single Primary Action Footer */}

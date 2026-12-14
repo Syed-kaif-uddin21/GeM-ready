@@ -82,6 +82,7 @@ import NewAuditView from "@/components/NewAuditView";
 import WorkspaceSettingsModal, {
   type SettingsSection,
 } from "@/components/WorkspaceSettingsModal";
+import { PREVIEW_MODE } from "@/lib/previewMode";
 
 type ActiveTab = "audit" | "vault" | "packet" | "intake";
 
@@ -220,6 +221,32 @@ export default function GemReadyPage() {
     let cancelled = false;
 
     const bootstrap = async () => {
+      if (PREVIEW_MODE) {
+        // Local preview (next dev only): the made-up demo company, saved in this browser only.
+        const preview: CompanyMembership = {
+          companyId: "preview",
+          companyName: INITIAL_COMPANY.legal_name,
+          userId: "preview",
+          jobTitle: null,
+        };
+        setAuthUser({ id: "preview", email: "preview@localhost", fullName: "Preview", emailConfirmed: true });
+        setMemberships([preview]);
+        setActiveMembership(preview);
+        const saved = loadState();
+        if (saved?.company?.legal_name) {
+          applySaved(saved, []);
+        } else {
+          setActiveTab("intake");
+        }
+        if (!saved?.vaultDocs?.length) setVaultDocs(INITIAL_VAULT_DOCS);
+        setSyncMode("browser");
+        skipInitialSaveRef.current = true;
+        setHydrated(true);
+        setVaultLoading(false);
+        setAuthChecking(false);
+        return;
+      }
+
       const me = await fetchMe();
       if (cancelled) return;
 
@@ -601,6 +628,22 @@ export default function GemReadyPage() {
     setActiveRuleId(check.rule_id);
     setTargetPage(check.source_page);
     openPdfDrawer();
+  };
+
+  /** Ticks or unticks buyer clauses the seller has checked they meet; kept with the bid and saved with it. */
+  const handleConfirmAtc = (ids: string[], confirmed: boolean) => {
+    if (!activeTender) return;
+    setUploadedTenders((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTender.id) return t;
+        const set = new Set(t.atc_confirmed ?? []);
+        for (const id of ids) {
+          if (confirmed) set.add(id);
+          else set.delete(id);
+        }
+        return { ...t, atc_confirmed: [...set] };
+      })
+    );
   };
 
   const handleQuickFix = (
@@ -1595,6 +1638,7 @@ export default function GemReadyPage() {
                     isUnlocked={isActiveBidUnlocked}
                     onUnlockBid={handleUnlockBid}
                     company={company}
+                    onConfirmAtc={handleConfirmAtc}
                   />
                 </div>
 

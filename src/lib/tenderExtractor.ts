@@ -15,6 +15,7 @@ import type {
   TenderSpec,
 } from "./types";
 import { reviewAtc } from "./atcReview.ts";
+import { readAtcRequirements } from "./atcRequirements.ts";
 
 export interface Hit<T> {
   value: T;
@@ -757,6 +758,9 @@ export function buildTenderSpec(
           experienceYears: ex.minExperienceYears,
           mseExemption: ex.mseExemption,
         }) ?? undefined
+      : undefined,
+    atc_requirements: ex.readable
+      ? readAtcRequirements(pages, ex.docsRequired?.value, ex.docsRequired?.page)
       : undefined,
   };
 }

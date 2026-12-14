@@ -50,6 +50,7 @@ interface ComplianceMatrixProps {
   onUnlockBid: (tier: "bid_299" | "pro_1999") => void;
   /** The seller, to sign a representation draft. */
   company?: CompanyProfile;
+  onConfirmAtc?: (ids: string[], confirmed: boolean) => void;
 }
 
 /**
@@ -69,6 +70,7 @@ export default function ComplianceMatrix({
   isUnlocked,
   onUnlockBid,
   company,
+  onConfirmAtc,
 }: ComplianceMatrixProps) {
   const blockers = report.checks.filter((c) => c.status === "FAIL_FATAL");
   const reviews = report.checks.filter((c) => c.status === "VERIFY");
@@ -217,6 +219,7 @@ export default function ComplianceMatrix({
             onQuickFix={onQuickFix}
             tender={tender}
             company={company}
+            onConfirmAtc={onConfirmAtc}
           />
         )}
       </article>
@@ -303,6 +306,7 @@ export default function ComplianceMatrix({
             onQuickFix={onQuickFix}
             tender={tender}
             company={company}
+            onConfirmAtc={onConfirmAtc}
           />
         )}
       </article>

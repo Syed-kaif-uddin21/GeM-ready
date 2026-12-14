@@ -143,6 +143,10 @@ export interface TenderSpec {
   bid_date?: string;
   /** The buyer's ATC checked against the banned-clause list in the bid's own Disclaimer (atcReview.ts). */
   atc_review?: AtcReview;
+  /** Every buyer clause, recognised by the rule engine's 81 clause patterns (atcRequirements.ts). */
+  atc_requirements?: AtcRequirements;
+  /** Ids of buyer requirements the seller has confirmed they meet. */
+  atc_confirmed?: string[];
   clauses: {
     identity_pan_gst: TenderClauseRef;
     udyam_nic: TenderClauseRef;
@@ -154,6 +158,56 @@ export interface TenderSpec {
     declarations: TenderClauseRef;
     packet_order: TenderClauseRef;
   };
+}
+
+export type AtcRequirementKind =
+  | "certificate"
+  | "document"
+  | "declaration"
+  | "min_turnover"
+  | "min_years"
+  | "net_worth"
+  | "location"
+  | "past_buyers"
+  | "seller_confirm"
+  | "covered"
+  | "unrecognised";
+
+/** One requirement recognised in the buyer's ATC or GeM's document list, before it is checked. */
+export interface AtcRequirement {
+  id: string;
+  page: number | null;
+  source: "atc" | "docs_required";
+  quote: string;
+  /** The pattern that recognised it; null when none did (the seller reads and confirms it). */
+  rule: string | null;
+  kind: AtcRequirementKind;
+  title: string;
+  params: Record<string, unknown>;
+  /** Values the pattern read from the clause (amount, unit, years, count). */
+  groups: Record<string, string>;
+  mandatory: boolean;
+  optional: boolean;
+  catalogue: string;
+  /** Other pages that ask for the same thing. */
+  also_on: (number | null)[];
+}
+
+/** One buyer clause as read, with the requirements it carries or why it is information only. */
+export interface AtcClause {
+  page: number | null;
+  source: "atc" | "docs_required";
+  text: string;
+  info?: string;
+  reqs: string[];
+}
+
+export interface AtcRequirements {
+  /** Whether the "Buyer Added" ATC heading was found; without it the whole bid is read. */
+  atc_found: boolean;
+  whole_bid_read: boolean;
+  clauses: AtcClause[];
+  requirements: AtcRequirement[];
 }
 
 export type AtcFlagKind =
@@ -217,7 +271,8 @@ export type AuditFixAction =
   | "update_udyam"
   | "update_turnover"
   | "upload_udin"
-  | "upload_work_order";
+  | "upload_work_order"
+  | "upload_document";
 
 export interface AuditCheckResult {
   rule_id: string;
@@ -250,6 +305,8 @@ export interface AuditCheckResult {
   explanation_kn: string;
   explanation_hi: string;
   fix_action?: AuditFixAction;
+  /** On the buyer-clause check: each clause only the seller can confirm, and whether they have. */
+  atc_items?: { ids: string[]; pages: (number | null)[]; quote: string; confirmed: boolean }[];
 }
 
 export interface AuditReport {

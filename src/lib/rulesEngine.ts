@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { gstinCheckDigitOk } from "./docExtractor.ts";
 import { representationDeadline } from "./atcReview.ts";
+import { evaluateAtcRequirements } from "./atcRequirements.ts";
 
 /** Today in India (IST), as YYYY-MM-DD. */
 export function todayISO(now: Date = new Date()): string {
@@ -880,6 +881,11 @@ export function runDeterministicAudit(
         ? `खरीदार का ATC बिड विवरण से अलग है (${conflicts.length})। Representation window से${when.hi} खरीदार से पूछें कि कौन सी शर्त लागू होगी। बिड करने के बाद आपको ATC मानना पड़ सकता है। भेजना आपका निर्णय है।`
         : "खरीदार का ATC बिड विवरण से अलग कोई टर्नओवर या अनुभव का आँकड़ा नहीं बताता। ATC स्वयं पढ़ें।",
     });
+  }
+
+  // Every other buyer clause, recognised by the rule engine's clause patterns and checked against the Vault.
+  if (tender.atc_requirements) {
+    checks.push(...evaluateAtcRequirements(tender.atc_requirements, { company, vault: vaultDocs, tender, checks, today: todayISO() }).checks);
   }
 
   const pass_count = checks.filter((c) => c.status === "PASS").length;
