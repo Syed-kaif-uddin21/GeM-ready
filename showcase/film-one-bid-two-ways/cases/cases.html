@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GeM-Ready film: three more real bids</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,100..800&display=block">
+<style>
+:root { --paper:#F7F6F2; --ink:#1B1E3C; --stamp:#2B3087; --muted:#5B5F72; --stop:#C23A2B; --go:#11734F; --dark:#14162B; --amber:#9A5B00; --cream:#F3F1EA; --fog:#A9ADC6; }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--dark); }
+body { font-family: "Anek Latin", Arial, sans-serif; color: var(--ink); font-stretch: 100%; }
+.layer { position: absolute; inset: 0; opacity: 0; }
+.abs { position: absolute; }
+p, h1, h2, h3 { margin: 0; }
+
+/* the splice: the last frame of the 1:16 cut, then a dark page turns over it */
+#last { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+#turn { position: absolute; inset: 0; background: var(--dark); }
+#turnEdge { position: absolute; top: -40px; width: 10px; height: 1160px; background: #E0574A; transform-origin: top left; }
+
+/* file cards: the board of four real cases */
+.board-h { position: absolute; left: 0; width: 1920px; text-align: center; top: 210px; font-size: 76px; font-weight: 650; font-stretch: 110%; color: var(--cream); letter-spacing: -.5px; }
+.files { position: absolute; left: 180px; top: 430px; display: flex; gap: 40px; }
+.file { position: relative; width: 360px; height: 300px; background: #FBFAF7; border-radius: 4px 20px 20px 20px; padding: 30px 32px; box-shadow: 0 30px 60px rgba(0,0,0,.38); }
+.file::before { content: ""; position: absolute; left: 0; top: -30px; width: 150px; height: 34px; background: #FBFAF7; border-radius: 14px 14px 0 0; }
+.file h3 { font-size: 42px; font-weight: 650; font-stretch: 106%; line-height: 1.05; }
+.file p { font-size: 25px; color: var(--muted); margin-top: 10px; line-height: 1.25; }
+.file .st { position: absolute; left: 30px; bottom: 30px; }
+#board2 .file .st { bottom: 92px; }
+.file .gs { position: absolute; left: 44px; bottom: 26px; }
+.file .gs .stampbox.sm { font-size: 34px; }
+
+/* stamps: the inner ring gap takes the colour of what the stamp sits on */
+.stampbox { display: inline-block; border: 9px solid currentColor; border-radius: 18px; padding: 6px 36px 0; font-weight: 750; font-stretch: 110%; line-height: 1.04; text-align: center;
+  box-shadow: inset 0 0 0 5px var(--gap, var(--dark)), inset 0 0 0 9px currentColor;
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='4'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.7'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+.stampbox.red { color: #E4513F; }
+.stampbox.green { color: var(--go); --gap: var(--paper); }
+.stampbox.green, .stampbox.blue { -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='9'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 1.55'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+.stampbox.blue { color: var(--stamp); --gap: var(--paper); }
+.stampbox.sm { font-size: 30px; border-width: 5px; border-radius: 10px; padding: 3px 14px 0; box-shadow: inset 0 0 0 3px var(--gap, var(--dark)), inset 0 0 0 5px currentColor; }
+.file .stampbox.sm { --gap: #FBFAF7; }
+
+/* a case scene: what happened (dark, left) and what GeM-Ready says (paper, right) */
+.lcol { position: absolute; left: 120px; top: 96px; width: 770px; display: flex; flex-direction: column; align-items: flex-start; transform-origin: 0 40%; }
+.pillrow { display: flex; align-items: center; gap: 22px; }
+.pill { font-size: 30px; font-weight: 600; padding: 10px 26px 10px 22px; border-radius: 999px; display: flex; align-items: center; gap: 14px; }
+.pill i { width: 14px; height: 14px; border-radius: 50%; display: block; }
+.pill.a { background: rgba(224,87,74,.16); color: #F4BDB4; }
+.pill.a i { background: #E0574A; }
+.pill.b { background: #DDF0E6; color: var(--go); }
+.pill.b i { background: var(--go); }
+.tag { font-size: 26px; color: var(--fog); }
+.lcol h2 { font-size: 74px; line-height: 1.02; font-weight: 650; font-stretch: 106%; color: var(--cream); margin-top: 64px; letter-spacing: -.5px; }
+.lcol .court { font-size: 30px; color: var(--fog); margin-top: 14px; }
+.card { background: #FBFAF7; border-radius: 22px; padding: 30px 38px 34px; box-shadow: 0 30px 60px rgba(0,0,0,.35); margin-top: 42px; width: 770px; }
+.card .hd { font-size: 26px; color: var(--muted); margin-bottom: 14px; font-weight: 500; }
+.card .t { font-size: 42px; line-height: 1.22; font-weight: 500; }
+.no { position: relative; display: inline-block; color: var(--stop); font-weight: 650; }
+.under { position: absolute; left: 0; bottom: -4px; height: 5px; width: 100%; background: var(--stop); transform-origin: left; transform: scaleX(0); }
+.frow { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 18px; margin: 0 -18px; border-radius: 14px; }
+.frow .k { font-size: 30px; color: var(--muted); }
+.frow .v { font-size: 44px; font-weight: 650; }
+.mark { border-radius: 8px; padding: 0 8px; margin: 0 -4px; }
+.check { display: flex; align-items: center; gap: 18px; font-size: 38px; padding: 8px 0; }
+.check svg { flex: none; }
+.check.miss { color: var(--stop); font-weight: 650; }
+.after { font-size: 36px; color: var(--cream); margin-top: 34px; }
+.lwrap { position: absolute; inset: 0; }
+.lsrc { position: absolute; left: 120px; top: 1000px; width: 770px; font-size: 21px; line-height: 1.35; color: #8E92AA; }
+.dism { position: absolute; }
+.dism .stampbox { font-size: 100px; }
+
+.right { position: absolute; left: 960px; top: 0; width: 960px; height: 1080px; background: var(--paper); }
+.seam { position: absolute; top: 0; width: 8px; height: 1080px; background: var(--go); }
+.rcol { position: absolute; left: 100px; top: 96px; width: 760px; }
+.res { margin-top: 64px; background: #fff; border-radius: 26px; padding: 36px 40px 40px; box-shadow: 0 24px 60px rgba(27,30,60,.14), 0 0 0 1px #E6E4DC; }
+.res .top { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
+.res .dot { width: 20px; height: 20px; border-radius: 50%; flex: none; }
+.res h3 { font-size: 44px; font-weight: 650; font-stretch: 104%; }
+.chip { display: inline-block; font-size: 26px; font-weight: 600; padding: 8px 20px; border-radius: 999px; white-space: nowrap; }
+.chip.red { background: #FBE3DF; color: #B23224; }
+.chip.amb { background: #FFF0D4; color: #8A5300; }
+.res .d { font-size: 32px; line-height: 1.32; color: var(--muted); margin-top: 20px; }
+.figs { display: flex; align-items: center; gap: 22px; margin-top: 26px; }
+.fig { flex: 1; background: #F4F3EE; border-radius: 16px; padding: 16px 22px 14px; }
+.fig .l { font-size: 24px; color: var(--muted); }
+.fig .v { font-size: 46px; font-weight: 700; }
+.neq { font-size: 64px; font-weight: 700; color: var(--stop); }
+.gst { position: absolute; left: 100px; top: 700px; }
+.gst .stampbox { font-size: 64px; }
+.gnote { position: absolute; left: 100px; top: 905px; width: 760px; font-size: 28px; color: var(--stamp); font-weight: 600; }
+.rsrc { position: absolute; left: 100px; top: 996px; width: 760px; font-size: 21px; color: var(--muted); }
+
+/* Meera, the made-up seller */
+#meera { display: flex; align-items: flex-start; gap: 18px; }
+#meera .av { width: 76px; height: 76px; border-radius: 50%; background: #F2C46D; color: var(--ink); font-size: 40px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; flex: none; box-shadow: 0 0 0 4px rgba(255,255,255,.9); }
+#meera .bub { position: relative; background: #fff; color: var(--ink); border-radius: 26px; padding: 18px 28px; font-size: 40px; font-weight: 600;
+  box-shadow: 0 16px 40px rgba(0,0,0,.25); white-space: nowrap; }
+#meera .bub::before { content: ""; position: absolute; left: -12px; top: 26px; border: 12px solid transparent; border-left: 0; border-right-color: #fff; }
+#meera .who { font-size: 22px; margin: 10px 0 0 4px; color: var(--fog); }
+
+/* end card */
+#end { background: var(--paper); }
+.centre { position: absolute; left: 0; width: 1920px; text-align: center; }
+#end h1 { font-size: 150px; font-weight: 700; font-stretch: 112%; color: var(--ink); letter-spacing: -1px; }
+#end .lead { font-size: 56px; margin-top: 6px; color: var(--stamp); font-weight: 600; }
+#end .fine { position: absolute; left: 210px; width: 1500px; top: 868px; text-align: center; font-size: 25px; line-height: 1.4; color: var(--muted); }
+</style>
+</head>
+<body>
+<img id="last" src="last.png" alt="">
+<div id="turn"></div>
+<div id="turnEdge"></div>
+
+<!-- the board: Canwork wasn't alone -->
+<div class="layer" id="board1">
+  <p class="board-h">Three more real bids</p>
+  <div class="files">
+    <div class="file f1"><h3>Canwork</h3><p>Rajasthan High Court<br>16 Sep 2026</p><div class="st"><span class="stampbox red sm">Dismissed</span></div></div>
+    <div class="file f2"><h3>Digitech</h3><p>Delhi High Court<br>17 Feb 2026</p></div>
+    <div class="file f3"><h3>Masjid Moth</h3><p>Delhi High Court<br>31 Aug 2026</p></div>
+    <div class="file f4"><h3>Trijal</h3><p>Patna High Court<br>28 Apr 2026</p></div>
+  </div>
+</div>
+
+<!-- case 2 of 4: Digitech -->
+<div class="layer case" id="case1">
+  <div class="lwrap">
+  <div class="lcol">
+    <div class="pillrow"><div class="pill a"><i></i>Without GeM-Ready</div><span class="tag">Real case 2 of 4</span></div>
+    <h2>Digitech v. IPPB</h2>
+    <p class="court">Delhi High Court, 17 Feb 2026. The seller: an MSE and a startup.</p>
+    <div class="card k1">
+      <p class="hd">The bid said</p>
+      <p class="t">Turnover: at least ₹50 crore.</p>
+      <p class="t"><span class="no">No relief for MSEs or startups.<span class="under"></span></span></p>
+    </div>
+  </div>
+  <div class="dism" style="left:290px;top:770px"><span class="stampbox red">Dismissed</span></div>
+  <p class="lsrc">Digitech Call System v. India Post Payments Bank, Delhi High Court, W.P.(C) 15035/2025, 17 Feb 2026. GeM bid GEM/2025/B/6646167.</p>
+  </div>
+  <div class="right">
+    <div class="rcol">
+      <div class="pill b" style="display:inline-flex"><i></i>With GeM-Ready</div>
+      <div class="res">
+        <span class="chip red">Blocks the bid</span><div class="top"><span class="dot" style="background:var(--stop)"></span><h3>Turnover rule not met</h3></div>
+        <p class="d">The bid asks for ₹50 crore and gives small firms no relief. Your saved turnover is below it.</p>
+      </div>
+    </div>
+    <div class="gst"><span class="stampbox green">Caught<br>before the bid</span></div>
+    <p class="rsrc">How GeM-Ready shows it: an illustration, not a screen from the app.</p>
+  </div>
+  <div class="seam"></div>
+</div>
+
+<!-- case 3 of 4: Masjid Moth -->
+<div class="layer case" id="case2">
+  <div class="lwrap">
+  <div class="lcol">
+    <div class="pillrow"><div class="pill a"><i></i>Without GeM-Ready</div><span class="tag">Real case 3 of 4</span></div>
+    <h2>Masjid Moth v. Union of India</h2>
+    <p class="court">Delhi High Court, 31 Aug 2026</p>
+    <div class="card k2">
+      <p class="hd">One bid, two figures for OEM turnover</p>
+      <div class="frow r1"><span class="k">Bid page</span><span class="v">₹100 <span class="mark m1">lakh</span></span></div>
+      <div class="frow r2"><span class="k">Buyer’s own terms</span><span class="v">₹100 <span class="mark m2">crore</span></span></div>
+    </div>
+    <p class="after a2">By bidding, it had accepted the terms.</p>
+  </div>
+  <div class="dism" style="left:300px;top:818px"><span class="stampbox red" style="font-size:88px">Dismissed</span></div>
+  <p class="lsrc">Masjid Moth Cable Network v. Union of India, Delhi High Court, 31 Aug 2026, as summarised by LawLens, 3 Sep 2026. GeM bid GEM/2025/B/6030488.</p>
+  </div>
+  <div class="right">
+    <div class="rcol">
+      <div class="pill b" style="display:inline-flex"><i></i>With GeM-Ready</div>
+      <div class="res">
+        <span class="chip amb">Ask the buyer</span><div class="top"><span class="dot" style="background:#D08A0E"></span><h3>Two figures clash</h3></div>
+        <div class="figs"><div class="fig"><p class="l">Bid page</p><p class="v">₹100 lakh</p></div><span class="neq">≠</span><div class="fig"><p class="l">Buyer’s terms</p><p class="v">₹100 crore</p></div></div>
+        <p class="d">Ask in the bid’s representation window, and plan on the buyer’s figure until they answer.</p>
+      </div>
+    </div>
+    <div class="gst" style="top:760px"><span class="stampbox green">Caught<br>before the bid</span></div>
+    <p class="rsrc">How GeM-Ready shows it: an illustration, not a screen from the app.</p>
+  </div>
+  <div class="seam"></div>
+</div>
+
+<!-- case 4 of 4: Trijal -->
+<div class="layer case" id="case3">
+  <div class="lwrap">
+  <div class="lcol">
+    <div class="pillrow"><div class="pill a"><i></i>Without GeM-Ready</div><span class="tag">Real case 4 of 4</span></div>
+    <h2>Trijal v. Union of India</h2>
+    <p class="court">Patna High Court, 28 Apr 2026</p>
+    <div class="card k3">
+      <p class="hd">What the seller uploaded</p>
+      <div class="check c1"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#DDF0E6"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="#11734F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Experience certificates</div>
+      <div class="check c2"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#DDF0E6"/><path d="M13 22.5l6 6 12-13" fill="none" stroke="#11734F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Agreements</div>
+      <div class="check miss c3"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#FBE3DF"/><path d="M15 15l14 14M29 15L15 29" fill="none" stroke="#C23A2B" stroke-width="4" stroke-linecap="round"/></svg>The work order for each year</div>
+    </div>
+  </div>
+  <div class="dism" style="left:290px;top:742px"><span class="stampbox red">Dismissed</span></div>
+  <p class="lsrc">Trijal Construction v. Union of India, Patna High Court, CWJC 12740/2025, order of 28 Apr 2026. GeM bid GEM/2025/B/5878504.</p>
+  </div>
+  <div class="right">
+    <div class="rcol">
+      <div class="pill b" style="display:inline-flex"><i></i>With GeM-Ready</div>
+      <div class="res">
+        <span class="chip amb">Upload proof</span><div class="top"><span class="dot" style="background:#D08A0E"></span><h3>Work orders missing</h3></div>
+        <p class="d">Each experience certificate needs its work order and proof of completion.</p>
+      </div>
+    </div>
+    <div class="gst" style="top:640px"><span class="stampbox blue">Partly caught</span></div>
+    <p class="gnote">Matching each work order to its year: our next release.</p>
+    <p class="rsrc">How GeM-Ready shows it: an illustration, not a screen from the app.</p>
+  </div>
+  <div class="seam"></div>
+</div>
+
+<!-- the board again: four real bids, four results -->
+<div class="layer" id="board2">
+  <p class="board-h">Four real bids. All lost in court.</p>
+  <div class="files">
+    <div class="file g1"><h3>Canwork</h3><p>Turnover clause<br>beat the MSE relief</p><div class="st"><span class="stampbox red sm">Dismissed</span></div><div class="gs"><span class="stampbox green sm">Caught</span></div></div>
+    <div class="file g2"><h3>Digitech</h3><p>₹50 crore turnover,<br>no small-firm relief</p><div class="st"><span class="stampbox red sm">Dismissed</span></div><div class="gs"><span class="stampbox green sm">Caught</span></div></div>
+    <div class="file g3"><h3>Masjid Moth</h3><p>₹100 lakh on the bid,<br>₹100 crore in the terms</p><div class="st"><span class="stampbox red sm">Dismissed</span></div><div class="gs"><span class="stampbox green sm">Caught</span></div></div>
+    <div class="file g4"><h3>Trijal</h3><p>No work order<br>for each year</p><div class="st"><span class="stampbox red sm">Dismissed</span></div><div class="gs"><span class="stampbox blue sm">Partly</span></div></div>
+  </div>
+</div>
+
+<div class="abs" id="meera"><div class="av">M</div><div><div class="bub" id="bub">.</div><div class="who" id="who">Meera, a made-up seller</div></div></div>
+
+<div class="layer" id="end">
+  <div class="centre" style="top:330px"><h1>GeM-Ready</h1><p class="lead">Check before you bid.</p></div>
+  <p class="fine">Meera is made up. Product screens are from the GeM-Ready prototype, on a made-up demo bid; the case results are illustrations of its checks. Real cases: Canwork (Rajasthan HC, 16 Sep 2026), Digitech (Delhi HC, 17 Feb 2026), Masjid Moth (Delhi HC, 31 Aug 2026), Trijal (Patna HC, 28 Apr 2026). GeM-Ready never bids, prices or signs. The buyer, GeM or a court decides any dispute.</p>
+</div>
+
+<script src="timeline.js"></script>
+<script>
+const TL = window.TL, B = {};
+TL.beats.forEach(b => (B[b.id] = b));
+window.DURATION = TL.duration;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const out3 = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+const io3 = x => { x = clamp(x, 0, 1); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const back = x => { x = clamp(x, 0, 1); const c = 1.6; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const up = (t, a, d = .45) => out3((t - a) / d);
+const win = (t, a, b, fi = .45, fo = .45) => (t < a || t > b) ? 0 : Math.min(clamp((t - a) / fi, 0, 1), clamp((b - t) / fo, 0, 1));
+const $ = s => document.querySelector(s);
+const $$ = (root, s) => root.querySelector(s);
+const css = (el, o) => { for (const k in o) el.style[k] = o[k]; };
+const endOf = id => B[id].start + B[id].dur;
+
+// phrase onsets inside clips, measured from the voice files
+const S1 = B.c1a.start - .45, S2 = B.c2a.start - .45, S3 = B.c3a.start - .45, S4 = endOf("c3c") + .45;
+const E0 = B.e1.start + 1.45;                       // "Check before you bid."
+const DROP = [1.62, 1.82, 2.02];                    // three case files land
+const CASES = [
+  { el: $("#case1"), s: S1, e: S2, card: B.c1a.start + 1.7, hl: B.c1a.start + 3.76, dism: B.c1b.start + .02, wipe: B.c1c.start - .5, g: endOf("c1c") - .2 },
+  { el: $("#case2"), s: S2, e: S3, card: B.c2a.start + .7, r1: B.c2a.start + .85, r2: B.c2a.start + 3.0, hl: B.c2a.start + 4.07,
+    after: B.c2b.start, dism: B.c2b.start + 2.1, wipe: B.c2c.start - .5, g: endOf("c2c") - .2 },
+  { el: $("#case3"), s: S3, e: S4, card: B.c3a.start + .5, rows: [B.c3a.start + .7, B.c3a.start + 1.2, B.c3a.start + 2.1],
+    dism: B.c3b.start + .02, wipe: B.c3c.start - .5, g: B.c3c.start + 1.6, note: B.c3c.start + 2.38 },
+];
+const GST2 = [0, 1, 2, 3].map(i => S4 + .75 + i * .24);
+const MEERA = [["c3m", { left: "120px", top: "838px" }, 0], ["c4", { left: "640px", top: "792px" }, 0]];
+window.CUES = [
+  { t: .05, kind: "whoosh" },
+  ...DROP.map(t => ({ t: t + .2, kind: "click" })),
+  ...CASES.map(c => ({ t: c.s - .1, kind: "whoosh" })),
+  ...CASES.map(c => ({ t: c.dism, kind: "stamp" })),
+  ...CASES.map(c => ({ t: c.wipe, kind: "swish" })),
+  ...CASES.map(c => ({ t: c.g, kind: "tick" })),
+  { t: S4 - .1, kind: "whoosh" },
+  ...GST2.map(t => ({ t, kind: "click" })),
+  { t: B.c3m.start, kind: "pop" }, { t: B.c4.start, kind: "pop" },
+  { t: E0 - .1, kind: "chime" },
+];
+
+function stampAt(el, t, at, rot, from = 1.7) {
+  const sp = clamp((t - at) / .2, 0, 1);
+  const shake = t > at + .2 && t < at + .5 ? Math.sin((t - at) * 90) * 4 * (1 - (t - at - .2) / .3) : 0;
+  css(el, { opacity: t < at ? 0 : Math.min(1, sp * 1.4), transform: `translateX(${shake}px) rotate(${rot}deg) scale(${from - (from - 1) * out3(sp)})` });
+}
+
+window.__seek = function (t) {
+  // the splice: a dark page turns over the last frame of the 1:16 cut
+  const X = 2200 - 2200 * io3((t - .05) / .7);
+  css($("#turn"), { clipPath: `polygon(${X}px 0, 1920px 0, 1920px 1080px, ${X - 260}px 1080px)` });
+  css($("#turnEdge"), { opacity: X > 0 && X < 2190 ? 1 : 0, left: `${X - 4}px`, transform: `skewX(${-Math.atan(260 / 1080) * 180 / Math.PI}deg)` });
+  css($("#last"), { opacity: t < 1 ? 1 : 0 });
+
+  // board 1: Canwork wasn't alone
+  const b1 = win(t, .35, S1 + .45, .4, .45);
+  const z = io3((t - S1) / .6);
+  css($("#board1"), { opacity: b1, transform: `scale(${1 + .22 * z})`, transformOrigin: "760px 560px", filter: `blur(${4 * z}px)` });
+  css($("#board1 .board-h"), { opacity: up(t, 1.5, .5), transform: `translateY(${(1 - up(t, 1.5, .6)) * 24}px)` });
+  css($("#board1 .f1"), { opacity: up(t, .55, .5), transform: `translateY(${(1 - up(t, .55, .6)) * 30}px)` });
+  ["f2", "f3", "f4"].forEach((f, i) => {
+    const p = clamp((t - DROP[i]) / .42, 0, 1);
+    css($(`#board1 .${f}`), { opacity: t < DROP[i] ? 0 : 1, transform: `translateY(${(1 - back(p)) * -620}px) rotate(${(1 - p) * (i - 1) * 7}deg)` });
+  });
+
+  // the three case scenes
+  CASES.forEach((c, k) => {
+    const o = win(t, c.s, c.e + .3, .45, .45);
+    const inX = (1 - up(t, c.s, .7)) * 140, outX = -io3((t - c.e) / .6) * 140;
+    css(c.el, { opacity: o, transform: `translateX(${inX + outX}px)` });
+    if (o === 0) return;
+    const L = $$(c.el, ".lcol");
+    css(L, { transform: `scale(${1 + .025 * clamp((t - c.s) / (c.e - c.s), 0, 1)})` });
+    css($$(c.el, ".card"), { opacity: up(t, c.card, .5), transform: `translateY(${(1 - up(t, c.card, .6)) * 36}px)` });
+    if (k === 0) css($$(c.el, ".under"), { transform: `scaleX(${up(t, c.hl, .7)})` });
+    if (k === 1) {
+      css($$(c.el, ".r1"), { opacity: up(t, c.r1, .4) });
+      css($$(c.el, ".r2"), { opacity: up(t, c.r2, .4), background: `rgba(194,58,43,${.1 * up(t, c.hl, .4)})` });
+      css($$(c.el, ".m1"), { background: `rgba(17,115,79,${.16 * up(t, c.hl - .3, .4)})` });
+      css($$(c.el, ".m2"), { background: `rgba(194,58,43,${.2 * up(t, c.hl, .4)})`, color: up(t, c.hl, .4) > .5 ? "#C23A2B" : "" });
+      css($$(c.el, ".a2"), { opacity: up(t, c.after, .5), transform: `translateY(${(1 - up(t, c.after, .5)) * 18}px)` });
+    }
+    if (k === 2) ["c1", "c2", "c3"].forEach((r, i) => css($$(c.el, `.${r}`), { opacity: up(t, c.rows[i], .4), transform: `translateX(${(1 - up(t, c.rows[i], .5)) * 24}px)` }));
+    stampAt($$(c.el, ".dism"), t, c.dism, [-8, -6, -9][k]);
+    css($$(c.el, ".card"), { filter: `saturate(${1 - .6 * up(t, c.dism, .6)})` });
+    css($$(c.el, ".lsrc"), { opacity: up(t, c.s + .8, .8) });
+    // the paper half wipes in from the right
+    const p = io3((t - c.wipe) / .55);
+    css($$(c.el, ".right"), { clipPath: `inset(0 0 0 ${100 * (1 - p)}%)` });
+    css($$(c.el, ".lwrap"), { transform: `translateX(${455 * (1 - p)}px)` });
+    css($$(c.el, ".seam"), { left: `${960 + 960 * (1 - p) - 4}px`, opacity: p > 0 && p < 1 ? 1 : (p >= 1 ? 0 : 0) });
+    css($$(c.el, ".res"), { opacity: up(t, c.wipe + .35, .5), transform: `translateY(${(1 - up(t, c.wipe + .35, .6)) * 30}px)` });
+    stampAt($$(c.el, ".gst"), t, c.g, [-6, -5, -7][k], 1.6);
+    if (c.note) css($$(c.el, ".gnote"), { opacity: up(t, c.note, .5) });
+  });
+
+  // board 2: four real bids, four results
+  const b2 = win(t, S4, E0 + .4, .45, .5);
+  css($("#board2"), { opacity: b2, transform: `translateX(${(1 - up(t, S4, .7)) * 140}px)` });
+  css($("#board2 .board-h"), { opacity: up(t, S4 + .15, .5) });
+  ["g1", "g2", "g3", "g4"].forEach((g, i) => {
+    css($(`#board2 .${g}`), { opacity: up(t, S4 + .1 + i * .08, .4), transform: `translateY(${(1 - up(t, S4 + .1 + i * .08, .5)) * 30}px)` });
+    stampAt($(`#board2 .${g} .gs`), t, GST2[i], -6, 1.8);
+  });
+
+  // Meera
+  let mo = 0, mtxt = ".", pos = MEERA[0][1];
+  MEERA.forEach(([id, p]) => { const o = win(t, B[id].start - .1, endOf(id) + .45, .2, .3); if (o > mo) { mo = o; mtxt = B[id].text; pos = p; } });
+  $("#bub").textContent = mtxt;
+  css($("#meera"), { ...pos, opacity: mo, transform: `scale(${.85 + .15 * out3(mo)})`, transformOrigin: "left center" });
+
+  // end card
+  css($("#end"), { opacity: up(t, E0, .6) });
+  css($("#end h1"), { transform: `scale(${.94 + .06 * up(t, E0, .9)})` });
+  css($("#end .lead"), { opacity: up(t, E0 + .15, .5) });
+  css($("#end .fine"), { opacity: up(t, E0 + .6, .6) });
+};
+
+const fontsReady = Promise.all(["500", "600", "650", "700", "750"].map(w => document.fonts.load(`${w} 40px "Anek Latin"`, "₹≠ Aa")));
+Promise.all([fontsReady, document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => {
+  window.__seek(0);
+  window.READY = true;
+  if (!new URLSearchParams(location.search).has("capture")) {
+    const t0 = performance.now();
+    const loop = () => { window.__seek(((performance.now() - t0) / 1000) % window.DURATION); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  }
+});
+</script>
+</body>
+</html>

@@ -33,3 +33,5 @@ GeM-Ready does not bid, set prices or sign; the seller reviews, signs and upload
 7. Mux: `ffmpeg -i video.mp4 -i mix.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest -movflags +faststart out.mp4`
 
 Open `film.html` in a browser to watch it silently (it loops).
+
+The 1:57 cut adds three more real cases after this film's journey; it is built in `cases/` (see its README).

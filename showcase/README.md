@@ -13,3 +13,7 @@ GeM bid, watched through a fictional seller, Meera.
 GeM-Ready does not set prices, submit bids or sign anything; the seller reviews, signs and uploads on GeM.
 
 `ad-long-source/` has the animated page and the scripts that render the video; its README lists the steps.
+
+`GeM-Ready film - one bid two ways, plus three real cases.mp4` (1:57): the 1:16 user-journey film, then three more
+real court cases (Digitech, Masjid Moth, Trijal), each shown without and with GeM-Ready. Source and rebuild steps:
+`film-one-bid-two-ways/cases/README.md`.
