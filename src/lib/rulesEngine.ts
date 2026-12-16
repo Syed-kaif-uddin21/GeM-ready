@@ -9,6 +9,7 @@ import type {
 import { gstinCheckDigitOk } from "./docExtractor.ts";
 import { representationDays, representationDeadline } from "./atcReview.ts";
 import { evaluateAtcRequirements } from "./atcRequirements.ts";
+import { fixFields, type FixKey } from "./auditFixes.ts";
 
 /** Today in India (IST), as YYYY-MM-DD. */
 export function todayISO(now: Date = new Date()): string {
@@ -431,6 +432,7 @@ export function runDeterministicAudit(
   // Whether the MSE relaxation also covers OEM turnover is not stated in the bid (UNVERIFIED), so
   // falling short gives VERIFY, never a silent PASS.
   const oemMin = tender.oem_min_turnover_lakhs ?? 0;
+  let oemFixKey: FixKey | null = null;
   if (oemMin > 0) {
     const c = checks[checks.length - 1];
     const own = `₹${company.avg_turnover_lakhs.toFixed(2)}`;
@@ -440,6 +442,7 @@ export function runDeterministicAudit(
     if (company.seller_type === "reseller") {
       if (c.status === "PASS") c.status = "VERIFY";
       c.takeaway = `Needs OEM proof (${need}L avg)`;
+      oemFixKey = "oem_paper";
       c.fix_action = "update_turnover";
       c.explanation_en += ` The bid also asks the OEM (the maker) for an average turnover of ${need} lakh: get proof of it with the OEM authorisation.`;
       c.explanation_kn += ` ಬಿಡ್ OEM (ತಯಾರಕ) ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟನ್ನೂ ಕೇಳುತ್ತದೆ: OEM ಅಧಿಕಾರ ಪತ್ರದೊಂದಿಗೆ ಅದರ ಪುರಾವೆ ಪಡೆಯಿರಿ.`;
@@ -447,6 +450,7 @@ export function runDeterministicAudit(
     } else if (company.avg_turnover_lakhs < oemMin) {
       if (c.status === "PASS") c.status = "VERIFY";
       c.takeaway = `Verify OEM MSE relaxation (${need}L asked)`;
+      oemFixKey = "turnover_oem_relief";
       c.fix_action = "update_turnover";
       c.explanation_en += ` But the bid also asks the OEM for an average turnover of ${need} lakh. As the manufacturer you are the OEM, and your ${own} lakh is below it. The bid does not say whether the MSE relaxation covers OEM turnover too: ask the buyer through a GeM clarification before bidding.`;
       c.explanation_kn += ` ಆದರೆ ಬಿಡ್ OEM ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟು ಕೇಳುತ್ತದೆ. ತಯಾರಕರಾಗಿ ನೀವೇ OEM; ನಿಮ್ಮ ${own} ಲಕ್ಷ ಅದಕ್ಕಿಂತ ಕಡಿಮೆ. MSE ಸಡಿಲಿಕೆ OEM ವಹಿವಾಟಿಗೂ ಅನ್ವಯಿಸುತ್ತದೆಯೇ ಎಂದು ಬಿಡ್ ಹೇಳುವುದಿಲ್ಲ: ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.`;
@@ -882,6 +886,53 @@ export function runDeterministicAudit(
         ? `खरीदार का ATC बिड विवरण से अलग है (${conflicts.length})। Representation window से${when.hi} खरीदार से पूछें कि कौन सी शर्त लागू होगी। बिड करने के बाद आपको ATC मानना पड़ सकता है। भेजना आपका निर्णय है।`
         : "खरीदार का ATC बिड विवरण से अलग कोई टर्नओवर या अनुभव का आँकड़ा नहीं बताता। ATC स्वयं पढ़ें।",
     });
+  }
+
+  // "What to do" for every core row that is not a PASS: one fixed step chosen from the same facts the row used.
+  const coreFix = (c: AuditCheckResult): FixKey => {
+    switch (c.rule_id) {
+      case "RULE_IDENTITY_PAN_GST":
+        return hasPanGstinSegmentDiff
+          ? "identity_segment"
+          : !panDoc || !gstDoc
+          ? "identity_missing"
+          : panMatches && gstMatches && !gstChecksumOk
+          ? "identity_checkdigit"
+          : "identity_mismatch";
+      case "RULE_UDYAM_NIC":
+        return !udyamDoc ? "udyam_missing" : "udyam_nic";
+      case "RULE_ATC_OEM_EMD":
+        return emdUnknown ? "emd_unread" : resellerNoClause && oemEligible ? "emd_reseller_verify" : "emd_reseller_fail";
+      case "RULE_TURNOVER_MATH":
+        return oemFixKey ?? (mseExempt && mseConflict ? "turnover_conflict" : turnoverUnknown ? "turnover_unread" : "turnover_short");
+      case "RULE_CA_UDIN":
+        return "udin";
+      case "RULE_PAST_WORK_ORDER":
+        return woStatus === "FAIL_FATAL"
+          ? "wo_fail"
+          : mseExempt && !woAmountPass
+          ? "wo_mse"
+          : orderUnknown && tender.past_order_pct
+          ? "wo_pct"
+          : (expUnknown || orderUnknown) && woAmountPass
+          ? "wo_unread"
+          : "wo_unverified";
+      case "RULE_ISO_EXPIRY_WINDOW":
+        return windowUnknown ? "iso_window" : !isoDoc ? "iso_missing" : !isoExpiry ? "iso_no_expiry" : "iso_expired";
+      case "RULE_MANDATORY_DECLARATIONS":
+        return declUnknown ? "decl_unknown" : "decl_pending";
+      case "RULE_PACKET_SEQUENCE":
+        return "packet";
+      case "RULE_ATC_BANNED_CLAUSES":
+        return "banned";
+      case "RULE_ATC_FIELD_CONFLICTS":
+        return "field_conflicts";
+      default:
+        return "clause_generic";
+    }
+  };
+  for (const c of checks) {
+    if (c.status !== "PASS") Object.assign(c, fixFields(coreFix(c), { page: c.source_page, mb: tender.max_packet_mb ?? 10 }));
   }
 
   // Every other buyer clause, recognised by the rule engine's clause patterns and checked against the Vault.

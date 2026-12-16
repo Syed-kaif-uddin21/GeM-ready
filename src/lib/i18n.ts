@@ -173,6 +173,8 @@ export const TEXT = {
   hide: { en: "Hide", kn: "ಅಡಗಿಸಿ", hi: "छिपाएँ" },
   verify_page: { en: "Verify p.{n}", kn: "ಪುಟ {n} ಪರಿಶೀಲಿಸಿ", hi: "पृष्ठ {n} देखें" },
   bid_requires: { en: "Bid requires:", kn: "ಬಿಡ್ ಅಗತ್ಯತೆ:", hi: "बिड की आवश्यकता:" },
+  // kn / hi: plain wording, needs a native speaker's check.
+  what_to_do: { en: "What to do:", kn: "ಏನು ಮಾಡಬೇಕು:", hi: "क्या करें:" },
   your_vault: { en: "Your Vault:", kn: "ನಿಮ್ಮ ವಾಲ್ಟ್:", hi: "आपका वॉल्ट:" },
   draft_rep_btn: {
     en: "Draft a representation to the buyer",

@@ -307,6 +307,10 @@ export interface AuditCheckResult {
   explanation_kn: string;
   explanation_hi: string;
   fix_action?: AuditFixAction;
+  /** "What to do": one short step for a seller on a FAIL or VERIFY row (src/lib/auditFixes.ts). */
+  fix_en?: string;
+  fix_kn?: string;
+  fix_hi?: string;
   /** PASS because the seller ticked "I meet this", not because GeM-Ready read it in their documents. */
   seller_confirmed?: boolean;
   /** On the buyer-clause check: each clause only the seller can confirm, and whether they have. */

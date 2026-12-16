@@ -34,6 +34,7 @@ import type {
   VaultDocument,
 } from "./types";
 import { ATC_BOILERPLATE, ATC_PATTERNS, type AtcPattern } from "./atcPatterns.ts";
+import { fixFields, type FixKey } from "./auditFixes.ts";
 
 // --- what makes a clause bind the seller ---------------------------------------------------------
 
@@ -371,6 +372,8 @@ interface Outcome {
   values: string;
   formula: string;
   fix?: AuditCheckResult["fix_action"];
+  /** Which "What to do" text fits (src/lib/auditFixes.ts); a row without one gets the generic clause fix. */
+  fixKey?: FixKey;
   /** PASS only because the seller ticked "I meet this", not from their documents. */
   byYou?: boolean;
 }
@@ -457,6 +460,10 @@ function vaultMatches(x: Ctx, p: Record<string, unknown>): VaultDocument[] {
 /** A clause that wants proof year by year: "in each year", "each of the last three financial years", "year-wise". */
 const PER_YEAR_RE = /\b(?:each|every)\s+(?:of\s+the\s+)?(?:(?:last|preceding|previous|past)\s+\w+\s+)?(?:financial\s+)?years?\b|\byear[\s-]?wise\b/i;
 
+/** A clause that wants the paper on the OEM's own letterhead ("Malicious Certificate on OEM Letter Head duly signed & Seal"). */
+const OEM_LETTERHEAD_RE = /\bOEM(?:'?s)?\s+letter\s*-?\s*head|letter\s*-?\s*head\s+of\s+(?:the\s+)?(?:OEM|manufacturer)/i;
+const PAPER_KINDS = new Set(["certificate", "document", "declaration"]);
+
 /** The other experience patterns: a per-year clause they would pass or cover goes to the seller instead. */
 const PER_YEAR_RULES = new Set(["docs_experience", "past_orders_govt"]);
 function perYear(req: AtcRequirement, out: Outcome): Outcome {
@@ -466,6 +473,7 @@ function perYear(req: AtcRequirement, out: Outcome): Outcome {
     ...out,
     status: "VERIFY",
     formula: "the clause asks for proof for each year; the years need your check",
+    fixKey: "per_year",
     detail: `${out.detail} This clause asks for proof for each year: check you upload one for every year it names.`.trim(),
   };
 }
@@ -510,6 +518,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
           status: missing(),
           values: "Vault: none found",
           fix: "upload_document",
+          fixKey: "doc_missing",
           detail: `${where} asks for ${req.title}. There is none in the Vault: upload it, or ask the buyer through a representation if it does not apply to you.`,
         };
       }
@@ -523,6 +532,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
           status: "VERIFY",
           values: `Vault: ${names}`,
           formula: "the clause asks for proof for each year; the years need your check",
+          fixKey: "per_year",
           detail: `${where} asks for proof for each year. ${names} is in the Vault, but GeM-Ready cannot tell which years it covers: check you upload one for every year the clause names.`,
         };
       }
@@ -531,6 +541,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
         return {
           ...o,
           status: lapsed ? "VERIFY" : "PASS",
+          fixKey: "doc_expired",
           values: `Vault: ${names}`,
           detail: `${req.title}: ${names} is in the Vault` + (lapsed ? ", but it has expired. Renew it." : "."),
         };
@@ -541,10 +552,10 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
       const best = dated.reduce<VaultDocument | null>((a, d) => (!a || (d.expiry_date ?? "") > (a.expiry_date ?? "") ? d : a), null);
       o.values = `Vault: ${names} | expires ${best?.expiry_date ? displayDate(best.expiry_date) : "not recorded"}`;
       if (!best?.expiry_date) {
-        return { ...o, status: "VERIFY", detail: `${req.title} is in the Vault with no expiry date recorded. Add it and check it covers ${label}.` };
+        return { ...o, status: "VERIFY", fixKey: "cert_no_expiry", detail: `${req.title} is in the Vault with no expiry date recorded. Add it and check it covers ${label}.` };
       }
       if (!until) {
-        return { ...o, status: "VERIFY", detail: `${req.title} expires ${displayDate(best.expiry_date)}; the bid end date could not be read to compare.` };
+        return { ...o, status: "VERIFY", fixKey: "bid_date_unknown", detail: `${req.title} expires ${displayDate(best.expiry_date)}; the bid end date could not be read to compare.` };
       }
       if (diffDays(until, best.expiry_date) >= 0) {
         return { ...o, status: "PASS", detail: `${req.title} is valid to ${displayDate(best.expiry_date)}, past ${label} (${displayDate(until)}).` };
@@ -553,6 +564,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
         ...o,
         status: missing(),
         fix: "upload_document",
+        fixKey: "cert_expired_early",
         detail: `${req.title} expires ${displayDate(best.expiry_date)}, before ${label} (${displayDate(until)}). Upload the renewed one.`,
       };
     }
@@ -570,6 +582,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
         // The library's generic title says nothing on its own; name the declaration by the clause's words.
         title: /^declaration or undertaking$/i.test(req.title) ? `Declaration: ${shortTitle(quote, 48)}` : req.title,
         status: "VERIFY",
+        fixKey: "decl_missing",
         values: "Not in the bid's declaration list",
         formula: "clause's declaration is drafted and signed",
         detail: `${where} asks for a declaration that is not in the bid's declaration list: "${quote.slice(0, 140)}". Draft it on your letterhead and sign it.`,
@@ -585,11 +598,11 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
       o.formula = (oem ? "OEM " : "") + "average turnover >= the figure in the clause";
       const bidMin = t.min_turnover_lakhs;
       const bidKnown = !x.unknown.has("min_turnover_lakhs");
-      if (need === null) return { ...o, status: "VERIFY", values: "Figure not read", detail: `${where} sets a turnover figure GeM-Ready could not read. Check it.` };
+      if (need === null) return { ...o, status: "VERIFY", fixKey: "turnover_unread", values: "Figure not read", detail: `${where} sets a turnover figure GeM-Ready could not read. Check it.` };
       if (!oem && bidKnown && Math.abs(need - bidMin) < 0.01) return covered("RULE_TURNOVER_MATH");
       if (oem && Math.abs(need - (t.oem_min_turnover_lakhs ?? 0)) < 0.01) return covered("RULE_TURNOVER_MATH");
       if (oem && !x.manufacturer) {
-        return { ...o, status: "VERIFY", values: `Asked: ₹${f2(need)}L (OEM)`, detail: `${where} asks the OEM for an average turnover of ₹${f2(need)} lakh. Get the maker's audited figure with the authorisation.` };
+        return { ...o, status: "VERIFY", fixKey: "oem_paper", values: `Asked: ₹${f2(need)}L (OEM)`, detail: `${where} asks the OEM for an average turnover of ₹${f2(need)} lakh. Get the maker's audited figure with the authorisation.` };
       }
       if (avg >= need) {
         return { ...o, status: "PASS", values: `₹${f2(avg)}L >= ₹${f2(need)}L`, detail: `Your average turnover (₹${f2(avg)} lakh) meets the ₹${f2(need)} lakh in the clause.` };
@@ -598,6 +611,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
         return {
           ...o,
           status: "VERIFY",
+          fixKey: "turnover_conflict",
           values: `Bid details ₹${f2(bidMin)}L vs ATC ₹${f2(need)}L; yours ₹${f2(avg)}L`,
           detail:
             `The bid details ask for ₹${f2(bidMin)} lakh, which your ₹${f2(avg)} lakh meets, but this ATC clause asks for ₹${f2(need)} lakh. ` +
@@ -609,11 +623,12 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
         return {
           ...o,
           status: "VERIFY",
+          fixKey: "turnover_oem_relief",
           values: `₹${f2(avg)}L < ₹${f2(need)}L`,
           detail: `Your average turnover (₹${f2(avg)} lakh) is below the ₹${f2(need)} lakh in the clause. The bid's MSE exemption may not reach a figure the ATC sets itself (Canwork, 2026): ask the buyer.`,
         };
       }
-      return { ...o, status: missing(), values: `₹${f2(avg)}L < ₹${f2(need)}L`, detail: `Your average turnover (₹${f2(avg)} lakh) is below the ₹${f2(need)} lakh in the clause.` };
+      return { ...o, status: missing(), fixKey: "turnover_short", values: `₹${f2(avg)}L < ₹${f2(need)}L`, detail: `Your average turnover (₹${f2(avg)} lakh) is below the ₹${f2(need)} lakh in the clause.` };
     }
 
     case "min_years": {
@@ -626,9 +641,9 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
       if (!x.unknown.has("min_experience_years") && years === t.min_experience_years) return covered("RULE_PAST_WORK_ORDER");
       if (have >= years) return { ...o, status: "PASS", detail: `Your ${have} years in operation meet the ${years} the clause asks for.` };
       if (x.mseExempt) {
-        return { ...o, status: "VERIFY", detail: `The clause asks for ${years} years; you have ${have}. The bid exempts MSEs from experience: ask the buyer whether that covers this clause.` };
+        return { ...o, status: "VERIFY", fixKey: "years_relief", detail: `The clause asks for ${years} years; you have ${have}. The bid exempts MSEs from experience: ask the buyer whether that covers this clause.` };
       }
-      return { ...o, status: missing(), detail: `The clause asks for ${years} years of experience; you have ${have}.` };
+      return { ...o, status: missing(), fixKey: "years_short", detail: `The clause asks for ${years} years of experience; you have ${have}.` };
     }
 
     case "net_worth": {
@@ -637,11 +652,12 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
       o.formula = "net worth > 0 (or >= the figure in the clause)";
       o.values = "Net worth: not in profile";
       if (/\bOEM\b/.test(quote) && !x.manufacturer) {
-        return { ...o, status: "VERIFY", detail: `${where} asks about the OEM's net worth. Get the maker's audited figure.` };
+        return { ...o, status: "VERIFY", fixKey: "oem_paper", detail: `${where} asks about the OEM's net worth. Get the maker's audited figure.` };
       }
       return {
         ...o,
         status: "VERIFY",
+        fixKey: "net_worth",
         detail: `${where} asks for ${positive || need === null ? "a positive net worth" : `a net worth of ₹${f2(need)} lakh`}. Check it against your audited balance sheet; a CA certificate of net worth is the usual proof.`,
       };
     }
@@ -660,6 +676,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
       return {
         ...o,
         status: missing(),
+        fixKey: "office_missing",
         detail: `${where} asks for an office or service centre in ${found.join(", ")}, and no address in your profile is there. If you have one there, add its address to your profile.`,
       };
     }
@@ -678,6 +695,7 @@ function evaluate(req: AtcRequirement, x: Ctx): Outcome {
       return {
         ...o,
         status: "VERIFY",
+        fixKey: "buyers_add",
         detail: `${where} asks for supplies to ${n || "several"} government buyers; your work orders show ${govt.length}. Add the buyer's name to each work order in the Vault.`,
       };
     }
@@ -715,6 +733,9 @@ export type AtcTier = "sink" | "read" | "order";
 const SINK_RULES = new Set([
   "local_office", "service_presence", "make_in_india", "samples", "site_visit", "one_bid", "make_model",
   "datasheet", "spec_compliance", "attached_document", "all_documents", "emd_terms", "toll_free",
+  // IIM Mumbai GEM/2025/B/6328169: PKS COMPUTER was disqualified for a malicious-code certificate not on the
+  // OEM's letterhead; MASCOM for the escalation matrix, service centre list and toll-free number.
+  "malicious_code", "escalation_matrix",
 ]);
 export function atcTier(rule: string | null | undefined): AtcTier {
   if (!rule) return "read";
@@ -759,6 +780,11 @@ export function evaluateAtcRequirements(
   const outcomes = new Map<string, Outcome>();
   for (const req of spec.requirements) {
     const out = perYear(req, evaluate(req, x));
+    // The paper must come from the OEM on its letterhead: say so in the row, and tell the seller to ask the OEM.
+    if (PAPER_KINDS.has(req.kind) && OEM_LETTERHEAD_RE.test(req.quote)) {
+      if (!/letterhead/i.test(out.title)) out.title = `${out.title} on the OEM's letterhead`;
+      if (out.fixKey === "doc_missing" || out.fixKey === "decl_missing" || out.fixKey === "cert_expired_early" || out.fixKey === "doc_expired") out.fixKey = "oem_letterhead";
+    }
     if (confirmed.has(req.id)) {
       if (out.status === "CONFIRM") out.status = "CONFIRMED";
       else if (out.status === "VERIFY") {
@@ -804,6 +830,7 @@ export function evaluateAtcRequirements(
       explanation_kn: `${l.kn} ${out.detail}`,
       explanation_hi: `${l.hi} ${out.detail}`,
       fix_action: out.fix,
+      ...(out.status === "PASS" ? {} : fixFields(out.fixKey ?? "clause_generic", { page: req.page ?? "?" })),
       ...(out.byYou ? { seller_confirmed: true } : {}),
     });
   }
@@ -865,6 +892,7 @@ export function evaluateAtcRequirements(
     explanation_en: summary,
     explanation_kn: `ಖರೀದಿದಾರರ ${n} ಷರತ್ತುಗಳನ್ನು ಓದಲಾಗಿದೆ; ${open.length} ನೀವು ಖಚಿತಪಡಿಸಬೇಕು. ವಿವರ (English): ${summary}`,
     explanation_hi: `खरीदार की ${n} शर्तें पढ़ी गईं; ${open.length} की पुष्टि आपको करनी है। विवरण (English): ${summary}`,
+    ...(open.length ? fixFields("coverage", { page: first?.page ?? spec.clauses[0]?.page ?? "?" }) : {}),
     atc_items: items,
   });
 

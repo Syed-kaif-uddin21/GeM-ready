@@ -21,6 +21,7 @@ import {
   TenderSpec,
 } from "@/lib/types";
 import { cleanClauseRef } from "@/lib/auditFormat";
+import { fixText } from "@/lib/auditFixes";
 import { tr, translateAuditText, translateRuleTitle } from "@/lib/i18n";
 import AuditProblemInspector from "./AuditProblemInspector";
 import { closingLabel } from "./AuditSummaryBar";
@@ -160,6 +161,11 @@ export default function ComplianceMatrix({
               {!isExpanded && collapsedTakeaway && (
                 <div className="mt-0.5 text-xs text-[#5A574F] tabular-nums-ui truncate">
                   {collapsedTakeaway}
+                </div>
+              )}
+              {!isExpanded && check.status !== "PASS" && fixText(check, lang) && (
+                <div className="mt-0.5 text-xs leading-snug text-[#2C2E2B] line-clamp-2">
+                  <span className="font-semibold">{tr(lang, "what_to_do")}</span> {fixText(check, lang)}
                 </div>
               )}
             </div>

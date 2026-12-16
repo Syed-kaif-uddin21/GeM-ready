@@ -10,6 +10,7 @@ import {
   TenderSpec,
 } from "@/lib/types";
 import { cleanClauseRef } from "@/lib/auditFormat";
+import { fixText } from "@/lib/auditFixes";
 import { tr, translateAuditText, translateFixLabel } from "@/lib/i18n";
 import { REFERENCE_TODAY } from "@/lib/mockData";
 import { diffDaysISO, formatDisplayDate } from "@/lib/rulesEngine";
@@ -250,6 +251,13 @@ export default function AuditProblemInspector({
       <p className="text-xs leading-relaxed text-[#2C2E2B] tabular-nums-ui pt-2">
         {explanation}
       </p>
+
+      {/* What the seller can do about it (flagged rows only) */}
+      {check.status !== "PASS" && fixText(check, lang) && (
+        <p className="rounded-xl border border-[#E8D5B0] bg-[#FEF9EF] px-3 py-2 text-xs leading-relaxed text-[#2C2E2B]">
+          <span className="font-semibold text-[#111312]">{tr(lang, "what_to_do")}</span> {fixText(check, lang)}
+        </p>
+      )}
 
       {/* Clean 2-Row Human Comparison with Explicit Mismatch Highlighting */}
       <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] divide-y divide-[#EFE8DC] text-xs tabular-nums-ui">

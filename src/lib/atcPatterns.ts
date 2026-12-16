@@ -647,7 +647,7 @@ export const ATC_PATTERNS: AtcPattern[] = [
   "group": "declaration",
   "kind": "declaration",
   "title": "Malicious-code certificate",
-  "regex": "malicious\\s+code|embedded\\s+malicious",
+  "regex": "malicious\\s+(?:code|certificate)|embedded\\s+malicious",
   "params": {
    "names": [
     "malicious code"
