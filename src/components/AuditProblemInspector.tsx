@@ -49,6 +49,26 @@ const ATC_LIST_TEXT = {
   meet: { en: "I meet this", kn: "ನಾನು ಪೂರೈಸುತ್ತೇನೆ", hi: "यह शर्त पूरी है" },
   undo: { en: "Undo", kn: "ರದ್ದುಮಾಡಿ", hi: "वापस लें" },
   showDone: { en: "Show confirmed", kn: "ಖಚಿತಪಡಿಸಿದವು ತೋರಿಸಿ", hi: "पुष्टि की गई दिखाएँ" },
+  sink: { en: "Can sink your bid", kn: "ನಿಮ್ಮ ಬಿಡ್ ಅನ್ನು ತಿರಸ್ಕರಿಸಬಹುದಾದವು", hi: "जो आपकी बिड डुबा सकती हैं" },
+  sinkNote: {
+    en: "What the bid is judged on: documents to upload, your product's specification and data sheet, samples, service presence, Make in India, EMD.",
+    kn: "ಬಿಡ್ ಅನ್ನು ಇವುಗಳ ಮೇಲೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ: ಅಪ್‌ಲೋಡ್ ಮಾಡಬೇಕಾದ ದಾಖಲೆಗಳು, ಉತ್ಪನ್ನದ ವಿವರಣೆ, ಮಾದರಿಗಳು, ಸೇವಾ ಕೇಂದ್ರ, ಮೇಕ್ ಇನ್ ಇಂಡಿಯಾ, EMD.",
+    hi: "बिड इन पर परखी जाती है: अपलोड करने वाले दस्तावेज़, उत्पाद का विनिर्देश और डेटा शीट, सैंपल, सर्विस सेंटर, मेक इन इंडिया, EMD।",
+  },
+  read: { en: "Read these yourself", kn: "ಇವುಗಳನ್ನು ನೀವೇ ಓದಿ", hi: "इन्हें स्वयं पढ़ें" },
+  readNote: {
+    en: "No rule could place these clauses, so we cannot tell you how much they matter.",
+    kn: "ಯಾವುದೇ ನಿಯಮ ಈ ಷರತ್ತುಗಳನ್ನು ಗುರುತಿಸಲಿಲ್ಲ.",
+    hi: "कोई नियम इन शर्तों को पहचान नहीं सका।",
+  },
+  order: { en: "Terms of the order", kn: "ಆದೇಶದ ಷರತ್ತುಗಳು", hi: "ऑर्डर की शर्तें" },
+  orderNote: {
+    en: "Warranty, delivery, taxes, inspection, payment, penalties. You accept them by bidding: they bind the order, and rarely decide who qualifies.",
+    kn: "ವಾರಂಟಿ, ಡೆಲಿವರಿ, ತೆರಿಗೆ, ತಪಾಸಣೆ, ಪಾವತಿ, ದಂಡ. ಬಿಡ್ ಮಾಡುವ ಮೂಲಕ ನೀವು ಇವನ್ನು ಒಪ್ಪುತ್ತೀರಿ.",
+    hi: "वारंटी, डिलीवरी, कर, निरीक्षण, भुगतान, जुर्माना। बिड करके आप इन्हें स्वीकार करते हैं।",
+  },
+  showOrder: { en: "Show terms of the order", kn: "ಆದೇಶದ ಷರತ್ತುಗಳನ್ನು ತೋರಿಸಿ", hi: "ऑर्डर की शर्तें दिखाएँ" },
+  hideOrder: { en: "Hide terms of the order", kn: "ಆದೇಶದ ಷರತ್ತುಗಳನ್ನು ಮರೆಮಾಡಿ", hi: "ऑर्डर की शर्तें छिपाएँ" },
   hideDone: { en: "Hide confirmed", kn: "ಖಚಿತಪಡಿಸಿದವು ಮರೆಮಾಡಿ", hi: "पुष्टि की गई छिपाएँ" },
 };
 
@@ -64,8 +84,13 @@ function AtcConfirmList({
   onConfirm?: (ids: string[], confirmed: boolean) => void;
 }) {
   const [showDone, setShowDone] = useState(false);
+  const [showOrder, setShowOrder] = useState(false);
   const done = items.filter((i) => i.confirmed).length;
   const shown = showDone ? items : items.filter((i) => !i.confirmed);
+  const tiers = (["sink", "read", "order"] as const)
+    .map((t) => ({ t, list: shown.filter((i) => (i.tier ?? "read") === t), open: items.filter((i) => (i.tier ?? "read") === t && !i.confirmed).length }))
+    .filter((g) => g.list.length > 0);
+  const noteFor = { sink: ATC_LIST_TEXT.sinkNote, read: ATC_LIST_TEXT.readNote, order: ATC_LIST_TEXT.orderNote };
   const progress =
     lang === "kn" ? `${items.length} ರಲ್ಲಿ ${done} ಖಚಿತ` : lang === "hi" ? `${items.length} में से ${done} की पुष्टि` : `${done} of ${items.length} confirmed`;
   return (
@@ -78,8 +103,27 @@ function AtcConfirmList({
         <div className="h-full rounded-full bg-[#1B4332] transition-all" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
       </div>
       <p className="text-xs leading-relaxed text-[#5A574F]">{ATC_LIST_TEXT.note[lang]}</p>
-      <ul className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
-        {shown.map((it) => (
+      <div className="max-h-[480px] space-y-3 overflow-y-auto pr-1">
+      {tiers.map(({ t, list, open }) => (
+      <div key={t} className="space-y-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h5 className={`text-xs font-semibold ${t === "sink" ? "text-[#9B2C2C]" : "text-[#111312]"}`}>
+            {ATC_LIST_TEXT[t][lang]} ({open})
+          </h5>
+          {t === "order" && (
+            <button
+              type="button"
+              onClick={() => setShowOrder((v) => !v)}
+              className="text-[11px] font-semibold text-[#1B4332] underline-offset-2 hover:underline"
+            >
+              {showOrder ? ATC_LIST_TEXT.hideOrder[lang] : ATC_LIST_TEXT.showOrder[lang]}
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] leading-relaxed text-[#5A574F]">{noteFor[t][lang]}</p>
+      {(t !== "order" || showOrder) && (
+      <ul className="space-y-1.5">
+        {list.map((it) => (
           <li
             key={it.ids[0]}
             className={`flex items-start gap-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
@@ -106,6 +150,10 @@ function AtcConfirmList({
           </li>
         ))}
       </ul>
+      )}
+      </div>
+      ))}
+      </div>
       {done > 0 && (
         <button
           type="button"

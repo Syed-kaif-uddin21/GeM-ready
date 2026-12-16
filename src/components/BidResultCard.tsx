@@ -200,6 +200,13 @@ export default function BidResultCard({
           sellerName: company?.legal_name,
           signatory: company?.signatory_name,
           designation: company?.signatory_designation,
+          // When our check found it met from the seller's documents, name what it read.
+          evidence:
+            latest.verdict === "missed"
+              ? latest.matched
+                  .filter((m) => m.status === "PASS" && !m.seller_confirmed)
+                  .map((m) => ({ title: m.title, page: null }))
+              : undefined,
         })
       : "";
   const showDraft = advice ? advice.advice !== "unlikely" || draftAnyway : false;

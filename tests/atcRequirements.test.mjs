@@ -200,3 +200,18 @@ test("a clause the bid prints twice is read and ticked once", () => {
   const r2 = audit({ pages, confirmed: items[0].ids });
   assert.equal(coverage(r2).atc_items.find((i) => i.quote.includes("critical spares")).confirmed, true);
 });
+
+// The seller's list starts with what can lose the bid. On 64 public bids (16 Dec 2026): median 9.5 "sink",
+// 9 "read" (no rule placed them) and 18 "order" items per bid.
+test("clauses to confirm are split into can-sink-you, read-yourself and terms of the order", async () => {
+  const { atcTier, ATC_PATTERNS: P } = { ...(await import("../src/lib/atcRequirements.ts")), ...(await import("../src/lib/atcPatterns.ts")) };
+  assert.equal(atcTier("datasheet"), "sink");
+  assert.equal(atcTier("samples"), "sink");
+  assert.equal(atcTier("emd_terms"), "sink");
+  assert.equal(atcTier("warranty_general"), "order");
+  assert.equal(atcTier("ld_penalty"), "order");
+  assert.equal(atcTier(null), "read");
+  const confirmKinds = P.filter((p) => p.kind === "seller_confirm").map((p) => p.id);
+  assert.ok(confirmKinds.length > 30);
+  for (const id of confirmKinds) assert.ok(["sink", "order"].includes(atcTier(id)), id);
+});

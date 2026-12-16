@@ -310,7 +310,14 @@ export interface AuditCheckResult {
   /** PASS because the seller ticked "I meet this", not because GeM-Ready read it in their documents. */
   seller_confirmed?: boolean;
   /** On the buyer-clause check: each clause only the seller can confirm, and whether they have. */
-  atc_items?: { ids: string[]; pages: (number | null)[]; quote: string; confirmed: boolean }[];
+  atc_items?: {
+    ids: string[];
+    pages: (number | null)[];
+    quote: string;
+    confirmed: boolean;
+    /** sink: can lose the bid at evaluation; read: no rule placed it; order: a term of the order. */
+    tier?: "sink" | "read" | "order";
+  }[];
 }
 
 export interface AuditReport {
