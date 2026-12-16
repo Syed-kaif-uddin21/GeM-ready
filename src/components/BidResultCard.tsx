@@ -81,9 +81,9 @@ const T: Record<string, L> = {
   draft: { en: "Draft for you to paste on GeM (we never send it)", kn: "GeM ನಲ್ಲಿ ನೀವೇ ಅಂಟಿಸಲು ಕರಡು (ನಾವು ಕಳುಹಿಸುವುದಿಲ್ಲ)", hi: "GeM पर आप स्वयं चिपकाएँ, यह मसौदा (हम कभी नहीं भेजते)" },
   showDraft: { en: "Show the draft anyway", kn: "ಆದರೂ ಕರಡು ತೋರಿಸಿ", hi: "फिर भी मसौदा दिखाएँ" },
   draftTip: {
-    en: "It points only to documents already in your bid: buyers refuse new ones sent with a representation (Attal Plastics, Delhi HC, 6 May 2025). The buyer decides.",
-    kn: "ಇದು ನಿಮ್ಮ ಬಿಡ್‌ನಲ್ಲಿದ್ದ ದಾಖಲೆಗಳನ್ನೇ ಉಲ್ಲೇಖಿಸುತ್ತದೆ: ಹೊಸ ದಾಖಲೆಗಳನ್ನು ಖರೀದಿದಾರರು ಒಪ್ಪುವುದಿಲ್ಲ. ಖರೀದಿದಾರರೇ ನಿರ್ಧರಿಸುತ್ತಾರೆ.",
-    hi: "यह केवल बिड में पहले से मौजूद दस्तावेज़ों का ज़िक्र करता है: नए दस्तावेज़ खरीदार नहीं मानते। फ़ैसला खरीदार का है।",
+    en: "It points only to documents already in your bid: buyers have refused new ones sent with a representation, and the Delhi High Court upheld it (Attal Plastics, 6 May 2025). The buyer decides.",
+    kn: "ಇದು ನಿಮ್ಮ ಬಿಡ್‌ನಲ್ಲಿದ್ದ ದಾಖಲೆಗಳನ್ನೇ ಉಲ್ಲೇಖಿಸುತ್ತದೆ: ಪ್ರಾತಿನಿಧ್ಯದೊಂದಿಗೆ ಕಳುಹಿಸಿದ ಹೊಸ ದಾಖಲೆಗಳನ್ನು ಖರೀದಿದಾರರು ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ, ದೆಹಲಿ ಹೈಕೋರ್ಟ್ ಅದನ್ನು ಎತ್ತಿಹಿಡಿದಿದೆ (ಅಟಾಲ್ ಪ್ಲಾಸ್ಟಿಕ್ಸ್, 6 ಮೇ 2025). ಖರೀದಿದಾರರೇ ನಿರ್ಧರಿಸುತ್ತಾರೆ.",
+    hi: "यह केवल बिड में पहले से मौजूद दस्तावेज़ों का ज़िक्र करता है: प्रतिवेदन के साथ भेजे गए नए दस्तावेज़ खरीदार ने ठुकराए हैं, और दिल्ली हाईकोर्ट ने इसे सही ठहराया (अटल प्लास्टिक्स, 6 मई 2025)। फ़ैसला खरीदार का है।",
   },
   shown: {
     en: "This bid shows bidders' documents to all bidders: anything you attach to a representation can be seen by your rivals.",

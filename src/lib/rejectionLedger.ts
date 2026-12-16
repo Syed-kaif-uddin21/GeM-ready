@@ -6,9 +6,9 @@
  *  - places that reason against our own rules (plain patterns, no AI), and compares it with what our check
  *    said before the bid: we warned you, we missed it, you ticked it yourself, or no rule covers it yet;
  *  - says whether a representation is worth raising, before drafting one. GeM gives a disqualified bidder one
- *    representation within 48 hours after technical evaluation (GeM seller FAQ, read 15 Dec 2026). Buyers refuse
- *    documents sent with it that were not in the bid (Attal Plastics, Delhi HC, 6 May 2025), so the draft points
- *    only to documents already uploaded;
+ *    representation within 48 hours after technical evaluation (GeM seller FAQ, read 15 Dec 2026). Buyers have refused
+ *    new documents sent with a representation, and the Delhi High Court upheld a disqualification where a fresh CA
+ *    certificate came with it (Attal Plastics, 6 May 2025), so the draft points only to documents already uploaded;
  *  - gives back the buyer's record: what sellers were rejected for by this buyer, as counts only, once enough
  *    reports exist that no single seller can be picked out;
  *  - lists every rejection no rule caught, for a person to turn into a rule and a test that must pass before
@@ -177,19 +177,25 @@ export interface ReasonKind {
   label: string;
   rx: RegExp;
   rules: string[];
+  /**
+   * True when this kind is a document reason that no pre-bid rule looks for yet. It has no rules, but it is not
+   * "outside": the ledger queues it as new, for a person to turn into a rule. A kind with no rules and no flag
+   * is outside any document check.
+   */
+  noRuleYet?: boolean;
 }
 
 export const REASON_KINDS: ReasonKind[] = [
   {
     id: "turnover",
     label: "Turnover",
-    rx: /turn\s?over|financial\s+(?:criteri(?:on|a)|standing|capacity|eligibility)|\bnet\s*worth\b/i,
+    rx: /turn\s?over|financial\s+(?:criteri(?:on|a)|standing|capacity|eligibility)|\bnet\s*worth\b|balance\s+sheet|profit\s+(?:and|&)\s+loss/i,
     rules: ["RULE_TURNOVER_MATH", "ATC_REQ_TURNOVER", "ATC_REQ_DOCS_TURNOVER", "ATC_REQ_NET_WORTH", "ATC_REQ_BALANCE_SHEET", "ATC_REQ_CA_CERT", "RULE_CA_UDIN"],
   },
   {
     id: "experience",
     label: "Experience or past work",
-    rx: /experience|past\s+(?:performance|orders?|supplies|work)|similar\s+(?:work|nature)|work\s+orders?|purchase\s+orders?|completion\s+certificate|\bWCC\b|letters?\s+of\s+(?:acceptance|award)|\bLoAs?\b|retail\s+(?:sales?|experience)|invoices?/i,
+    rx: /experience|past\s+(?:performance|orders?|supplies|work)|similar\s+(?:work|nature)|work\s+orders?|purchase\s+orders?|completion\s+certificate|\bWCC\b|letters?\s+of\s+(?:acceptance|award)|\bLoAs?\b|retail\s+(?:sales?|experience)|invoices?|letters?\s+from\s+(?:at\s+least\s+)?\d+\s+organi[sz]ations|only\s+for\s+(?:one|two|three|\d+)\s+years?|\(\s*\d+\s+years?\s*\)/i,
     rules: ["RULE_PAST_WORK_ORDER", "ATC_REQ_EXPERIENCE", "ATC_REQ_DOCS_EXPERIENCE", "ATC_REQ_PAST_ORDERS_GOVT", "ATC_REQ_PAST_GOVT_BUYERS", "ATC_REQ_COMPLETION_CERTS"],
   },
   {
@@ -207,7 +213,7 @@ export const REASON_KINDS: ReasonKind[] = [
   {
     id: "oem",
     label: "OEM authorisation",
-    rx: /\bOEM\b|\bMAF\b|manufacturer'?s?\s+authori[sz]ation|authori[sz]ation\s+(?:certificate|letter)/i,
+    rx: /\bMAF\b|(?:OEM|manufacturer'?s?)\s+authori[sz]ation|authori[sz]ation\s+(?:certificate|letter)/i,
     rules: ["RULE_ATC_OEM_EMD", "ATC_REQ_OEM_AUTHORISATION", "ATC_REQ_TURNOVER"],
   },
   {
@@ -219,14 +225,14 @@ export const REASON_KINDS: ReasonKind[] = [
   {
     id: "certificate",
     label: "A certificate or licence",
-    rx: /\bISO\b|\bBIS\b|\bNABL\b|licen[cs]e|certificat(?:e|ion)\s+(?:not|expired|invalid|missing)|expired|validity/i,
+    rx: /\bISO\b|\bBIS\b|\bNABL\b|\bFSSAI\b|licen[cs]e|certificat(?:e|ion)\s+(?:not|expired|invalid|missing)|expired|validity/i,
     rules: ["RULE_ISO_EXPIRY_WINDOW", "ATC_REQ_ISO", "ATC_REQ_BIS", "ATC_REQ_NABL", "ATC_REQ_TRADE_LICENCE", "ATC_REQ_DRUG_LICENCE", "ATC_REQ_FSSAI", "ATC_REQ_LABOUR_LICENCE", "ATC_REQ_PSARA", "ATC_REQ_FACTORY_LICENCE"],
   },
   {
     id: "identity",
     label: "PAN, GST or registration",
-    rx: /\bPAN\b|\bGST(?:IN)?\b|registration\s+(?:certificate|not)|\bITR\b|income\s+tax\s+return/i,
-    rules: ["RULE_IDENTITY_PAN_GST", "ATC_REQ_PAN_GST", "ATC_REQ_ITR"],
+    rx: /\bPAN\b(?!\s+India)|\bGST(?:IN)?\b|\bE(?:PF|SI)C?O?\b|registration\s+(?:certificate|not)|\bITR\b|income\s+tax\s+return/i,
+    rules: ["RULE_IDENTITY_PAN_GST", "ATC_REQ_PAN_GST", "ATC_REQ_ITR", "ATC_REQ_EPF_ESIC"],
   },
   {
     id: "make_in_india",
@@ -237,19 +243,77 @@ export const REASON_KINDS: ReasonKind[] = [
   {
     id: "technical",
     label: "Technical specification or samples",
-    rx: /specification|technical(?:ly)?\s+(?:non[-\s]?(?:compliant|responsive)|not\s+(?:meeting|compliant|suitable))|data\s?sheet|brochure|samples?/i,
+    rx: /specification|technical(?:ly)?\s+(?:non[-\s]?(?:compliant|responsive)|not\s+(?:meeting|compliant|suitable))|(?:does|do)\s+not\s+(?:fully\s+)?compl(?:y|ies)|technical\s+requirements?|data\s?sheet|brochure|samples?/i,
     rules: ["ATC_REQ_SPEC_COMPLIANCE", "ATC_REQ_DATASHEET", "ATC_REQ_SAMPLES", "ATC_REQ_TYPE_TEST"],
   },
   {
     id: "documents",
     label: "A document missing or not readable",
-    rx: /not\s+(?:been\s+)?(?:uploaded|submitted|attached|provided|legible|readable)|non[-\s]?submission|missing|incomplete|illegible/i,
+    rx: /not\s+(?:been\s+)?(?:uploaded|submitted|attached|provided|legible|readable)(?!\s+(?:the\s+)?representation)|not\s+enclosed|supporting\s+documents|failed\s+to\s+(?:submit|upload)|non[-\s]?submission|missing|incomplete|illegible/i,
     rules: ["RULE_PACKET_SEQUENCE", "ATC_REQ_ALL_DOCUMENTS", "ATC_REQ_ATTACHED_DOCUMENT", "RULE_ATC_COVERAGE"],
   },
+  {
+    id: "letterhead_papers",
+    label: "Supporting papers on the OEM's letterhead",
+    rx: /letter\s*head|malicious\s+(?:certificate|code)|escalation\s+matrix|toll\s*free\s+number/i,
+    rules: ["ATC_REQ_MALICIOUS_CODE", "ATC_REQ_ESCALATION_MATRIX", "ATC_REQ_TOLL_FREE", "ATC_REQ_SERVICE_PRESENCE"],
+  },
+  {
+    id: "offices",
+    label: "Offices or presence across India",
+    rx: /\bPAN\s+India\b|registered\s+offices?|\boffices?\s+in\s+India/i,
+    rules: ["ATC_REQ_LOCAL_OFFICE", "ATC_REQ_SERVICE_PRESENCE"],
+  },
+  /* Document reasons no pre-bid rule checks yet: the ledger queues them as new (a person turns them into rules). */
+  {
+    id: "past_order_size",
+    label: "A past order of a stated size or quantity",
+    rx: /previously\s+executed\s+order|\b\d+\s*(?:TB|PB)\b/i,
+    rules: [],
+    noRuleYet: true,
+  },
+  {
+    id: "solution_size_limit",
+    label: "A size or rack limit on the proposed solution",
+    rx: /\b\d+\s*U\b|\bracks?\b|rack\s+units?/i,
+    rules: [],
+    noRuleYet: true,
+  },
+  /* Outside any document check: no seller document could have caught these before the bid. */
   {
     id: "ip_address",
     label: "Same IP address as another bidder",
     rx: /\bIP\s*address|same\s+(?:IP|device|system|computer)/i,
+    rules: [],
+  },
+  {
+    id: "presentation_not_attended",
+    label: "Presentation or demonstration not attended",
+    rx: /did\s+not\s+attend|not\s+attended/i,
+    rules: [],
+  },
+  {
+    id: "score_below_cutoff",
+    label: "Technical or QCBS score below the cut-off",
+    rx: /minimum\s+qualifying\s+(?:score|marks)|(?:score|marks)\s+(?:below|less\s+than|lower\s+than)\s+\d+|(?:below|less\s+than)\s+\d+\s+marks|cut-?off\s+(?:score|marks)/i,
+    rules: [],
+  },
+  {
+    id: "lack_of_understanding",
+    label: "Committee found a lack of understanding",
+    rx: /lack\s+of\s+understanding/i,
+    rules: [],
+  },
+  {
+    id: "did_not_participate",
+    label: "Did not participate",
+    rx: /did\s+not\s+participate/i,
+    rules: [],
+  },
+  {
+    id: "representation_not_filed",
+    label: "Representation not filed on GeM",
+    rx: /not\s+(?:submitted|filed|made|raised)\s+(?:a\s+|any\s+|the\s+)?representation/i,
     rules: [],
   },
 ];
@@ -294,7 +358,7 @@ export type CheckRow = Pick<AuditCheckResult, "rule_id" | "title" | "status" | "
  * missed:        disqualified on something our check marked PASS from the seller's documents. The refund applies.
  * you_confirmed: disqualified on something that was PASS only because the seller ticked "I meet this".
  * new:           disqualified for a reason no rule in this check covers. A person turns it into a rule.
- * outside:       disqualified for something no document check can see (a shared IP address).
+ * outside:       disqualified for something no document check can see (a shared IP address, a presentation, a score).
  */
 export type LedgerVerdict = "qualified" | "warned" | "missed" | "you_confirmed" | "new" | "outside";
 
@@ -346,7 +410,7 @@ export function recordResult(report: ResultReport, check: CheckRow[], taught: Re
   const kinds = classifyReason(report.reason, taught);
   const ids = kinds.map((k) => k.id);
   const cases = COURT_CASES.filter((c) => c.kinds.some((k) => ids.includes(k))).map((c) => c.id);
-  if (kinds.length && kinds.every((k) => k.rules.length === 0)) {
+  if (kinds.length && kinds.every((k) => k.rules.length === 0 && !k.noRuleYet)) {
     return { ...base, kinds: ids, matched: [], verdict: "outside", refund: null, cases };
   }
   const prefixes = kinds.flatMap((k) => k.rules);
@@ -437,8 +501,9 @@ export type RaiseAdvice = "worth_raising" | "your_call" | "unlikely";
 /**
  * Before drafting anything: is the one-time representation worth spending on this rejection? Plain rules on what
  * our check said before the bid. A representation can ask the buyer to re-read what was filed; it cannot add a
- * document that was not filed (Attal Plastics v. Union of India, Delhi HC, 6 May 2025: "new documents submitted
- * with representation are not acceptable"). The buyer decides.
+ * document that was not filed (Attal Plastics v. Union of India, Delhi HC, 6 May 2025: the buyer, NSIC, refused a
+ * fresh CA certificate sent with the representation, and the court upheld the disqualification; the same buyer wording
+ * is recorded in Manjeet Plastic Industries, same date). The buyer decides.
  */
 export function raiseAdvice(entry: LedgerEntry): { advice: RaiseAdvice; why: string } | null {
   if (entry.result !== "disqualified") return null;
