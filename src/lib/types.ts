@@ -106,6 +106,8 @@ export interface TenderSpec {
   min_experience_years: number;
   min_single_work_order_lakhs: number;
   requires_iso_9001: boolean;
+  /** The bid itself says the ISO certificate must stay valid through the offer validity. Missing = treated as printed. */
+  iso_window_printed?: boolean;
   requires_udin: boolean;
   mandatory_declarations: string[];
   packet_sequence: {

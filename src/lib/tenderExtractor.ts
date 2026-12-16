@@ -717,6 +717,7 @@ export function buildTenderSpec(
     min_experience_years: minExp,
     min_single_work_order_lakhs: minOrder,
     requires_iso_9001: Boolean(ex.iso9001),
+    iso_window_printed: Boolean(ex.isoWindow),
     requires_udin: Boolean(ex.udin),
     mandatory_declarations: ex.declarations.map((d) => d.label),
     packet_sequence,

@@ -43,6 +43,7 @@ const SCENARIOS = [
   { docs: without("iso"), tender: { requires_iso_9001: true } },
   { docs: INITIAL_VAULT_DOCS.map((d) => (d.doc_type === "iso" ? { ...d, expiry_date: "2020-01-01" } : d)), tender: { requires_iso_9001: true } },
   { docs: INITIAL_VAULT_DOCS.map((d) => (d.doc_type === "iso" ? { ...d, expiry_date: null } : d)), tender: { requires_iso_9001: true } },
+  { docs: INITIAL_VAULT_DOCS.map((d) => (d.doc_type === "iso" ? { ...d, expiry_date: "2027-01-20" } : d)), tender: { requires_iso_9001: true, iso_window_printed: false } },
   { tender: { unknown_fields: ["bid_end_date", "min_turnover_lakhs", "min_experience_years", "emd_amount_inr", "mandatory_declarations"] } },
   { tender: { atc_review: review } },
   { company: { seller_type: "reseller" }, tender: { oem_min_turnover_lakhs: 5000 } },
@@ -114,6 +115,10 @@ test("every flagged buyer-clause row (ATC_REQ_*) and the coverage row has a fix;
 test("fix wording: ISO that lapses early, turnover, per-year proof, clause to confirm", () => {
   const iso = row(run({ docs: INITIAL_VAULT_DOCS.map((d) => (d.doc_type === "iso" ? { ...d, expiry_date: "2020-01-01" } : d)), tender: { requires_iso_9001: true } }), "RULE_ISO_EXPIRY_WINDOW");
   assert.equal(iso.fix_en, "Renew the ISO certificate and upload the new one, or ask the buyer in the pre-bid window whether the renewal will be accepted.");
+
+  const lapse = row(run({ docs: INITIAL_VAULT_DOCS.map((d) => (d.doc_type === "iso" ? { ...d, expiry_date: "2027-01-20" } : d)), tender: { requires_iso_9001: true, iso_window_printed: false } }), "RULE_ISO_EXPIRY_WINDOW");
+  assert.equal(lapse.status, "VERIFY");
+  assert.equal(lapse.fix_en, "Renew the ISO certificate before you bid, or ask the buyer in the pre-bid window whether it must stay valid through the offer validity.");
 
   const turn = row(run({ company: { avg_turnover_lakhs: 0 }, tender: { mse_exempt_turnover_experience: false } }), "RULE_TURNOVER_MATH");
   assert.match(turn.fix_en, /^Check whether the bid gives MSE relief on turnover; if it is unclear, ask the buyer in the pre-bid window before you bid\./);

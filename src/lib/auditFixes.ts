@@ -129,6 +129,12 @@ export const FIXES = {
     kn: "ISO ಪ್ರಮಾಣಪತ್ರವನ್ನು ನವೀಕರಿಸಿ ಹೊಸದನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ, ಅಥವಾ ನವೀಕರಣವನ್ನು ಒಪ್ಪುತ್ತಾರೆಯೇ ಎಂದು ಬಿಡ್ ಮೊದಲಿನ ಅವಧಿಯಲ್ಲಿ ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.",
     hi: "ISO प्रमाणपत्र का नवीनीकरण कराकर नया अपलोड करें, या प्री-बिड अवधि में खरीदार से पूछें कि क्या नवीनीकरण मान्य होगा।",
   },
+  // kn and hi below need a native speaker's check.
+  iso_lapses_in_validity: {
+    en: "Renew the ISO certificate before you bid, or ask the buyer in the pre-bid window whether it must stay valid through the offer validity.",
+    kn: "ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ISO ಪ್ರಮಾಣಪತ್ರವನ್ನು ನವೀಕರಿಸಿ, ಅಥವಾ ಆಫರ್ ಮಾನ್ಯತೆಯ ಅವಧಿಯವರೆಗೆ ಅದು ಮಾನ್ಯವಾಗಿರಬೇಕೇ ಎಂದು ಬಿಡ್ ಮೊದಲಿನ ಅವಧಿಯಲ್ಲಿ ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.",
+    hi: "बिड लगाने से पहले ISO प्रमाणपत्र का नवीनीकरण कराएँ, या प्री-बिड अवधि में खरीदार से पूछें कि क्या वह ऑफ़र की वैधता अवधि तक मान्य रहना ज़रूरी है।",
+  },
   iso_no_expiry: {
     en: "Add the expiry date printed on the ISO certificate to its Vault entry, so the check can compare it with the bid's window.",
     kn: "ISO ಪ್ರಮಾಣಪತ್ರದಲ್ಲಿ ಮುದ್ರಿತವಾದ ಮುಕ್ತಾಯ ದಿನಾಂಕವನ್ನು ವಾಲ್ಟ್‌ನಲ್ಲಿ ಸೇರಿಸಿ, ಆಗ ಪರಿಶೀಲನೆ ಬಿಡ್‌ನ ಅವಧಿಯೊಂದಿಗೆ ಹೋಲಿಸಬಹುದು.",

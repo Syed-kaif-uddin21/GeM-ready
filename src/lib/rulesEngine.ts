@@ -633,7 +633,11 @@ export function runDeterministicAudit(
   const isoPass = Boolean(isoExpiry && isoDaysMargin >= 0);
   const isoNotAsked = !tender.requires_iso_9001;
   const windowUnknown = unknown.has("bid_end_date") || unknown.has("bid_validity_days");
-  const isoStatus: AuditCheckResult["status"] = isoNotAsked ? "PASS" : windowUnknown ? "VERIFY" : isoPass ? "PASS" : "FAIL_FATAL";
+  // Only a bid that prints the window makes a lapse inside the offer validity fatal; an expiry before the bid end date always is.
+  const isoWindowPrinted = tender.iso_window_printed !== false;
+  const isoValidAtClose = Boolean(isoExpiry && !windowUnknown && diffDaysISO(tender.bid_end_date, isoExpiry) >= 0);
+  const isoLapsesInWindow = !isoNotAsked && !windowUnknown && !isoPass && isoValidAtClose && !isoWindowPrinted;
+  const isoStatus: AuditCheckResult["status"] = isoNotAsked ? "PASS" : windowUnknown ? "VERIFY" : isoPass ? "PASS" : isoLapsesInWindow ? "VERIFY" : "FAIL_FATAL";
 
   checks.push({
     rule_id: "RULE_ISO_EXPIRY_WINDOW",
@@ -652,10 +656,14 @@ export function runDeterministicAudit(
       ? "Missing ISO 9001 certificate"
       : isoPass
       ? `Valid +${isoDaysMargin}d past cutoff`
+      : isoLapsesInWindow
+      ? "Lapses during the offer validity: check the bid"
       : `Expires ${Math.abs(isoDaysMargin)}d before ${formatDisplayDate(requiredCertValidUntil)}`,
     requirement_summary: isoNotAsked
       ? "No ISO 9001 certification required."
-      : `Valid ISO 9001:2015 certificate through ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days}d).`,
+      : windowUnknown || isoWindowPrinted
+      ? `Valid ISO 9001:2015 certificate through ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days}d).`
+      : `Valid ISO 9001:2015 certificate on the bid end date (${formatDisplayDate(tender.bid_end_date)}). The bid does not say it must stay valid through the offer validity.`,
     vault_summary: !isoDoc
       ? "No ISO 9001 certificate in Vault"
       : isoExpiry
@@ -674,6 +682,14 @@ export function runDeterministicAudit(
     explanation_hi: isoPass
       ? `ISO 9001:2015 प्रमाणपत्र ${formatDisplayDate(isoExpiry!)} तक वैध है, जो आवश्यक ${formatDisplayDate(requiredCertValidUntil)} की सीमा को पूरा करता है।`
       : `ISO 9001:2015 प्रमाणपत्र ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} को समाप्त होता है, जो ${formatDisplayDate(requiredCertValidUntil)} की आवश्यक सीमा से ${Math.abs(isoDaysMargin)} दिन पहले है। वॉल्ट में नवीनीकृत प्रमाणपत्र अपलोड करें।`,
+    ...(isoLapsesInWindow
+      ? {
+          explanation_en: `ISO 9001:2015 expires ${formatDisplayDate(isoExpiry!)}, after the bid end date (${formatDisplayDate(tender.bid_end_date)}) but ${Math.abs(isoDaysMargin)} days before ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days} days). The bid does not say the certificate must stay valid through the offer validity, so check with the buyer. Renewing before you bid is safest.`,
+          // kn and hi: need a native speaker's check.
+          explanation_kn: `ISO 9001:2015 ಪ್ರಮಾಣಪತ್ರವು ${formatDisplayDate(isoExpiry!)} ರಂದು ಮುಕ್ತಾಯಗೊಳ್ಳುತ್ತದೆ; ಇದು ಬಿಡ್ ಮುಕ್ತಾಯ ದಿನಾಂಕದ (${formatDisplayDate(tender.bid_end_date)}) ನಂತರ, ಆದರೆ ${formatDisplayDate(requiredCertValidUntil)} (ಬಿಡ್ ಮುಕ್ತಾಯ + ${tender.bid_validity_days} ದಿನ) ಕ್ಕಿಂತ ${Math.abs(isoDaysMargin)} ದಿನ ಮೊದಲು. ಆಫರ್ ಮಾನ್ಯತೆಯ ಅವಧಿಯವರೆಗೆ ಪ್ರಮಾಣಪತ್ರ ಮಾನ್ಯವಾಗಿರಬೇಕು ಎಂದು ಬಿಡ್ ಹೇಳುವುದಿಲ್ಲ; ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ. ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ನವೀಕರಿಸುವುದು ಸುರಕ್ಷಿತ.`,
+          explanation_hi: `ISO 9001:2015 प्रमाणपत्र ${formatDisplayDate(isoExpiry!)} को समाप्त होता है, जो बिड की अंतिम तिथि (${formatDisplayDate(tender.bid_end_date)}) के बाद है, पर ${formatDisplayDate(requiredCertValidUntil)} (अंतिम तिथि + ${tender.bid_validity_days} दिन) से ${Math.abs(isoDaysMargin)} दिन पहले। बिड यह नहीं कहती कि प्रमाणपत्र ऑफ़र की वैधता अवधि तक मान्य रहना चाहिए; खरीदार से पूछें। बिड लगाने से पहले नवीनीकरण कराना सबसे सुरक्षित है।`,
+        }
+      : {}),
     ...(isoNotAsked
       ? {
           explanation_en: "This bid does not ask for an ISO 9001 certificate.",
@@ -918,7 +934,7 @@ export function runDeterministicAudit(
           ? "wo_unread"
           : "wo_unverified";
       case "RULE_ISO_EXPIRY_WINDOW":
-        return windowUnknown ? "iso_window" : !isoDoc ? "iso_missing" : !isoExpiry ? "iso_no_expiry" : "iso_expired";
+        return windowUnknown ? "iso_window" : !isoDoc ? "iso_missing" : !isoExpiry ? "iso_no_expiry" : isoLapsesInWindow ? "iso_lapses_in_validity" : "iso_expired";
       case "RULE_MANDATORY_DECLARATIONS":
         return declUnknown ? "decl_unknown" : "decl_pending";
       case "RULE_PACKET_SEQUENCE":
