@@ -13,7 +13,7 @@ import { cleanClauseRef } from "@/lib/auditFormat";
 import { tr, translateAuditText, translateFixLabel } from "@/lib/i18n";
 import { REFERENCE_TODAY } from "@/lib/mockData";
 import { diffDaysISO, formatDisplayDate } from "@/lib/rulesEngine";
-import { representationDeadline, representationDraft } from "@/lib/atcReview";
+import { representationDays, representationDeadline, representationDraft } from "@/lib/atcReview";
 
 export const FIX_BUTTON_LABELS: Record<AuditFixAction, string> = {
   renew_iso: "Upload updated certificate",
@@ -304,7 +304,9 @@ export default function AuditProblemInspector({
 
               {(() => {
                 const rep = atcReview.representation;
-                const deadline = representationDeadline(tender.bid_date, rep?.days);
+                // The bid's printed days, or GeM's 1/2/4 days by the bid's length (GeM seller FAQ).
+                const repDays = rep ? representationDays(tender.bid_date, rep.days, tender.bid_end_date) : null;
+                const deadline = representationDeadline(tender.bid_date, repDays);
                 const left = deadline ? diffDaysISO(REFERENCE_TODAY, deadline) : NaN;
                 const bidLeft = diffDaysISO(REFERENCE_TODAY, tender.bid_end_date);
                 const text = !rep
@@ -312,12 +314,12 @@ export default function AuditProblemInspector({
                   : deadline
                   ? left < 0
                     ? lang === "kn"
-                      ? `ಪ್ರಾತಿನಿಧ್ಯ ಸಲ್ಲಿಸುವ ಅವಧಿ ${formatDisplayDate(deadline)} ರಂದು ಮುಕ್ತಾಯವಾಗಿದೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${rep.days} ದಿನಗಳು).`
+                      ? `ಪ್ರಾತಿನಿಧ್ಯ ಸಲ್ಲಿಸುವ ಅವಧಿ ${formatDisplayDate(deadline)} ರಂದು ಮುಕ್ತಾಯವಾಗಿದೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${repDays} ದಿನಗಳು).`
                       : lang === "hi"
-                      ? `प्रतिवेदन (Representation) की समय-सीमा ${formatDisplayDate(deadline)} को समाप्त हो गई (बिड तिथि से ${rep.days} दिन)।`
+                      ? `प्रतिवेदन (Representation) की समय-सीमा ${formatDisplayDate(deadline)} को समाप्त हो गई (बिड तिथि से ${repDays} दिन)।`
                       : `The window for representations closed on ${formatDisplayDate(
                           deadline
-                        )} (${rep.days} days from the bid date).`
+                        )} (${repDays} day${repDays === 1 ? "" : "s"} from the bid date).`
                     : lang === "kn"
                     ? `ಪ್ರಾತಿನಿಧ್ಯ ಅವಧಿ: ${formatDisplayDate(deadline)} ವರೆಗೆ ತೆರೆದಿದೆ, ${
                         left === 0
@@ -334,7 +336,7 @@ export default function AuditProblemInspector({
                         left === 0
                           ? "today is the last day"
                           : `${left} day${left === 1 ? "" : "s"} left`
-                      }.`
+                      }. You can raise it only once.`
                   : Number.isFinite(bidLeft) && bidLeft < 0
                   ? tr(lang, "rep_bid_closed")
                   : tr(lang, "rep_no_limit_open");

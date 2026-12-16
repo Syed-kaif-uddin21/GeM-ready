@@ -141,6 +141,8 @@ export interface TenderSpec {
   packet_order_source?: "bid" | "gem_list" | "standard";
   /** The date printed on the bid ("Dated: ..."), YYYY-MM-DD. */
   bid_date?: string;
+  /** The bid shows bidders' documents to all bidders, including documents sent with a representation. */
+  docs_shown_to_bidders?: boolean;
   /** The buyer's ATC checked against the banned-clause list in the bid's own Disclaimer (atcReview.ts). */
   atc_review?: AtcReview;
   /** Every buyer clause, recognised by the rule engine's 81 clause patterns (atcRequirements.ts). */
@@ -305,6 +307,8 @@ export interface AuditCheckResult {
   explanation_kn: string;
   explanation_hi: string;
   fix_action?: AuditFixAction;
+  /** PASS because the seller ticked "I meet this", not because GeM-Ready read it in their documents. */
+  seller_confirmed?: boolean;
   /** On the buyer-clause check: each clause only the seller can confirm, and whether they have. */
   atc_items?: { ids: string[]; pages: (number | null)[]; quote: string; confirmed: boolean }[];
 }

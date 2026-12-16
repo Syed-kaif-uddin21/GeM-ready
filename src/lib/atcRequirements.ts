@@ -371,6 +371,8 @@ interface Outcome {
   values: string;
   formula: string;
   fix?: AuditCheckResult["fix_action"];
+  /** PASS only because the seller ticked "I meet this", not from their documents. */
+  byYou?: boolean;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -742,6 +744,7 @@ export function evaluateAtcRequirements(
       else if (out.status === "VERIFY") {
         out.status = "PASS";
         out.detail += " You confirmed this.";
+        out.byYou = true;
       }
     }
     outcomes.set(req.id, out);
@@ -781,6 +784,7 @@ export function evaluateAtcRequirements(
       explanation_kn: `${l.kn} ${out.detail}`,
       explanation_hi: `${l.hi} ${out.detail}`,
       fix_action: out.fix,
+      ...(out.byYou ? { seller_confirmed: true } : {}),
     });
   }
 

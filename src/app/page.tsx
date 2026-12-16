@@ -78,6 +78,7 @@ import AuditSummaryBar, { BidSelectorPill } from "@/components/AuditSummaryBar";
 import PdfViewerPane from "@/components/PdfViewerPane";
 import MasterVaultView from "@/components/MasterVaultView";
 import PacketBuilderView from "@/components/PacketBuilderView";
+import BidResultCard from "@/components/BidResultCard";
 import NewAuditView from "@/components/NewAuditView";
 import WorkspaceSettingsModal, {
   type SettingsSection,
@@ -1771,6 +1772,12 @@ export default function GemReadyPage() {
               }}
             />
           )
+        )}
+
+        {activeTab === "packet" && activeTender && auditReport && (
+          <div className="mx-auto w-full max-w-3xl">
+            <BidResultCard tender={activeTender} report={auditReport} company={company} lang={lang} />
+          </div>
         )}
 
         {activeTab === "intake" && (

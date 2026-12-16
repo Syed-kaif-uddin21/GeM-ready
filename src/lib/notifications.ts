@@ -114,10 +114,12 @@ export function buildComplianceNotifications(params: {
     const atc = activeTender.atc_review;
     const atcIssueCount =
       (atc?.flags.length ?? 0) + (atc?.conflicts?.length ?? 0);
-    if (atc && atcIssueCount > 0 && atc.representation?.days) {
+    if (atc && atcIssueCount > 0 && atc.representation) {
+      // The bid's printed days, or GeM's 1/2/4 days by the bid's length.
       const deadline = representationDeadline(
         activeTender.bid_date,
-        atc.representation.days
+        atc.representation.days,
+        activeTender.bid_end_date
       );
       if (deadline) {
         const repDays = diffDaysISO(REFERENCE_TODAY, deadline);

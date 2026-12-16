@@ -7,7 +7,7 @@ import type {
   VaultDocument,
 } from "./types";
 import { gstinCheckDigitOk } from "./docExtractor.ts";
-import { representationDeadline } from "./atcReview.ts";
+import { representationDays, representationDeadline } from "./atcReview.ts";
 import { evaluateAtcRequirements } from "./atcRequirements.ts";
 
 /** Today in India (IST), as YYYY-MM-DD. */
@@ -805,11 +805,12 @@ export function runDeterministicAudit(
   if (atc) {
     const flags = atc.flags;
     const first = flags[0];
-    const deadline = representationDeadline(tender.bid_date, atc.representation?.days);
-    const days = atc.representation?.days ?? null;
+    // The bid's printed days, or GeM's 1/2/4 days by the bid's length (GeM seller FAQ, read 15 Dec 2026).
+    const days = atc.representation ? representationDays(tender.bid_date, atc.representation.days, tender.bid_end_date) : null;
+    const deadline = atc.representation ? representationDeadline(tender.bid_date, days) : null;
     const when = {
       en: deadline
-        ? ` within ${days} days of the bid date (until ${formatDisplayDate(deadline)})`
+        ? ` within ${days} day${days === 1 ? "" : "s"} of the bid date (until ${formatDisplayDate(deadline)}${atc.representation?.days ? "" : `, GeM's limit for a bid of this length`}; you can raise it only once)`
         : atc.representation
         ? "; this bid gives no time limit, so raise it early"
         : "",

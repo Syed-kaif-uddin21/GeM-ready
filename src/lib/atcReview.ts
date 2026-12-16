@@ -40,11 +40,25 @@ interface Concept {
   label: string;
   /** What to look for in the buyer's clauses. */
   atc: RegExp;
-  /** A clause that matches this as well is not flagged (for example "or equivalent Indian standard"). */
+  /**
+   * A clause that matches this as well is not flagged (for example "or equivalent Indian standard").
+   * Tested on the clause and on the start of its sentence, which may begin before the quoted part.
+   */
   unless?: RegExp;
+  /** Also skip clauses about what happens after award: GeM bans these only "as a pre-requisite to qualify". */
+  skipAfterAward?: boolean;
   /** Which item of GeM's banned list covers it. */
   banned: RegExp;
 }
+
+/**
+ * After award, or asked only of the winning (L1) bidder: not a condition to qualify. Real examples from
+ * public GeM bids: "ensure delivery of hard copy of the original DD ... within 15 days of award of contract",
+ * "the L-1 bidder must then provide a hard copy on ₹100 non-judicial stamp paper before issuing the GeM
+ * Contract/PO", "After award of contract ... get advance sample approved before bulk manufacturing".
+ */
+const AFTER_AWARD =
+  /\b(?:after|on|upon|within\s+\d+\s+days\s+of)\s+(?:the\s+)?(?:award|issue|issuance|placement|acceptance)\s+of\s+(?:the\s+)?(?:contract|order|PO|purchase\s+order|supply\s+order|LoA)|\bbefore\s+(?:issu\w+|plac\w+)\s+(?:of\s+)?(?:the\s+)?(?:GeM\s+)?(?:contract|PO|purchase\s+order|supply\s+order)|\bat\s+the\s+time\s+of\s+(?:issue|placing|placement)\s+of\s+(?:the\s+)?(?:p\s?urchase|s\s?upply)\s+o\s?rder|\bsuccessful\s+bidder|\bL-?\s?1\s+bidder|\bbefore\s+bulk\b|\bbulk\s+(?:supply|supplies|manufactur\w*|production)\b|\badvance\s+samples?\b|\bdelivery\s+period\b|\b(?:e?PBG|performance\s+(?:security|bank\s+guarantee))\b/i;
 
 const CONCEPTS: Concept[] = [
   {
@@ -58,19 +72,25 @@ const CONCEPTS: Concept[] = [
     kind: "brand",
     label: "Names or fixes a brand, make or model",
     atc: /\b(?:brand|make|model)\s*[:–-]\s*[A-Z0-9]|\b(?:brand|make|model|manufacturer)\s+(?:should|shall|must)\s+be\b|\b(?:make|brand)\s+as\s+per\b|\bonly\s+(?:of\s+)?(?:make|brand)\b|\b(?:make|brand)\s+only\b/i,
-    unless: /make\s+in\s+india/i,
+    unless: /make\s+in\s+india|\b(?:brand|make|model)\s+(?:must|should|shall)\s+be\s+(?:mention\w*|indicat\w*|specifi\w*|quot\w*|clearly|written|printed|stated|declared)/i,
     banned: /\bbrand\b|\bmake\b/i,
   },
   {
     kind: "physical_docs",
     label: "Wants documents on paper to qualify",
     atc: /\bhard\s*cop(?:y|ies)\b|\bphysical(?:ly)?\s+(?:cop(?:y|ies)|form|submission|documents?)\b|\b(?:by|through)\s+(?:speed\s+|registered\s+)?(?:post|courier)\b|\bsealed\s+(?:cover|envelope)\b|\bsubmit(?:ted)?\s+in\s+person\b/i,
+    // GeM allows the EMD instrument (DD, FDR, bank guarantee) and the signed Integrity Pact on paper within
+    // 5 days of bid opening; the standard EMD clause "upload scanned copy / proof of the DD along with bid and ...
+    // ensure delivery of hardcopy to the Buyer within 5 days" is that, not a banned clause.
+    unless: /^(?![\s\S]*\b(?:all|other|supporting|technical|eligibility|qualifying)\s+documents?\b)[\s\S]*\b(?:DD|demand\s+draft|FDR|fixed\s+deposit|bank\s+guarantee|EMD|earnest\s+money|integrity\s+pact)\b/i,
+    skipAfterAward: true,
     banned: /physical\s+form/i,
   },
   {
     kind: "samples",
     label: "Asks for samples with the bid or before evaluation",
     atc: /\bsamples?\b[^.]{0,100}?(?:\bsubmit|along\s+with|with\s+(?:the\s+)?(?:bid|offer)|before\s+(?:the\s+)?(?:bid|technical|opening)|\bapprov|\bevaluat)|\b(?:submit|furnish|provide|send)\w*\s+(?:the\s+|a\s+|one\s+)?samples?\b/i,
+    skipAfterAward: true,
     banned: /\bsamples?\b/i,
   },
   {
@@ -89,6 +109,8 @@ const CONCEPTS: Concept[] = [
   {
     kind: "external_reference",
     label: "Points to terms on an outside website or document",
+    // A link to join a pre-bid meeting or video call is not a condition published elsewhere.
+    unless: /\b(?:conference|pre-?bid\s+meeting|video\s+(?:call|conferenc\w*)|webex|zoom|google\s+meet|bharatvc)\b/i,
     atc: /\b(?:https?:\/\/|www\.)(?![^\s]*gem\.gov\.in)[^\s]+|\b(?:available|published|uploaded|given)\s+(?:on|at)\s+(?:our|the\s+(?:buyer'?s?|organi[sz]ation'?s?|department'?s?|company'?s?))\s+(?:website|portal|site)\b|\bvisit\s+(?:our|the)\s+website\b/i,
     banned: /external\s+(?:site|documents?)/i,
   },
@@ -103,7 +125,7 @@ const CONCEPTS: Concept[] = [
     kind: "against_mse_policy",
     label: "Takes away an MSE or startup benefit",
     atc: /\b(?:MSEs?|MSMEs?|micro\s+and\s+small|start-?ups?)\b[^.]{0,80}?\b(?:not\s+(?:be\s+)?(?:applicable|eligible|exempt(?:ed)?|allowed|entitled|considered)|no\s+(?:exemption|relaxation|preference|purchase\s+preference))|\b(?:no|not)\s+(?:exemption|relaxation|preference)\b[^.]{0,60}?\b(?:MSEs?|MSMEs?|start-?ups?)\b|\b(?:exemption|relaxation|preference)\b[^.]{0,40}?\bnot\s+(?:be\s+)?(?:applicable|available|allowed|given)\b[^.]{0,40}?\b(?:MSEs?|MSMEs?|start-?ups?)\b/i,
-    unless: /\btraders?\b|\bresellers?\b/i,
+    unless: /\btraders?\b|\bresellers?\b|\bdealers?\b|\bdistributors?\b|\breserved\s+for\b|\bother\s+than\s+(?:MSEs?|MSMEs?|micro)\b|\bclaim\w*\s+(?:the\s+)?(?:EMD\s+)?exemption\s+under\b|\bunder\s+(?:any\s+)?other\s+category\b/i,
     banned: /MSME\s+policy|MSE\s+Purchase\s+Preference/i,
   },
 ];
@@ -129,6 +151,17 @@ function clauseAround(text: string, start: number, end: number): string {
   }
   const b = sentenceEnd(text, end, 220);
   return tidy(text.slice(a, Math.min(text.length, b + 1))).replace(/^\d{1,2}\.\s*/, "");
+}
+
+/**
+ * The part of a sentence before a match, up to 400 characters back to the last full stop or numbered
+ * point. The quote may start mid-sentence ("... / service provider submitting MSME certificate ..."),
+ * and what decides the flag ("Any trader including authorised dealer ...") can sit before it.
+ */
+function sentenceStart(text: string, at: number): string {
+  const before = text.slice(Math.max(0, at - 400), at);
+  const cut = Math.max(before.lastIndexOf(". "), before.lastIndexOf("; "), before.search(/\s\d{1,2}\.\s(?!.*\s\d{1,2}\.\s)/));
+  return cut >= 0 ? before.slice(cut + 1) : before;
 }
 
 /**
@@ -414,7 +447,9 @@ export function reviewAtc(pages: string[], fields: BidFields = {}): AtcReview | 
       let found: AtcFlag | null = null;
       while ((m = re.exec(r.text))) {
         const quote = clauseAround(r.text, m.index, m.index + m[0].length);
-        if (c.unless && c.unless.test(quote)) continue;
+        const sentence = sentenceStart(r.text, m.index) + quote;
+        if (c.unless && (c.unless.test(quote) || c.unless.test(sentence))) continue;
+        if (c.skipAfterAward && AFTER_AWARD.test(sentence)) continue;
         found = { kind: c.kind, label: c.label, page: r.page, quote, rule };
         break;
       }
@@ -449,13 +484,47 @@ export function reviewAtc(pages: string[], fields: BidFields = {}): AtcReview | 
   };
 }
 
-/** The last day to raise a representation, when the bid gives a limit: bid date + N days (YYYY-MM-DD). */
-export function representationDeadline(bidDateISO: string | undefined, days: number | null | undefined): string | null {
-  if (!bidDateISO || !days) return null;
-  const [y, m, d] = bidDateISO.split("-").map(Number);
-  if (!y || !m || !d) return null;
-  const dt = new Date(Date.UTC(y, m - 1, d + days));
-  return dt.toISOString().slice(0, 10);
+function isoDay(iso: string | undefined): number | null {
+  const [y, m, d] = (iso ?? "").slice(0, 10).split("-").map(Number);
+  return y && m && d ? Date.UTC(y, m - 1, d) / 86_400_000 : null;
+}
+
+/**
+ * Days after publication in which a seller may raise their one representation on a bid. The bid's own number
+ * when it prints one ("within 4 days of bid publication"); otherwise GeM's rule by the bid's length, from the
+ * GeM seller FAQ (read 15 Dec 2026, https://gem.gov.in/userFaqs/seller): "within 1 day for Bids with Bid duration
+ * between 3 to 5 days, within 2 days for Bid duration between 6 to 9 days" and "within 4 days for Bids with Bid
+ * duration of 10 or above days". Null when neither is known. A seller can raise it only once per bid.
+ */
+export function representationDays(
+  bidDateISO: string | undefined,
+  printedDays: number | null | undefined,
+  bidEndISO?: string
+): number | null {
+  if (printedDays) return printedDays;
+  const start = isoDay(bidDateISO);
+  const end = isoDay(bidEndISO);
+  if (start === null || end === null) return null;
+  const length = end - start;
+  if (length >= 10) return 4;
+  if (length >= 6) return 2;
+  if (length >= 3) return 1;
+  return null;
+}
+
+/**
+ * The last day to raise a representation (YYYY-MM-DD): bid date + the bid's printed days, or, given the bid's
+ * end date, + GeM's days for a bid of that length (see representationDays).
+ */
+export function representationDeadline(
+  bidDateISO: string | undefined,
+  days: number | null | undefined,
+  bidEndISO?: string
+): string | null {
+  const n = representationDays(bidDateISO, days, bidEndISO);
+  const start = isoDay(bidDateISO);
+  if (!n || start === null) return null;
+  return new Date((start + n) * 86_400_000).toISOString().slice(0, 10);
 }
 
 /**
