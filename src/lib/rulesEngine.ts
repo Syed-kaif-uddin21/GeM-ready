@@ -7,7 +7,9 @@ import type {
   VaultDocument,
 } from "./types";
 import { gstinCheckDigitOk } from "./docExtractor.ts";
-import { representationDeadline } from "./atcReview.ts";
+import { representationDays, representationDeadline } from "./atcReview.ts";
+import { evaluateAtcRequirements } from "./atcRequirements.ts";
+import { fixFields, type FixKey } from "./auditFixes.ts";
 
 /** Today in India (IST), as YYYY-MM-DD. */
 export function todayISO(now: Date = new Date()): string {
@@ -430,6 +432,7 @@ export function runDeterministicAudit(
   // Whether the MSE relaxation also covers OEM turnover is not stated in the bid (UNVERIFIED), so
   // falling short gives VERIFY, never a silent PASS.
   const oemMin = tender.oem_min_turnover_lakhs ?? 0;
+  let oemFixKey: FixKey | null = null;
   if (oemMin > 0) {
     const c = checks[checks.length - 1];
     const own = `₹${company.avg_turnover_lakhs.toFixed(2)}`;
@@ -439,6 +442,7 @@ export function runDeterministicAudit(
     if (company.seller_type === "reseller") {
       if (c.status === "PASS") c.status = "VERIFY";
       c.takeaway = `Needs OEM proof (${need}L avg)`;
+      oemFixKey = "oem_paper";
       c.fix_action = "update_turnover";
       c.explanation_en += ` The bid also asks the OEM (the maker) for an average turnover of ${need} lakh: get proof of it with the OEM authorisation.`;
       c.explanation_kn += ` ಬಿಡ್ OEM (ತಯಾರಕ) ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟನ್ನೂ ಕೇಳುತ್ತದೆ: OEM ಅಧಿಕಾರ ಪತ್ರದೊಂದಿಗೆ ಅದರ ಪುರಾವೆ ಪಡೆಯಿರಿ.`;
@@ -446,6 +450,7 @@ export function runDeterministicAudit(
     } else if (company.avg_turnover_lakhs < oemMin) {
       if (c.status === "PASS") c.status = "VERIFY";
       c.takeaway = `Verify OEM MSE relaxation (${need}L asked)`;
+      oemFixKey = "turnover_oem_relief";
       c.fix_action = "update_turnover";
       c.explanation_en += ` But the bid also asks the OEM for an average turnover of ${need} lakh. As the manufacturer you are the OEM, and your ${own} lakh is below it. The bid does not say whether the MSE relaxation covers OEM turnover too: ask the buyer through a GeM clarification before bidding.`;
       c.explanation_kn += ` ಆದರೆ ಬಿಡ್ OEM ನಿಂದ ${need} ಲಕ್ಷ ಸರಾಸರಿ ವಹಿವಾಟು ಕೇಳುತ್ತದೆ. ತಯಾರಕರಾಗಿ ನೀವೇ OEM; ನಿಮ್ಮ ${own} ಲಕ್ಷ ಅದಕ್ಕಿಂತ ಕಡಿಮೆ. MSE ಸಡಿಲಿಕೆ OEM ವಹಿವಾಟಿಗೂ ಅನ್ವಯಿಸುತ್ತದೆಯೇ ಎಂದು ಬಿಡ್ ಹೇಳುವುದಿಲ್ಲ: ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ.`;
@@ -628,7 +633,11 @@ export function runDeterministicAudit(
   const isoPass = Boolean(isoExpiry && isoDaysMargin >= 0);
   const isoNotAsked = !tender.requires_iso_9001;
   const windowUnknown = unknown.has("bid_end_date") || unknown.has("bid_validity_days");
-  const isoStatus: AuditCheckResult["status"] = isoNotAsked ? "PASS" : windowUnknown ? "VERIFY" : isoPass ? "PASS" : "FAIL_FATAL";
+  // Only a bid that prints the window makes a lapse inside the offer validity fatal; an expiry before the bid end date always is.
+  const isoWindowPrinted = tender.iso_window_printed !== false;
+  const isoValidAtClose = Boolean(isoExpiry && !windowUnknown && diffDaysISO(tender.bid_end_date, isoExpiry) >= 0);
+  const isoLapsesInWindow = !isoNotAsked && !windowUnknown && !isoPass && isoValidAtClose && !isoWindowPrinted;
+  const isoStatus: AuditCheckResult["status"] = isoNotAsked ? "PASS" : windowUnknown ? "VERIFY" : isoPass ? "PASS" : isoLapsesInWindow ? "VERIFY" : "FAIL_FATAL";
 
   checks.push({
     rule_id: "RULE_ISO_EXPIRY_WINDOW",
@@ -647,10 +656,14 @@ export function runDeterministicAudit(
       ? "Missing ISO 9001 certificate"
       : isoPass
       ? `Valid +${isoDaysMargin}d past cutoff`
+      : isoLapsesInWindow
+      ? "Lapses during the offer validity: check the bid"
       : `Expires ${Math.abs(isoDaysMargin)}d before ${formatDisplayDate(requiredCertValidUntil)}`,
     requirement_summary: isoNotAsked
       ? "No ISO 9001 certification required."
-      : `Valid ISO 9001:2015 certificate through ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days}d).`,
+      : windowUnknown || isoWindowPrinted
+      ? `Valid ISO 9001:2015 certificate through ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days}d).`
+      : `Valid ISO 9001:2015 certificate on the bid end date (${formatDisplayDate(tender.bid_end_date)}). The bid does not say it must stay valid through the offer validity.`,
     vault_summary: !isoDoc
       ? "No ISO 9001 certificate in Vault"
       : isoExpiry
@@ -669,6 +682,14 @@ export function runDeterministicAudit(
     explanation_hi: isoPass
       ? `ISO 9001:2015 प्रमाणपत्र ${formatDisplayDate(isoExpiry!)} तक वैध है, जो आवश्यक ${formatDisplayDate(requiredCertValidUntil)} की सीमा को पूरा करता है।`
       : `ISO 9001:2015 प्रमाणपत्र ${isoExpiry ? formatDisplayDate(isoExpiry) : "N/A"} को समाप्त होता है, जो ${formatDisplayDate(requiredCertValidUntil)} की आवश्यक सीमा से ${Math.abs(isoDaysMargin)} दिन पहले है। वॉल्ट में नवीनीकृत प्रमाणपत्र अपलोड करें।`,
+    ...(isoLapsesInWindow
+      ? {
+          explanation_en: `ISO 9001:2015 expires ${formatDisplayDate(isoExpiry!)}, after the bid end date (${formatDisplayDate(tender.bid_end_date)}) but ${Math.abs(isoDaysMargin)} days before ${formatDisplayDate(requiredCertValidUntil)} (Bid End + ${tender.bid_validity_days} days). The bid does not say the certificate must stay valid through the offer validity, so check with the buyer. Renewing before you bid is safest.`,
+          // kn and hi: need a native speaker's check.
+          explanation_kn: `ISO 9001:2015 ಪ್ರಮಾಣಪತ್ರವು ${formatDisplayDate(isoExpiry!)} ರಂದು ಮುಕ್ತಾಯಗೊಳ್ಳುತ್ತದೆ; ಇದು ಬಿಡ್ ಮುಕ್ತಾಯ ದಿನಾಂಕದ (${formatDisplayDate(tender.bid_end_date)}) ನಂತರ, ಆದರೆ ${formatDisplayDate(requiredCertValidUntil)} (ಬಿಡ್ ಮುಕ್ತಾಯ + ${tender.bid_validity_days} ದಿನ) ಕ್ಕಿಂತ ${Math.abs(isoDaysMargin)} ದಿನ ಮೊದಲು. ಆಫರ್ ಮಾನ್ಯತೆಯ ಅವಧಿಯವರೆಗೆ ಪ್ರಮಾಣಪತ್ರ ಮಾನ್ಯವಾಗಿರಬೇಕು ಎಂದು ಬಿಡ್ ಹೇಳುವುದಿಲ್ಲ; ಖರೀದಿದಾರರನ್ನು ಕೇಳಿ. ಬಿಡ್ ಮಾಡುವ ಮೊದಲು ನವೀಕರಿಸುವುದು ಸುರಕ್ಷಿತ.`,
+          explanation_hi: `ISO 9001:2015 प्रमाणपत्र ${formatDisplayDate(isoExpiry!)} को समाप्त होता है, जो बिड की अंतिम तिथि (${formatDisplayDate(tender.bid_end_date)}) के बाद है, पर ${formatDisplayDate(requiredCertValidUntil)} (अंतिम तिथि + ${tender.bid_validity_days} दिन) से ${Math.abs(isoDaysMargin)} दिन पहले। बिड यह नहीं कहती कि प्रमाणपत्र ऑफ़र की वैधता अवधि तक मान्य रहना चाहिए; खरीदार से पूछें। बिड लगाने से पहले नवीनीकरण कराना सबसे सुरक्षित है।`,
+        }
+      : {}),
     ...(isoNotAsked
       ? {
           explanation_en: "This bid does not ask for an ISO 9001 certificate.",
@@ -765,19 +786,19 @@ export function runDeterministicAudit(
       ? `${tender.packet_sequence.length} sections ordered and packet ready`
       : `${tender.packet_sequence.length} sections awaiting Packet Builder merge`,
     deterministic_formula:
-      "packet.order == tender.packet_sequence AND packet.size_mb <= 10.0",
+      "packet.order == tender.packet_sequence (size: shown in Packet Builder)",
     evaluated_values: declarationsGenerated
       ? `${tender.packet_sequence.length} Sections Ordered`
       : `${tender.packet_sequence.length} Sections Pending Assembly`,
     fix_action: declarationsGenerated ? undefined : "open_packet_builder",
     explanation_en: declarationsGenerated
-      ? `Merged PDF follows the ${tender.packet_sequence.length}-part sequence on Page ${tender.clauses.packet_order.source_page} and is under the 10 MB limit.`
+      ? `Merged PDF follows the ${tender.packet_sequence.length}-part sequence on Page ${tender.clauses.packet_order.source_page}. Packet Builder shows its size: GeM allows ${tender.max_packet_mb ?? 10} MB.`
       : `Documents must be merged in the ${tender.packet_sequence.length}-part sequence specified on Page ${tender.clauses.packet_order.source_page}. Assemble the packet in Packet Builder.`,
     explanation_kn: declarationsGenerated
-      ? `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಂತೆ PDF ಪ್ಯಾಕೆಟ್ ಸಿದ್ಧವಾಗಿದೆ ಮತ್ತು 10 MB ಮಿತಿಯೊಳಗಿದೆ.`
+      ? `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಂತೆ PDF ಪ್ಯಾಕೆಟ್ ಸಿದ್ಧವಾಗಿದೆ. ಅದರ ಗಾತ್ರವನ್ನು Packet Builder ನಲ್ಲಿ ನೋಡಿ.`
       : `ಪುಟ ${tender.clauses.packet_order.source_page} ರಲ್ಲಿರುವ ${tender.packet_sequence.length} ಹಂತಗಳ ಕ್ರಮದಲ್ಲಿ ದಾಖಲೆಗಳನ್ನು ಜೋಡಿಸಬೇಕಾಗಿದೆ. Packet Builder ನಲ್ಲಿ ಸಿದ್ಧಪಡಿಸಿ.`,
     explanation_hi: declarationsGenerated
-      ? `मर्ज की गई PDF पेज ${tender.clauses.packet_order.source_page} पर दिए ${tender.packet_sequence.length}-भाग के क्रम में है और 10 MB सीमा के भीतर है।`
+      ? `मर्ज की गई PDF पेज ${tender.clauses.packet_order.source_page} पर दिए ${tender.packet_sequence.length}-भाग के क्रम में है। उसका आकार Packet Builder में देखें।`
       : `दस्तावेज़ों को पेज ${tender.clauses.packet_order.source_page} के ${tender.packet_sequence.length}-भाग के क्रम में मर्ज करना आवश्यक है। Packet Builder में पैकेट तैयार करें।`,
     ...(unknown.has("packet_sequence") || tender.packet_order_source === "standard"
       ? {
@@ -804,11 +825,12 @@ export function runDeterministicAudit(
   if (atc) {
     const flags = atc.flags;
     const first = flags[0];
-    const deadline = representationDeadline(tender.bid_date, atc.representation?.days);
-    const days = atc.representation?.days ?? null;
+    // The bid's printed days, or GeM's 1/2/4 days by the bid's length (GeM seller FAQ, read 15 Dec 2026).
+    const days = atc.representation ? representationDays(tender.bid_date, atc.representation.days, tender.bid_end_date) : null;
+    const deadline = atc.representation ? representationDeadline(tender.bid_date, days) : null;
     const when = {
       en: deadline
-        ? ` within ${days} days of the bid date (until ${formatDisplayDate(deadline)})`
+        ? ` within ${days} day${days === 1 ? "" : "s"} of the bid date (until ${formatDisplayDate(deadline)}${atc.representation?.days ? "" : `, GeM's limit for a bid of this length`}; you can raise it only once)`
         : atc.representation
         ? "; this bid gives no time limit, so raise it early"
         : "",
@@ -880,6 +902,58 @@ export function runDeterministicAudit(
         ? `खरीदार का ATC बिड विवरण से अलग है (${conflicts.length})। Representation window से${when.hi} खरीदार से पूछें कि कौन सी शर्त लागू होगी। बिड करने के बाद आपको ATC मानना पड़ सकता है। भेजना आपका निर्णय है।`
         : "खरीदार का ATC बिड विवरण से अलग कोई टर्नओवर या अनुभव का आँकड़ा नहीं बताता। ATC स्वयं पढ़ें।",
     });
+  }
+
+  // "What to do" for every core row that is not a PASS: one fixed step chosen from the same facts the row used.
+  const coreFix = (c: AuditCheckResult): FixKey => {
+    switch (c.rule_id) {
+      case "RULE_IDENTITY_PAN_GST":
+        return hasPanGstinSegmentDiff
+          ? "identity_segment"
+          : !panDoc || !gstDoc
+          ? "identity_missing"
+          : panMatches && gstMatches && !gstChecksumOk
+          ? "identity_checkdigit"
+          : "identity_mismatch";
+      case "RULE_UDYAM_NIC":
+        return !udyamDoc ? "udyam_missing" : "udyam_nic";
+      case "RULE_ATC_OEM_EMD":
+        return emdUnknown ? "emd_unread" : resellerNoClause && oemEligible ? "emd_reseller_verify" : "emd_reseller_fail";
+      case "RULE_TURNOVER_MATH":
+        return oemFixKey ?? (mseExempt && mseConflict ? "turnover_conflict" : turnoverUnknown ? "turnover_unread" : "turnover_short");
+      case "RULE_CA_UDIN":
+        return "udin";
+      case "RULE_PAST_WORK_ORDER":
+        return woStatus === "FAIL_FATAL"
+          ? "wo_fail"
+          : mseExempt && !woAmountPass
+          ? "wo_mse"
+          : orderUnknown && tender.past_order_pct
+          ? "wo_pct"
+          : (expUnknown || orderUnknown) && woAmountPass
+          ? "wo_unread"
+          : "wo_unverified";
+      case "RULE_ISO_EXPIRY_WINDOW":
+        return windowUnknown ? "iso_window" : !isoDoc ? "iso_missing" : !isoExpiry ? "iso_no_expiry" : isoLapsesInWindow ? "iso_lapses_in_validity" : "iso_expired";
+      case "RULE_MANDATORY_DECLARATIONS":
+        return declUnknown ? "decl_unknown" : "decl_pending";
+      case "RULE_PACKET_SEQUENCE":
+        return "packet";
+      case "RULE_ATC_BANNED_CLAUSES":
+        return "banned";
+      case "RULE_ATC_FIELD_CONFLICTS":
+        return "field_conflicts";
+      default:
+        return "clause_generic";
+    }
+  };
+  for (const c of checks) {
+    if (c.status !== "PASS") Object.assign(c, fixFields(coreFix(c), { page: c.source_page, mb: tender.max_packet_mb ?? 10 }));
+  }
+
+  // Every other buyer clause, recognised by the rule engine's clause patterns and checked against the Vault.
+  if (tender.atc_requirements) {
+    checks.push(...evaluateAtcRequirements(tender.atc_requirements, { company, vault: vaultDocs, tender, checks, today: todayISO() }).checks);
   }
 
   const pass_count = checks.filter((c) => c.status === "PASS").length;

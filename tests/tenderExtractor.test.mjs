@@ -132,3 +132,14 @@ test("a scanned PDF (no text) is flagged, and nothing is guessed", () => {
     assert.ok(spec.unknown_fields.includes(k), `${k} should be unknown`);
   }
 });
+
+// 50 of 64 public bids (read 15 Dec 2026) answer Yes; 4 answer No; 10 older ones do not print the field.
+test("reads whether bidders' documents, representations included, are shown to all bidders", () => {
+  const field = (answer) =>
+    extractTender([
+      `सभी बोलीदाताओं को दिखाना चाहते हैं ? संदर्भ मेनू है /Do you want to show documents uploaded by bidders to all bidders participated in bid? ${answer} (Documents submitted as part of a clarification or representation during the tender/bid process will also be displayed to other participated bidders after log in)`,
+    ]).docsShownToBidders?.value;
+  assert.equal(field("Yes"), true);
+  assert.equal(field("No"), false);
+  assert.equal(extractTender(["Bid Details. Type of Bid: Two Packet Bid"]).docsShownToBidders, undefined);
+});

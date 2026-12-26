@@ -10,10 +10,11 @@ import {
   TenderSpec,
 } from "@/lib/types";
 import { cleanClauseRef } from "@/lib/auditFormat";
+import { fixText } from "@/lib/auditFixes";
 import { tr, translateAuditText, translateFixLabel } from "@/lib/i18n";
 import { REFERENCE_TODAY } from "@/lib/mockData";
 import { diffDaysISO, formatDisplayDate } from "@/lib/rulesEngine";
-import { representationDeadline, representationDraft } from "@/lib/atcReview";
+import { representationDays, representationDeadline, representationDraft } from "@/lib/atcReview";
 
 export const FIX_BUTTON_LABELS: Record<AuditFixAction, string> = {
   renew_iso: "Upload updated certificate",
@@ -25,6 +26,7 @@ export const FIX_BUTTON_LABELS: Record<AuditFixAction, string> = {
   update_turnover: "Edit turnover in Vault",
   upload_udin: "Upload CA certificate with UDIN",
   upload_work_order: "Upload work order in Vault",
+  upload_document: "Upload to Vault",
 };
 
 interface AuditProblemInspectorProps {
@@ -34,6 +36,136 @@ interface AuditProblemInspectorProps {
   onQuickFix: (action: AuditFixAction) => void;
   tender?: TenderSpec;
   company?: CompanyProfile;
+  /** Ticks or unticks buyer clauses the seller has checked they meet (kept with the bid). */
+  onConfirmAtc?: (ids: string[], confirmed: boolean) => void;
+}
+
+const ATC_LIST_TEXT = {
+  head: { en: "Clauses only you can confirm", kn: "ನೀವು ಮಾತ್ರ ಖಚಿತಪಡಿಸಬಹುದಾದ ಷರತ್ತುಗಳು", hi: "शर्तें जिनकी पुष्टि केवल आप कर सकते हैं" },
+  note: {
+    en: "Read each clause on its page. Tick it only once you know you can meet it. Your ticks stay with this bid.",
+    kn: "ಪ್ರತಿ ಷರತ್ತನ್ನು ಅದರ ಪುಟದಲ್ಲಿ ಓದಿ. ನೀವು ಪೂರೈಸಬಲ್ಲಿರಿ ಎಂದು ತಿಳಿದ ನಂತರವೇ ಟಿಕ್ ಮಾಡಿ.",
+    hi: "हर शर्त उसके पृष्ठ पर पढ़ें। टिक तभी करें जब आप जानते हों कि आप इसे पूरा कर सकते हैं।",
+  },
+  meet: { en: "I meet this", kn: "ನಾನು ಪೂರೈಸುತ್ತೇನೆ", hi: "यह शर्त पूरी है" },
+  undo: { en: "Undo", kn: "ರದ್ದುಮಾಡಿ", hi: "वापस लें" },
+  showDone: { en: "Show confirmed", kn: "ಖಚಿತಪಡಿಸಿದವು ತೋರಿಸಿ", hi: "पुष्टि की गई दिखाएँ" },
+  sink: { en: "Can sink your bid", kn: "ನಿಮ್ಮ ಬಿಡ್ ಅನ್ನು ತಿರಸ್ಕರಿಸಬಹುದಾದವು", hi: "जो आपकी बिड डुबा सकती हैं" },
+  sinkNote: {
+    en: "What the bid is judged on: documents to upload, your product's specification and data sheet, samples, service presence, Make in India, EMD.",
+    kn: "ಬಿಡ್ ಅನ್ನು ಇವುಗಳ ಮೇಲೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ: ಅಪ್‌ಲೋಡ್ ಮಾಡಬೇಕಾದ ದಾಖಲೆಗಳು, ಉತ್ಪನ್ನದ ವಿವರಣೆ, ಮಾದರಿಗಳು, ಸೇವಾ ಕೇಂದ್ರ, ಮೇಕ್ ಇನ್ ಇಂಡಿಯಾ, EMD.",
+    hi: "बिड इन पर परखी जाती है: अपलोड करने वाले दस्तावेज़, उत्पाद का विनिर्देश और डेटा शीट, सैंपल, सर्विस सेंटर, मेक इन इंडिया, EMD।",
+  },
+  read: { en: "Read these yourself", kn: "ಇವುಗಳನ್ನು ನೀವೇ ಓದಿ", hi: "इन्हें स्वयं पढ़ें" },
+  readNote: {
+    en: "No rule could place these clauses, so we cannot tell you how much they matter.",
+    kn: "ಯಾವುದೇ ನಿಯಮ ಈ ಷರತ್ತುಗಳನ್ನು ಗುರುತಿಸಲಿಲ್ಲ.",
+    hi: "कोई नियम इन शर्तों को पहचान नहीं सका।",
+  },
+  order: { en: "Terms of the order", kn: "ಆದೇಶದ ಷರತ್ತುಗಳು", hi: "ऑर्डर की शर्तें" },
+  orderNote: {
+    en: "Warranty, delivery, taxes, inspection, payment, penalties. You accept them by bidding: they bind the order, and rarely decide who qualifies.",
+    kn: "ವಾರಂಟಿ, ಡೆಲಿವರಿ, ತೆರಿಗೆ, ತಪಾಸಣೆ, ಪಾವತಿ, ದಂಡ. ಬಿಡ್ ಮಾಡುವ ಮೂಲಕ ನೀವು ಇವನ್ನು ಒಪ್ಪುತ್ತೀರಿ.",
+    hi: "वारंटी, डिलीवरी, कर, निरीक्षण, भुगतान, जुर्माना। बिड करके आप इन्हें स्वीकार करते हैं।",
+  },
+  showOrder: { en: "Show terms of the order", kn: "ಆದೇಶದ ಷರತ್ತುಗಳನ್ನು ತೋರಿಸಿ", hi: "ऑर्डर की शर्तें दिखाएँ" },
+  hideOrder: { en: "Hide terms of the order", kn: "ಆದೇಶದ ಷರತ್ತುಗಳನ್ನು ಮರೆಮಾಡಿ", hi: "ऑर्डर की शर्तें छिपाएँ" },
+  hideDone: { en: "Hide confirmed", kn: "ಖಚಿತಪಡಿಸಿದವು ಮರೆಮಾಡಿ", hi: "पुष्टि की गई छिपाएँ" },
+};
+
+function AtcConfirmList({
+  items,
+  lang,
+  disabled,
+  onConfirm,
+}: {
+  items: NonNullable<AuditCheckResult["atc_items"]>;
+  lang: Language;
+  disabled: boolean;
+  onConfirm?: (ids: string[], confirmed: boolean) => void;
+}) {
+  const [showDone, setShowDone] = useState(false);
+  const [showOrder, setShowOrder] = useState(false);
+  const done = items.filter((i) => i.confirmed).length;
+  const shown = showDone ? items : items.filter((i) => !i.confirmed);
+  const tiers = (["sink", "read", "order"] as const)
+    .map((t) => ({ t, list: shown.filter((i) => (i.tier ?? "read") === t), open: items.filter((i) => (i.tier ?? "read") === t && !i.confirmed).length }))
+    .filter((g) => g.list.length > 0);
+  const noteFor = { sink: ATC_LIST_TEXT.sinkNote, read: ATC_LIST_TEXT.readNote, order: ATC_LIST_TEXT.orderNote };
+  const progress =
+    lang === "kn" ? `${items.length} ರಲ್ಲಿ ${done} ಖಚಿತ` : lang === "hi" ? `${items.length} में से ${done} की पुष्टि` : `${done} of ${items.length} confirmed`;
+  return (
+    <div className="space-y-2 rounded-2xl border border-[#E2DACB] bg-white p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-semibold text-[#111312]">{ATC_LIST_TEXT.head[lang]}</h4>
+        <span className="text-xs font-semibold text-[#1B4332]">{progress}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-[#EFE9DC]">
+        <div className="h-full rounded-full bg-[#1B4332] transition-all" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+      </div>
+      <p className="text-xs leading-relaxed text-[#5A574F]">{ATC_LIST_TEXT.note[lang]}</p>
+      <div className="max-h-[480px] space-y-3 overflow-y-auto pr-1">
+      {tiers.map(({ t, list, open }) => (
+      <div key={t} className="space-y-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h5 className={`text-xs font-semibold ${t === "sink" ? "text-[#9B2C2C]" : "text-[#111312]"}`}>
+            {ATC_LIST_TEXT[t][lang]} ({open})
+          </h5>
+          {t === "order" && (
+            <button
+              type="button"
+              onClick={() => setShowOrder((v) => !v)}
+              className="text-[11px] font-semibold text-[#1B4332] underline-offset-2 hover:underline"
+            >
+              {showOrder ? ATC_LIST_TEXT.hideOrder[lang] : ATC_LIST_TEXT.showOrder[lang]}
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] leading-relaxed text-[#5A574F]">{noteFor[t][lang]}</p>
+      {(t !== "order" || showOrder) && (
+      <ul className="space-y-1.5">
+        {list.map((it) => (
+          <li
+            key={it.ids[0]}
+            className={`flex items-start gap-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
+              it.confirmed ? "border-[#CFE3D6] bg-[#F1F7F3]" : "border-[#E2DACB] bg-[#FAF7F0]"
+            }`}
+          >
+            <span className="mt-0.5 shrink-0 rounded-full border border-[#D7CEBC] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#5A574F]">
+              p.{it.pages.map((p) => p ?? "–").join(", ")}
+            </span>
+            <p className="line-clamp-3 flex-1 text-[#2C2E2B]">&ldquo;{it.quote}&rdquo;</p>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onConfirm?.(it.ids, !it.confirmed)}
+              className={`inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition disabled:opacity-60 ${
+                it.confirmed
+                  ? "border border-[#D7CEBC] bg-white text-[#5A574F] hover:bg-[#FAF7F0]"
+                  : "bg-[#1B4332] text-[#FAF7F0] hover:bg-[#2D6A4F]"
+              }`}
+            >
+              {it.confirmed ? null : <Check className="h-3 w-3" />}
+              {it.confirmed ? ATC_LIST_TEXT.undo[lang] : ATC_LIST_TEXT.meet[lang]}
+            </button>
+          </li>
+        ))}
+      </ul>
+      )}
+      </div>
+      ))}
+      </div>
+      {done > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowDone((v) => !v)}
+          className="text-xs font-semibold text-[#1B4332] underline-offset-2 hover:underline"
+        >
+          {showDone ? ATC_LIST_TEXT.hideDone[lang] : ATC_LIST_TEXT.showDone[lang]}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -49,6 +181,7 @@ export default function AuditProblemInspector({
   onQuickFix,
   tender,
   company,
+  onConfirmAtc,
 }: AuditProblemInspectorProps) {
   const [draftOpen, setDraftOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -118,6 +251,13 @@ export default function AuditProblemInspector({
       <p className="text-xs leading-relaxed text-[#2C2E2B] tabular-nums-ui pt-2">
         {explanation}
       </p>
+
+      {/* What the seller can do about it (flagged rows only) */}
+      {check.status !== "PASS" && fixText(check, lang) && (
+        <p className="rounded-xl border border-[#E8D5B0] bg-[#FEF9EF] px-3 py-2 text-xs leading-relaxed text-[#2C2E2B]">
+          <span className="font-semibold text-[#111312]">{tr(lang, "what_to_do")}</span> {fixText(check, lang)}
+        </p>
+      )}
 
       {/* Clean 2-Row Human Comparison with Explicit Mismatch Highlighting */}
       <div className="rounded-xl border border-[#E2DACB] bg-[#FAF7F0] divide-y divide-[#EFE8DC] text-xs tabular-nums-ui">
@@ -220,7 +360,9 @@ export default function AuditProblemInspector({
 
               {(() => {
                 const rep = atcReview.representation;
-                const deadline = representationDeadline(tender.bid_date, rep?.days);
+                // The bid's printed days, or GeM's 1/2/4 days by the bid's length (GeM seller FAQ).
+                const repDays = rep ? representationDays(tender.bid_date, rep.days, tender.bid_end_date) : null;
+                const deadline = representationDeadline(tender.bid_date, repDays);
                 const left = deadline ? diffDaysISO(REFERENCE_TODAY, deadline) : NaN;
                 const bidLeft = diffDaysISO(REFERENCE_TODAY, tender.bid_end_date);
                 const text = !rep
@@ -228,12 +370,12 @@ export default function AuditProblemInspector({
                   : deadline
                   ? left < 0
                     ? lang === "kn"
-                      ? `ಪ್ರಾತಿನಿಧ್ಯ ಸಲ್ಲಿಸುವ ಅವಧಿ ${formatDisplayDate(deadline)} ರಂದು ಮುಕ್ತಾಯವಾಗಿದೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${rep.days} ದಿನಗಳು).`
+                      ? `ಪ್ರಾತಿನಿಧ್ಯ ಸಲ್ಲಿಸುವ ಅವಧಿ ${formatDisplayDate(deadline)} ರಂದು ಮುಕ್ತಾಯವಾಗಿದೆ (ಬಿಡ್ ದಿನಾಂಕದಿಂದ ${repDays} ದಿನಗಳು).`
                       : lang === "hi"
-                      ? `प्रतिवेदन (Representation) की समय-सीमा ${formatDisplayDate(deadline)} को समाप्त हो गई (बिड तिथि से ${rep.days} दिन)।`
+                      ? `प्रतिवेदन (Representation) की समय-सीमा ${formatDisplayDate(deadline)} को समाप्त हो गई (बिड तिथि से ${repDays} दिन)।`
                       : `The window for representations closed on ${formatDisplayDate(
                           deadline
-                        )} (${rep.days} days from the bid date).`
+                        )} (${repDays} day${repDays === 1 ? "" : "s"} from the bid date).`
                     : lang === "kn"
                     ? `ಪ್ರಾತಿನಿಧ್ಯ ಅವಧಿ: ${formatDisplayDate(deadline)} ವರೆಗೆ ತೆರೆದಿದೆ, ${
                         left === 0
@@ -250,7 +392,7 @@ export default function AuditProblemInspector({
                         left === 0
                           ? "today is the last day"
                           : `${left} day${left === 1 ? "" : "s"} left`
-                      }.`
+                      }. You can raise it only once.`
                   : Number.isFinite(bidLeft) && bidLeft < 0
                   ? tr(lang, "rep_bid_closed")
                   : tr(lang, "rep_no_limit_open");
@@ -307,6 +449,15 @@ export default function AuditProblemInspector({
             </>
           )}
         </div>
+      )}
+
+      {check.rule_id === "RULE_ATC_COVERAGE" && (check.atc_items?.length ?? 0) > 0 && (
+        <AtcConfirmList
+          items={check.atc_items!}
+          lang={lang}
+          disabled={!isUnlocked || !onConfirmAtc}
+          onConfirm={onConfirmAtc}
+        />
       )}
 
       {/* Single Primary Action Footer */}

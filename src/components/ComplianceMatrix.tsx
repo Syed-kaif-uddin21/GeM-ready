@@ -21,6 +21,7 @@ import {
   TenderSpec,
 } from "@/lib/types";
 import { cleanClauseRef } from "@/lib/auditFormat";
+import { fixText } from "@/lib/auditFixes";
 import { tr, translateAuditText, translateRuleTitle } from "@/lib/i18n";
 import AuditProblemInspector from "./AuditProblemInspector";
 import { closingLabel } from "./AuditSummaryBar";
@@ -50,6 +51,7 @@ interface ComplianceMatrixProps {
   onUnlockBid: (tier: "bid_299" | "pro_1999") => void;
   /** The seller, to sign a representation draft. */
   company?: CompanyProfile;
+  onConfirmAtc?: (ids: string[], confirmed: boolean) => void;
 }
 
 /**
@@ -69,6 +71,7 @@ export default function ComplianceMatrix({
   isUnlocked,
   onUnlockBid,
   company,
+  onConfirmAtc,
 }: ComplianceMatrixProps) {
   const blockers = report.checks.filter((c) => c.status === "FAIL_FATAL");
   const reviews = report.checks.filter((c) => c.status === "VERIFY");
@@ -160,6 +163,11 @@ export default function ComplianceMatrix({
                   {collapsedTakeaway}
                 </div>
               )}
+              {!isExpanded && check.status !== "PASS" && fixText(check, lang) && (
+                <div className="mt-0.5 text-xs leading-snug text-[#2C2E2B] line-clamp-2">
+                  <span className="font-semibold">{tr(lang, "what_to_do")}</span> {fixText(check, lang)}
+                </div>
+              )}
             </div>
           </button>
 
@@ -217,6 +225,7 @@ export default function ComplianceMatrix({
             onQuickFix={onQuickFix}
             tender={tender}
             company={company}
+            onConfirmAtc={onConfirmAtc}
           />
         )}
       </article>
@@ -303,6 +312,7 @@ export default function ComplianceMatrix({
             onQuickFix={onQuickFix}
             tender={tender}
             company={company}
+            onConfirmAtc={onConfirmAtc}
           />
         )}
       </article>

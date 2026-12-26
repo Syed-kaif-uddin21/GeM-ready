@@ -54,6 +54,38 @@ test("ISO must stay valid through bid end + validity, not just until bid end", (
   assert.equal(status(audit({ tender: { unknown_fields: ["bid_end_date"] } }), "RULE_ISO_EXPIRY_WINDOW"), "VERIFY");
 });
 
+test("ISO lapsing inside the offer validity: fatal only when the bid prints the window", () => {
+  const rule = "RULE_ISO_EXPIRY_WINDOW";
+  const withIso = (expiry) => INITIAL_VAULT_DOCS.map((d) => (d.doc_type === "iso" ? { ...d, expiry_date: expiry } : d));
+  const inside = withIso(addDaysISO(bid.bid_end_date, 5));
+  const printed = { iso_window_printed: true };
+  const notPrinted = { iso_window_printed: false };
+  // (i) window printed, lapses inside the validity: FAIL_FATAL, with the renew action
+  const i = audit({ docs: inside, tender: printed }).checks.find((c) => c.rule_id === rule);
+  assert.equal(i.status, "FAIL_FATAL");
+  assert.equal(i.fix_action, "renew_iso");
+  // (ii) window not printed, lapses inside the validity: VERIFY, no blocker action, new takeaway and fix
+  const ii = audit({ docs: inside, tender: notPrinted }).checks.find((c) => c.rule_id === rule);
+  assert.equal(ii.status, "VERIFY");
+  assert.equal(ii.fix_action, undefined);
+  assert.equal(ii.takeaway, "Lapses during the offer validity: check the bid");
+  assert.match(ii.explanation_en, /does not say the certificate must stay valid through the offer validity/);
+  assert.match(ii.fix_en, /^Renew the ISO certificate before you bid, or ask the buyer/);
+  // (iii) expired before the bid end date: FAIL_FATAL either way
+  const expired = withIso(addDaysISO(bid.bid_end_date, -1));
+  assert.equal(status(audit({ docs: expired, tender: printed }), rule), "FAIL_FATAL");
+  assert.equal(status(audit({ docs: expired, tender: notPrinted }), rule), "FAIL_FATAL");
+  // valid on the bid end date itself still counts as valid at close
+  assert.equal(status(audit({ docs: withIso(bid.bid_end_date), tender: notPrinted }), rule), "VERIFY");
+  // (iv) valid past bid end + validity: PASS either way
+  const ok = withIso(addDaysISO(bid.bid_end_date, bid.bid_validity_days));
+  assert.equal(status(audit({ docs: ok, tender: printed }), rule), "PASS");
+  assert.equal(status(audit({ docs: ok, tender: notPrinted }), rule), "PASS");
+  // a tender saved before this field existed is treated as printed
+  const { iso_window_printed, ...legacy } = bid;
+  assert.equal(status(runDeterministicAudit(INITIAL_COMPANY, inside, legacy, false), rule), "FAIL_FATAL");
+});
+
 test("audit copy hygiene: cleanClauseRef strips page & ATC duplicates, and empty fields never emit ()", () => {
   assert.equal(cleanClauseRef("ATC Cl. 14.3(b) & Cl. 24.1 (p.24)", true), "Cl. 14.3(b) & Cl. 24.1");
   assert.equal(cleanClauseRef("ATC Sec IV, Cl. 14.3(a)", true), "Sec IV, Cl. 14.3(a)");

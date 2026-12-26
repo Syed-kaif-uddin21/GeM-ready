@@ -173,6 +173,8 @@ export const TEXT = {
   hide: { en: "Hide", kn: "ಅಡಗಿಸಿ", hi: "छिपाएँ" },
   verify_page: { en: "Verify p.{n}", kn: "ಪುಟ {n} ಪರಿಶೀಲಿಸಿ", hi: "पृष्ठ {n} देखें" },
   bid_requires: { en: "Bid requires:", kn: "ಬಿಡ್ ಅಗತ್ಯತೆ:", hi: "बिड की आवश्यकता:" },
+  // kn / hi: plain wording, needs a native speaker's check.
+  what_to_do: { en: "What to do:", kn: "ಏನು ಮಾಡಬೇಕು:", hi: "क्या करें:" },
   your_vault: { en: "Your Vault:", kn: "ನಿಮ್ಮ ವಾಲ್ಟ್:", hi: "आपका वॉल्ट:" },
   draft_rep_btn: {
     en: "Draft a representation to the buyer",
@@ -258,8 +260,8 @@ export const TEXT = {
     kn: "ಎಲ್ಲಾ ಬಿಡ್ ಮತ್ತು ಪ್ಯಾಕೆಟ್‌ಗಳು ಅನ್‌ಲಾಕ್",
     hi: "सभी बिड और पैकेट अनलॉक",
   },
-  unlock_paying: { en: "Confirming UPI payment...", kn: "UPI ಪಾವತಿ ದೃಢೀಕರಿಸಲಾಗುತ್ತಿದೆ...", hi: "UPI भुगतान की पुष्टि हो रही है..." },
-  unlock_pay_cta: { en: "Pay {amt} (UPI) & Unlock Bid", kn: "{amt} (UPI) ಪಾವತಿಸಿ ಅನ್‌ಲಾಕ್ ಮಾಡಿ", hi: "{amt} (UPI) भुगतान करें व अनलॉक करें" },
+  unlock_paying: { en: "Unlocking (demo: no money is taken)...", kn: "ಅನ್‌ಲಾಕ್ ಆಗುತ್ತಿದೆ (ಡೆಮೊ: ಹಣ ತೆಗೆದುಕೊಳ್ಳುವುದಿಲ್ಲ)...", hi: "अनलॉक हो रहा है (डेमो: कोई पैसा नहीं लिया जाता)..." },
+  unlock_pay_cta: { en: "Unlock Bid: {amt} (demo, no money is taken)", kn: "ಬಿಡ್ ಅನ್‌ಲಾಕ್: {amt} (ಡೆಮೊ, ಹಣ ತೆಗೆದುಕೊಳ್ಳುವುದಿಲ್ಲ)", hi: "बिड अनलॉक: {amt} (डेमो, कोई पैसा नहीं लिया जाता)" },
 
   // Master Vault View
   applies_to_bid: { en: "Applies to bid:", kn: "ಅನ್ವಯಿಸುವ ಬಿಡ್:", hi: "संबंधित बिड:" },
@@ -366,7 +368,7 @@ export const TEXT = {
     hi: "वॉल्ट से ड्राफ्ट · अहस्ताक्षरित",
   },
   packet_sign_btn: { en: "I will sign them myself", kn: "ನಾನೇ ಸಹಿ ಮಾಡುತ್ತೇನೆ", hi: "मैं स्वयं हस्ताक्षर करूँगा" },
-  packet_signed_confirmed: { en: "I will sign them", kn: "ಸಹಿ ಮಾಡಲು ದೃಢೀಕರಿಸಲಾಗಿದೆ", hi: "हस्ताक्षर की पुष्टि हुई" },
+  packet_signed_confirmed: { en: "I will sign them", kn: "ನಾನು ಸಹಿ ಮಾಡುತ್ತೇನೆ", hi: "मैं हस्ताक्षर करूँगा" },
   packet_build_btn: { en: "Build & Download Free Packet", kn: "ಉಚಿತ ಪ್ಯಾಕೆಟ್ ರಚಿಸಿ ಮತ್ತು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ", hi: "मुफ़्त पैकेट बनाएँ और डाउनलोड करें" },
   packet_rebuild_btn: { en: "Rebuild Free PDF Packet", kn: "ಉಚಿತ PDF ಪ್ಯಾಕೆಟ್ ಮರುರಚಿಸಿ", hi: "मुफ़्त PDF पैकेट फिर से बनाएँ" },
   packet_building: { en: "Building PDF packet...", kn: "PDF ಪ್ಯಾಕೆಟ್ ನಿರ್ಮಿಸಲಾಗುತ್ತಿದೆ...", hi: "PDF पैकेट बन रहा है..." },
@@ -400,6 +402,11 @@ export function translateClosingLabel(days: number, lang: Language, short = true
 }
 
 const FIX_LABELS: Record<AuditFixAction, Record<Language, string>> = {
+  upload_document: {
+    en: "Upload to Vault",
+    kn: "ವಾಲ್ಟ್‌ಗೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+    hi: "वॉल्ट में अपलोड करें",
+  },
   renew_iso: {
     en: "Upload updated certificate",
     kn: "ನವೀಕೃತ ಪ್ರಮಾಣಪತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",

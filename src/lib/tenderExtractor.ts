@@ -15,6 +15,7 @@ import type {
   TenderSpec,
 } from "./types";
 import { reviewAtc } from "./atcReview.ts";
+import { readAtcRequirements } from "./atcRequirements.ts";
 
 export interface Hit<T> {
   value: T;
@@ -47,6 +48,9 @@ export interface TenderExtraction {
   mentionsTurnover: boolean;
   mseRelaxationPct?: Hit<number>;
   mseExemption?: Hit<boolean>;
+  /** "Do you want to show documents uploaded by bidders to all bidders participated in bid?" Yes means documents
+   *  sent with a clarification or representation are also shown to the other bidders. */
+  docsShownToBidders?: Hit<boolean>;
   minExperienceYears?: Hit<number>;
   mentionsExperience: boolean;
   pastPerformancePct?: Hit<number>;
@@ -355,6 +359,9 @@ export function extractTender(pages: string[]): TenderExtraction {
 
   const mseEx = scanAll(flat, /MSE\s+(?:exemption|relaxation)\s+for\s+years\s+of\s+experience\s+and\s+turnover[^A-Za-z]{0,160}?\b(yes|no)\b/i)[0];
   if (mseEx) ex.mseExemption = hit(mseEx, mseEx.match[1].toLowerCase() === "yes");
+
+  const shown = scanAll(flat, /show\s+documents\s+uploaded\s+by\s+bidders\s+to\s+all\s+bidders[^A-Za-z]{0,40}(?:participated\s+in\s+(?:the\s+)?bid\s*\??)?[^A-Za-z]{0,40}\b(yes|no)\b/i)[0];
+  if (shown) ex.docsShownToBidders = hit(shown, shown.match[1].toLowerCase() === "yes");
 
   // Experience in years
   const readYears = (w: string) => {
@@ -710,6 +717,7 @@ export function buildTenderSpec(
     min_experience_years: minExp,
     min_single_work_order_lakhs: minOrder,
     requires_iso_9001: Boolean(ex.iso9001),
+    iso_window_printed: Boolean(ex.isoWindow),
     requires_udin: Boolean(ex.udin),
     mandatory_declarations: ex.declarations.map((d) => d.label),
     packet_sequence,
@@ -747,6 +755,7 @@ export function buildTenderSpec(
       : undefined,
     docs_required: ex.docsRequired?.value,
     bid_type: ex.bidType?.value,
+    docs_shown_to_bidders: ex.docsShownToBidders?.value,
     packet_order_source: ex.packetSequence ? "bid" : ex.docsRequired ? "gem_list" : "standard",
     past_order_pct: ex.pastOrderPct ? { ...ex.pastOrderPct.value, page: ex.pastOrderPct.page } : undefined,
     bid_date: ex.bidDate?.value,
@@ -757,6 +766,9 @@ export function buildTenderSpec(
           experienceYears: ex.minExperienceYears,
           mseExemption: ex.mseExemption,
         }) ?? undefined
+      : undefined,
+    atc_requirements: ex.readable
+      ? readAtcRequirements(pages, ex.docsRequired?.value, ex.docsRequired?.page)
       : undefined,
   };
 }
@@ -801,6 +813,7 @@ export function describeExtraction(ex: TenderExtraction): { label: string; value
     row("Make in India purchase preference", ex.miiPreference, (v) =>
       `Yes${v.l1PlusPct !== null ? `: within L1+${v.l1PlusPct}%` : ""}${v.maxQtyPct !== null ? `, up to ${v.maxQtyPct}% of quantity` : ""}`),
     row("Type of bid", ex.bidType, (v) => v),
+    row("Bidders' documents shown to all bidders", ex.docsShownToBidders, (v) => (v ? "Yes" : "No")),
   ];
 }
 

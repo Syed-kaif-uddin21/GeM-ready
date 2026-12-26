@@ -136,6 +136,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
     min_experience_years: 2,
     min_single_work_order_lakhs: 15.0,
     requires_iso_9001: true,
+    iso_window_printed: true,
     requires_udin: true,
     mandatory_declarations: [
       "Bid Security Declaration (Annexure-A)",
@@ -284,6 +285,7 @@ export const SAMPLE_TENDERS: TenderSpec[] = [
     min_experience_years: 2,
     min_single_work_order_lakhs: 10.0,
     requires_iso_9001: true,
+    iso_window_printed: true,
     requires_udin: true,
     mandatory_declarations: [
       "Bid Security Declaration",

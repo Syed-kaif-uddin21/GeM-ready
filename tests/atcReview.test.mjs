@@ -3,7 +3,7 @@
 // representation limit; Sep 2026: 14-item list, no limit, EMD named only as an exception).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reviewAtc, representationDeadline, representationDraft } from "../src/lib/atcReview.ts";
+import { reviewAtc, representationDays, representationDeadline, representationDraft } from "../src/lib/atcReview.ts";
 import { extractTender, buildTenderSpec } from "../src/lib/tenderExtractor.ts";
 import { runDeterministicAudit } from "../src/lib/rulesEngine.ts";
 import { INITIAL_COMPANY, INITIAL_VAULT_DOCS } from "../src/lib/mockData.ts";
@@ -131,6 +131,23 @@ test("representation deadline is the bid date plus the bid's limit, and none wit
   assert.equal(representationDeadline(undefined, 4), null);
 });
 
+// GeM seller FAQ (read 15 Dec 2026, https://gem.gov.in/userFaqs/seller): "within 1 day for Bids with Bid duration
+// between 3 to 5 days, within 2 days for Bid duration between 6 to 9 days" and "within 4 days for Bids with Bid
+// duration of 10 or above days". 35 of our 64 public bids (Sep 2026 template) print no number.
+test("no number printed: the window follows GeM's rule for the bid's length, and the bid's own number wins", () => {
+  assert.equal(representationDays("2026-09-23", null, "2026-09-26"), 1, "3-day bid");
+  assert.equal(representationDays("2026-09-23", null, "2026-09-28"), 1, "5-day bid");
+  assert.equal(representationDays("2026-09-23", null, "2026-09-29"), 2, "6-day bid");
+  assert.equal(representationDays("2026-09-23", null, "2026-10-02"), 2, "9-day bid");
+  assert.equal(representationDays("2026-09-23", null, "2026-10-03"), 4, "10-day bid");
+  assert.equal(representationDays("2026-09-23", null, "2026-10-14"), 4, "21-day bid");
+  assert.equal(representationDays("2026-09-23", null, "2026-09-25"), null, "under 3 days: no rule");
+  assert.equal(representationDays("2026-09-23", null, undefined), null, "no end date: no guess");
+  assert.equal(representationDays("2026-09-23", 4, "2026-09-26"), 4, "the bid's printed limit wins");
+  assert.equal(representationDeadline("2026-09-23", null, "2026-10-14"), "2026-09-27");
+  assert.equal(representationDeadline("2026-12-30", null, "2027-01-04"), "2026-12-31");
+});
+
 test("the audit shows the check as VERIFY with the deadline, and PASS when nothing matches", () => {
   const spec = buildTenderSpec(extractTender(janBid), janBid, { id: "j", fileName: "j.pdf", pdfUrl: "" });
   assert.equal(spec.bid_date, "2026-01-30");
@@ -138,7 +155,7 @@ test("the audit shows the check as VERIFY with the deadline, and PASS when nothi
   const c = r.checks.find((x) => x.rule_id === "RULE_ATC_BANNED_CLAUSES");
   assert.equal(c.status, "VERIFY");
   assert.match(c.explanation_en, /3 buyer clauses may fall under GeM's own banned list/);
-  assert.match(c.explanation_en, /within 4 days of the bid date \(until 03-Feb-2026\)/);
+  assert.match(c.explanation_en, /within 4 days of the bid date \(until 03-Feb-2026; you can raise it only once\)/);
   assert.match(c.explanation_en, /you decide whether to send it/);
   assert.match(c.explanation_kn, /Representation window/);
   assert.match(c.explanation_hi, /Representation window/);
